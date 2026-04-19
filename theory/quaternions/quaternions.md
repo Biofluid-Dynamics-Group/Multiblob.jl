@@ -1,0 +1,1 @@
+TODO: exact quaternion convention (material vs spatial angular velocity mapping, left/right action). Follow Tim's thesis.

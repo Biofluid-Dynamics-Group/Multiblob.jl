@@ -200,3 +200,9 @@ $$
 $$
 
 For each degree of freedom (phase variable), we need to choose to prescribe either the corresponding generalised force or its rate of change. With that, the linear system becomes solvable. Solving the system gives the phase velocities, which can be integrated in time to advance the model. Notice that we reduced the fluid-structure interaction problem to a dynamical system where "solving the PDE" has been tucked away in the action of the mobility matrix, and that we can compute the positions, velocities and forces on every blob along with the phases.
+
+---
+
+# Extra details
+
+- Blob indices in theory sections will use greek letters and be superscripted preferrably. Body indices will use latin letters and be underscripted preferrably.

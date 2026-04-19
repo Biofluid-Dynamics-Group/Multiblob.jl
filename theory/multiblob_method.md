@@ -33,20 +33,20 @@ $$
 where $\boldsymbol{R}(\boldsymbol{q}) \in SO(3)$ is the rotation corresponding to $\boldsymbol{q} \in \mathbb{H}_1$ and $\boldsymbol{X}_0$​ is the reference centre of mass. If we write the phase velocity as $(\boldsymbol{v}_0, \boldsymbol{\omega})$ where $\boldsymbol{v}_0$ is the linear velocity of the centre of mass and $\boldsymbol{\omega}$ is the body's angular velocity, the kinematic tensor is
 $$
   \boldsymbol{K}(\boldsymbol{X}, \boldsymbol{\psi}) = \begin{pmatrix}
-        \boldsymbol{I} & \left[\times\left(\tilde{\boldsymbol{\varphi}}(\boldsymbol{X}, \boldsymbol{\psi}) - \boldsymbol{x}_0\right]\right)
+        \boldsymbol{I} & \left[\times\left(\tilde{\boldsymbol{\varphi}}(\boldsymbol{X}, \boldsymbol{\psi}) - \boldsymbol{x}_0 \right) \right]
     \end{pmatrix}
 $$
 where $[\times \cdot]$ denotes the skew-symmetric matrix representation of the cross product. The phase has 6 degrees of freedom (3 translational + 3 rotational).
 
-#### Example: A bead-spring dumbell
+#### Example: A bead-spring dumbbell
 
-A bead-spring dumbbell consists of two beads with an effective hydrodynamic raiuds connected by a massless spring. We choose the phase
+A bead-spring dumbbell consists of two beads with an effective hydrodynamic radius connected by a massless spring. We choose the phase
 $$
   \boldsymbol{\psi}(t) = (\boldsymbol{x}_0(t), \boldsymbol{q}(t), l(t))
 $$
 where $\boldsymbol{x}_0(t) \in \mathbb{R}^3$ is the current position of the centre of the first bead, $\boldsymbol{q}(t) \in \mathbb{H}_1$ is the unit quaternion that encodes the relative direction of the second bead with respect to the first, and $l(t) > 0$ is the current length of the spring.
 
-There are only two possible particles in a bead-spring dumbell (as opposed to a continuum body), the first bead $\boldsymbol{X}_1$ and the second bead $\boldsymbol{X}_2$. Their positions $\boldsymbol{x}_1$ and $\boldsymbol{x}_2$ are related by the equation
+There are only two possible particles in a bead-spring dumbbell (as opposed to a continuum body), the first bead $\boldsymbol{X}_1$ and the second bead $\boldsymbol{X}_2$. Their positions $\boldsymbol{x}_1$ and $\boldsymbol{x}_2$ are related by the equation
 $$
   \boldsymbol{x}_2 = \boldsymbol{x}_1 + l \boldsymbol{e}(\boldsymbol{q}) \text{,}
 $$
@@ -68,7 +68,7 @@ $$\begin{align*}
   &= \int_{\Gamma} \boldsymbol{K}\dot{\boldsymbol{\psi}} \cdot \boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}\boldsymbol{x}
   &= \dot{\boldsymbol{\psi}} \cdot \boldsymbol{K}^T\boldsymbol{\sigma} \boldsymbol{n}
 \end{align*}$$
-with $\boldsymbol{\sigma}$ the fluid's Cauchy stress tensor and $\boldsymbol{n}$ the fluid's outward unit normal at the boundary. We can define a generalised force $\boldsymbol{Q}$ conjugate to the phase $\boldsymbol{\psi}$ as
+with $\boldsymbol{\sigma}$ the fluid's Cauchy stress tensor and $\boldsymbol{n}$ the fluid's outward unit normal at the boundary. Note that the last equation does not have an integral as we passed from an inner product in the vector-valued function space $\boldsymbol{L}^2(\Gamma(t))$ to an inner product in the finite dimensional tangent phase space. We can define a generalised force $\boldsymbol{Q}$ conjugate to the phase $\boldsymbol{\psi}$ as
 $$
   \boldsymbol{Q} = \frac{\partial \mathcal{R}}{\partial \dot{\boldsymbol{\psi}}} \text{.}
 $$
@@ -84,9 +84,9 @@ $$
   \boldsymbol{T} \coloneqq \int_{\Gamma(t)} \boldsymbol{x} \times -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}s \text{.}
 $$
 
-#### Example: A bead-spring dumbell
+#### Example: A bead-spring dumbbell
 
-Let $\Gamma_1(t)$ be the boundary of the first dumbell and $\Gamma_2(t)$ the boundary of the second. Then its generalised force's first component is simply the total force,
+Let $\Gamma_1(t)$ be the boundary of the first dumbbell and $\Gamma_2(t)$ the boundary of the second. Then its generalised force's first component is simply the total force,
 $$
   \boldsymbol{Q}_1 = \int_{\Gamma_1(t)} -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}s + \int_{\Gamma_2(t)} -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}s \text{.}
 $$
@@ -108,7 +108,7 @@ Thus, the problems that we will want to solve stem from the boundary-value probl
 $$\begin{align*}
   -\mu \Delta \boldsymbol{u}(\boldsymbol{x}) + \nabla p(\boldsymbol{x}) = \boldsymbol{0} &\quad& \forall \boldsymbol{x} \in \Omega^f(t) \\
   \operatorname{div}(\boldsymbol{u})(\boldsymbol{x}) = \boldsymbol{0} &\quad& \forall \boldsymbol{x} \in \Omega^f(t) \\
-  \boldsymbol{u}(\boldsymbol{x}) = \boldsymbol{K}\left(\boldsymbol{\varphi}_t^{-1}(\boldsymbol{x}), \boldsymbol{\psi}(t)\right) \dot{\boldsymbol{\psi}}(t) &\quad& \forall \boldsymbol{x} \in \Omega^f(t)
+  \boldsymbol{u}(\boldsymbol{x}) = \boldsymbol{K}\left(\boldsymbol{\varphi}_t^{-1}(\boldsymbol{x}), \boldsymbol{\psi}(t)\right) \dot{\boldsymbol{\psi}}(t) &\quad& \forall \boldsymbol{x} \in \Gamma(t)
 \end{align*}$$
 and the dynamical system
 $$
@@ -119,7 +119,7 @@ $$
 
 The multiblob method discretises the solids in the fluid by representing them with a finite amount of _blobs_, which are considered to be spheres with a hydrodynamic radius $a$. The radius represents their hydrodynamic importance and is not an actual size (the method allows spheres to intersect, in principle, although for computational reasons it should be avoided).
 
-Consider a number $B$ of solids in the fluid, each one discretised with a number of blobs $N_{i}$ for $i = 1, \dots, B$. The spatial positions of the blobs in the $i$-th body are $\{\boldsymbol{x}_i^\alpha(t)\}_{\alpha = 1}^{N_{\Omega^s}} \subset \R^3$. Their velocities will be represented by $\{\boldsymbol{v}_i^\alpha(t)\}_{\alpha = 1}^{N_{\Omega^s}}$. We will represent the stress the fluid causes on the solid by giving each blob a hydrodynamic force (in units of physical force, not in units of pressure), which we list as $\{\boldsymbol{\lambda}_i^\alpha(t)\}_{\alpha = 1}^{N_{\Omega^s}}$.
+Consider a number $B$ of solids in the fluid, each one discretised with a number of blobs $N_{i}$ for $i = 1, \dots, B$. The spatial positions of the blobs in the $i$-th body are $\{\boldsymbol{x}_i^\alpha(t)\}_{\alpha = 1}^{N_i} \subset \mathbb{R}^3$. Their velocities will be represented by $\{\boldsymbol{v}_i^\alpha(t)\}_{\alpha = 1}^{N_i}$. We will represent the stress the fluid causes on the solid by giving each blob a hydrodynamic force (in units of physical force, not in units of pressure), which we list as $\{\boldsymbol{\lambda}_i^\alpha(t)\}_{\alpha = 1}^{N_i}$.
 
 For each body, we can collect its positions in a vector and define its velocities,
 $$
@@ -161,7 +161,7 @@ $$
   \mathbf{v} = \begin{pmatrix}
     \mathbf{v}_1 \\ \vdots \\ \mathbf{v}_B
   \end{pmatrix} \quad \text{and} \quad \dot{\mathbf{\psi}} = \begin{pmatrix}
-    \boldsymbol{\psi}_1 \\ \vdots \\ \boldsymbol{\psi}_B
+    \dot{\boldsymbol{\psi}_1} \\ \vdots \\ \dot{\boldsymbol{\psi}_B}
   \end{pmatrix} \text{,}
 $$
 we can state the kinematic relation

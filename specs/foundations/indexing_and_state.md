@@ -19,9 +19,10 @@ For rigid components in v0, $d_{ic}=6$ (3 translational + 3 rotational rates).
 
 ## Global Ordering
 
+At one point, we will need contiguous arrays of positions, velocities, forces, phase velocities and generalised forces.
+
 - Blob order: contiguous by body, then component, then local blob index.
 - Phase order: contiguous by body, then component, then local phase component.
-- Top-level body metadata stores contiguous ranges for all component blob and phase slices.
 
 Global stacked vectors:
 
@@ -52,14 +53,14 @@ $$
 \end{pmatrix}.
 $$
 
-No dense assembly of $\mathbf{M}$ or $\mathcal{A}$ is allowed.
+No dense assembly of $\mathbf{M}$ or $\mathcal{A}$ is allowed, we will use the action of linear operators.
 
 ## Data Layout Requirements
 
 Chosen strategy for large blob counts (hundreds to thousands): kernel-first SoA with
 StructArrays interface adapter.
 
-- Canonical numerical buffers are three contiguous arrays:
+- Three main contiguous arrays for the most difficult computation (action of mobility):
   $\mathbf{X}\in\mathbb{R}^{3\times N}$ (positions),
   $\mathbf{V}\in\mathbb{R}^{3\times N}$ (velocities), and
   $\mathbf{\Lambda}\in\mathbb{R}^{3\times N}$ (blob forces).

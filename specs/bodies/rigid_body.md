@@ -1,45 +1,68 @@
 # Rigid Body Specification
 
-A `RigidBody` is a solid structure characterized by a global translation and rotation. This specification translates the theoretical framework into a computational structure suitable for high-performance Julia implementations.
+This specification defines the `RigidBody` type, representing an undeformable object submerged in the fluid. This implements the `AbstractBody` interface defined in `body.md`.
 
-## 1. Abstract Hierarchy and Types
+## 1. Type Definition
 
-Leveraging Julia's multiple dispatch and type system, we subtype the core body types defined in `body.md`. Specific rigid geometries (such as spheres, cubes, or composite bodies) will subtype `AbstractRigidBody`.
+A rigid body is characterised by a reference configuration of points (material blobs) and a spatial frame representing its current configuration.
 
 ```julia
-abstract type AbstractRigidBody <: AbstractBody end
-```
-
-## 2. Phase Variables and State
-Based on the dynamical formulation, a rigid body's state is defined by its position $\boldsymbol{x}_0$ and orientation quaternion $\boldsymbol{q}$. Its phase velocities are the translational velocity $\boldsymbol{v}_0$ and angular velocity $\boldsymbol{\omega}$. 
-
-We employ `StaticArrays.jl` for allocation-free definitions:
-```julia
-using StaticArrays
-
-struct RigidBodyState{T} <: AbstractBodyPhase
-    x_0::SVector{3, T}
-    q::SVector{4, T} # Representing the quaternion
-end
-
-struct RigidBodyVelocity{T} <: AbstractBodyVelocity
-    v_0::SVector{3, T}
-    ω::SVector{3, T}
+struct RigidBody <: AbstractBody
+    # Material reference points (e.g. Vector{SVector{3, Float64}})
+    reference_blobs::Vector{SVector{3, Float64}}
+    
+    # State: Translation and Orientation
+    position::SVector{3, Float64}
+    orientation::Quaternion{Float64}
+    
+    # Optional constraints / prescribed forces
+    prescribed_force::SVector{3, Float64}
+    prescribed_torque::SVector{3, Float64}
 end
 ```
 
-## 3. Kinematic Matrix
+*Note: The actual implementation may use `StructVector` or `StaticArrays` for optimal layout.*
 
-The relationship between the body velocities and the individual material blob velocities constitutes the kinematic matrix $\mathbf{K}$. For a given blob $\alpha$ at spatial coordinate $\boldsymbol{x}^\alpha$, the constraint is $\boldsymbol{v}^\alpha = \boldsymbol{v}_0 + \boldsymbol{\omega} \times (\boldsymbol{x}^\alpha - \boldsymbol{x}_0)$.
+## 2. Interface Fulfillment
 
-The corresponding kinematic matrix block is:
-$$ \mathbf{K}^{\alpha} = \begin{pmatrix} \mathbf{I}_{3 \times 3} & [\times(\boldsymbol{x}^{\alpha}-\boldsymbol{x}_{0})] \end{pmatrix} $$
+- **Number of DOFs:** 6 (3 translation + 3 rotation).
+- **Blob Positions:** The spatial position $\boldsymbol{x}^\alpha$ of a blob $\alpha$ with reference position $\boldsymbol{X}^\alpha$ is computed as:
+  $$ \boldsymbol{x}^\alpha = \boldsymbol{x}_0 + \boldsymbol{R}(\boldsymbol{q}) \boldsymbol{X}^\alpha $$
+  where $\boldsymbol{R}(\boldsymbol{q})$ is the rotation matrix derived from the quaternion.
+  
+## 3. Kinematic Map $\mathbf{K}$
 
-## 4. Generalized Forces
-The total generalized force on the rigid body aggregates the force $\boldsymbol{F}$ and torque $\boldsymbol{T}$ acting on the object:
+The phase velocity $\dot{\boldsymbol{\psi}}$ consists of the translational velocity $\boldsymbol{v}_0$ and the angular velocity $\boldsymbol{\omega}$.
+The kinematic map relates these to the blob velocities $\mathbf{v}$:
+$$ \boldsymbol{v}^\alpha = \boldsymbol{v}_0 + \boldsymbol{\omega} \times (\boldsymbol{x}^\alpha - \boldsymbol{x}_0) $$
+
 ```julia
-struct RigidBodyForce{T} <: AbstractBodyForce
-    F::SVector{3, T}
-    T::SVector{3, T}
+# Conceptual action:
+for α in blobs
+    r_alpha = x[α] - x_0
+    v[α] = v_0 + cross(ω, r_alpha)
 end
 ```
+
+## 4. Adjoint Map $\mathbf{K}^T$
+
+The adjoint map relates the blob forces $\mathbf{\Lambda}$ to the total generalized force $\mathbf{Q} = (\boldsymbol{F}, \boldsymbol{T})$ on the body:
+$$ \boldsymbol{F} = \sum_{\alpha} \boldsymbol{\lambda}^\alpha $$
+$$ \boldsymbol{T} = \sum_{\alpha} (\boldsymbol{x}^\alpha - \boldsymbol{x}_0) \times \boldsymbol{\lambda}^\alpha $$
+
+```julia
+# Conceptual action:
+F = zero(SVector{3, Float64})
+T = zero(SVector{3, Float64})
+for α in blobs
+    F += Λ[α]
+    r_alpha = x[α] - x_0
+    T += cross(r_alpha, Λ[α])
+end
+Q[1:3] = F
+Q[4:6] = T
+```
+
+## 5. Storage Notes
+
+To avoid repeated computation of spatial positions $\boldsymbol{x}^\alpha$ during the iterative solve (which requires them in the mobility tensor), the solver loop should eagerly compute and store them into the global `X` array *once* per time step before assembling the operator.

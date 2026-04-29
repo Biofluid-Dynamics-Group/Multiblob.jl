@@ -1,9 +1,5 @@
 # Quantitative Validation: Stokes Drag and Rigid Motion
 
-## Priority
-
-Physical fidelity is the primary acceptance criterion for v0.
-
 ## Benchmark A: Translating Sphere Equivalent
 
 Construct a rigid multiblob body approximating a sphere-like object and apply a

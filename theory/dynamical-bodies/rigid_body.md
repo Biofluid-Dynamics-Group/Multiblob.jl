@@ -1,0 +1,51 @@
+# Rigid Body
+
+Let $\mathcal{M}$ be the material configuration and $\mathcal{S}$ the spatial configuration. We say that a solid $\Omega^s(0) \subseteq \mathcal{M}$ is a rigid body if its motion is of the form
+$$
+    \boldsymbol{\varphi}(\boldsymbol{X}, t) = \boldsymbol{R}(t) \boldsymbol{X} + \boldsymbol{x}_0(t) \quad \forall (\boldsymbol{X}, t) \in \Omega^s(0) \times \R_0^+ \text{,}
+$$
+boldsymbolwhere $\boldsymbol{R} : \R_0^+ \to SO(3)$ with $\boldsymbol{R}(0) = \boldsymbol{I}$ is the rotation and $\boldsymbol{x}_0 : \R_0^+ \to \mathcal{S}$ is the translation.
+
+## Phase Variables
+
+- Spatial position of material reference point: $\boldsymbol{x}_{0} \in \mathbb{R}^3$.
+- Orientation quaternion: $\boldsymbol{q} \in \mathbb{H}_1$. The rotation is given by the equivalent $SO(3)$ element.
+
+The body phase state is $\boldsymbol{\psi} = (\boldsymbol{x}_{0}, \boldsymbol{q})$.
+
+## Phase Velocities
+
+We write the phase velocities using spatial translational velocity and angular velocity:
+
+$$
+\dot{\boldsymbol{\psi}}_i = (\boldsymbol{v}_{0}, \boldsymbol{\omega}),
+\quad
+\boldsymbol{v}_{0}, \boldsymbol{\omega} \in \mathbb{R}^3.
+$$
+
+## Kinematic Matrix
+
+For material blob $\boldsymbol{X}^{\alpha}$ and current spatial coordinate
+$\boldsymbol{x}^{\alpha}$:
+
+$$
+\boldsymbol{v}^{\alpha}
+=
+\boldsymbol{v}_{0}
++
+\boldsymbol{\omega} \times (\boldsymbol{x}^{\alpha} - \boldsymbol{x}_{0}).
+$$
+
+Hence each rigid-body block row of $\mathbf{K}$ is
+
+$$
+\mathbf{K}^{\alpha} = \begin{pmatrix} \mathbf{I}_3 & [\times(\boldsymbol{x}^{\alpha}-\boldsymbol{x}_{0})] \end{pmatrix}.
+$$
+
+## Generalized Force
+
+Generalized force is represented in material configuration and corresponds to the total force and torque:
+
+$$
+\mathbf{Q} = (\boldsymbol{F}, \boldsymbol{T}).
+$$

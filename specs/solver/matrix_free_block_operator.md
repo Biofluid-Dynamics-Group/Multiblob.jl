@@ -1,6 +1,6 @@
 # Matrix-Free Constrained Operator
 
-## Linear System
+## Linear Action
 
 Solve for blob forces and phase rates:
 
@@ -29,17 +29,10 @@ Given trial vector $(\mathbf{\Lambda},\dot{\boldsymbol{\psi}})$, compute:
 
 Return $(\mathbf{y}_1,\mathbf{y}_2)$ without assembling block matrices.
 
-## Fidelity and Invariants
-
-- Discrete power consistency check on solved state:
-  $\mathbf{\Lambda}\cdot\mathbf{v} = \mathbf{Q}\cdot\dot{\boldsymbol{\psi}}$.
-- Constraint residual norm and force-balance residual norm are both monitored.
-- Dimension checks are hard errors, never silent reshapes.
-
 ## Extensibility Constraint
 
-The operator does not depend on a specific body class or mobility class. It consumes only:
+The operator does not depend on a specific body class or mobility class. It uses only:
 
-- A mobility-action provider.
-- A kinematic-action provider and adjoint provider.
+- A mobility-action.
+- A kinematic-action and its adjoint.
 - State and index metadata.

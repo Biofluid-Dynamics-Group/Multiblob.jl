@@ -1,4 +1,4 @@
-# Nondimensionalisation Contract
+# Nondimensionalisation
 
 ## Chosen Scales
 
@@ -33,14 +33,13 @@ $$
 All implementation-level equations are written in hatted form and hats are dropped in
 code documentation after this conversion.
 
-## Contract
+## Conventions
 
 - Inputs and outputs of solver APIs are nondimensional.
-- Any dimensional I/O adapters must perform explicit conversion at boundaries only.
+- Any dimensional I/O adapters must perform explicit conversion at boundaries only and document this.
 - Tests compare nondimensional quantities unless explicitly marked as dimensional
   post-processing tests.
 
 ## Open Theory Dependency
 
-If theory introduces additional constitutive forces, their nondimensional groups must be
-specified in `theory/` before implementation.
+If theory introduces additional constitutive forces, their nondimensional groups must be specified in `theory/` before implementation.

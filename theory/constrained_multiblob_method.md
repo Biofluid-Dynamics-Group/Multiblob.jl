@@ -1,6 +1,6 @@
 # Multiblob Method with Constrained Motion
 
-This document is a brief introduction to the fluid-structure interaction scenario that we model and approximate using this codebase. It concerns scenarios where the motion of the solids is determined by Lagrangian mechanics and the fluid motion is determined by the Stokes equation.
+This document is a brief introduction to the fluid-structure interaction scenario that we model and approximate using this codebase. It concerns scenarios where the motion of the solids is determined by Lagrangian mechanics and the fluid motion is determined by the Stokes equation. Section 2 deals with the actual discretisation and how we use **blobs**.
 
 ---
 
@@ -40,7 +40,7 @@ where $[\times \cdot]$ denotes the skew-symmetric matrix representation of the c
 
 #### Example: A bead-spring dumbbell
 
-A bead-spring dumbbell consists of two beads with an effective hydrodynamic radius connected by a massless spring. We choose the phase
+A bead-spring dumbbell consists of two beads with an effective radius connected by a massless spring. We choose the phase
 $$
   \boldsymbol{\psi}(t) = (\boldsymbol{x}_0(t), \boldsymbol{q}(t), l(t))
 $$
@@ -60,7 +60,7 @@ $$
 
 ### 1.2 Stokes equation for the fluid and viscous dissipation
 
-We consider a domain $\Omega$ that is split into a fluid domain $\Omega^f(t)$ and a solid domain $\Omega^s(t)$ where the fluid domain is dependent on time as well as the solid displaces fluid. The fluid is considered to obey the Stokes equation, and we introduce a no-slip condition at the boundary.
+We consider a domain $\Omega$ that is split into a fluid domain $\Omega^f(t)$ and a solid domain $\Omega^s(t)$ where the fluid domain is dependent on time as well as the solid displaces fluid. The fluid is considered to obey the Stokes equation, and we introduce a no-slip condition at all solid boundaries.
 
 If we consider all energy exchanges to occur on the fluid-structure interface $\Gamma(t) = \partial\Omega^s(t) \cap \partial \Omega^f(t)$, then the system's rate of change of energy is well-defined as
 $$\begin{align*}
@@ -102,7 +102,7 @@ where $k > 0$ is the spring constant and $l_0 > 0$ is the spring's resting lengt
 
 ### 1.3 The complete continuum setting
 
-We immerse the solids into a Stokesian fluid. By linearity of the Stokes equations, there exists an SPD linear operator $\mathcal{M}(\boldsymbol{\psi})$ called _the generalised mobility tensor_ which maps the generalised forces to the phase velocities.
+By linearity of the Stokes equations, there exists an SPD linear operator $\mathcal{M}(\boldsymbol{\psi})$ called _the generalised mobility tensor_ which maps the generalised forces to the phase velocities.
 
 Thus, the problems that we will want to solve stem from the boundary-value problem
 $$\begin{align*}
@@ -117,7 +117,9 @@ $$
 
 ## 2. Multiblobs and the Discrete problem
 
-The multiblob method discretises the solids in the fluid by representing them with a finite amount of _blobs_, which are considered to be spheres with a hydrodynamic radius $a$. The radius represents their hydrodynamic importance and is not an actual size (the method allows spheres to intersect, in principle, although for computational reasons it should be avoided).
+The multiblob method discretises the solids in the fluid by representing them with a finite amount of **blobs**, which are considered to be spheres with a hydrodynamic radius $a$.
+
+The radius represents their hydrodynamic importance and is not an actual size (the method allows spheres to intersect, in principle, although for computational reasons it should be avoided).
 
 Consider a number $B$ of solids in the fluid, each one discretised with a number of blobs $N_{i}$ for $i = 1, \dots, B$. The spatial positions of the blobs in the $i$-th body are $\{\boldsymbol{x}_i^\alpha(t)\}_{\alpha = 1}^{N_i} \subset \mathbb{R}^3$. Their velocities will be represented by $\{\boldsymbol{v}_i^\alpha(t)\}_{\alpha = 1}^{N_i}$. We will represent the stress the fluid causes on the solid by giving each blob a hydrodynamic force (in units of physical force, not in units of pressure), which we list as $\{\boldsymbol{\lambda}_i^\alpha(t)\}_{\alpha = 1}^{N_i}$.
 
@@ -169,7 +171,7 @@ $$
   \mathbf{K} \dot{\mathbf{\psi}} = \mathbf{v} \text{.}
 $$
 
-For the mobility, we recognise that now the interactions between the parts of the solids are reduced to interactions between spherical particles. There is thus a mobility relation for a mobility matrix $\mathbf{M}$,
+For the mobility, we recognise that now the interactions between the parts of the solids are reduced to interactions between spherical particles. There is thus a mobility relation with a mobility matrix $\mathbf{M}$,
 $$
   \mathbf{v} = \mathbf{M} \mathbf{\Lambda} \equiv \mathbf{v}_i = \mathbf{M}_{ij} \mathbf{\Lambda}_j
 $$
@@ -187,7 +189,7 @@ is the sub-mobility matrix between blobs in the $i$-th body and the $j$-th body 
 
 The action of the mobility between two spherical particles depends on the domain, and can be approximated by different methods.
 
-We get to the actual discrete problem referenced in the README.
+We get to the actual discrete saddle-point system referenced in the README.
 $$
 \begin{pmatrix}
   \mathbf{M} & -\mathbf{K} \\
@@ -199,7 +201,13 @@ $$
 \end{pmatrix} \text{.}
 $$
 
-For each degree of freedom (phase variable), we need to choose to prescribe either the corresponding generalised force or its rate of change. With that, the linear system becomes solvable. Solving the system gives the phase velocities, which can be integrated in time to advance the model. Notice that we reduced the fluid-structure interaction problem to a dynamical system where "solving the PDE" has been tucked away in the action of the mobility matrix, and that we can compute the positions, velocities and forces on every blob along with the phases.
+For each degree of freedom (phase variable), we need to choose to prescribe either the corresponding generalised force or its rate of change. With that, the linear system becomes solvable. If the phase velocities are the unknowns, then the system is solved as-is. Solving the system gives the phase velocities.
+
+If the generalised forces are the unknowns, then the prescribed phase velocities pass on to the right-hand-side of the system with their corresponding kinematic matrix relation. 
+
+The system can be advanced in time by time-integrating the phase velocities.
+
+Notice that we reduced the fluid-structure interaction problem to a dynamical system where "solving the PDE" has been tucked away in the action of the mobility matrix, and that we can compute the positions, velocities and forces on every blob along with the phases.
 
 ---
 

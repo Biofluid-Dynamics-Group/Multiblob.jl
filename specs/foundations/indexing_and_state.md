@@ -52,8 +52,7 @@ $$
 \end{pmatrix}.
 $$
 
-No dense assembly of $\mathbf{M}$ or $\mathcal{A}$ is allowed in the v0 production
-pipeline.
+No dense assembly of $\mathbf{M}$ or $\mathcal{A}$ is allowed.
 
 ## Data Layout Requirements
 
@@ -69,12 +68,10 @@ StructArrays interface adapter.
   readable entity-centric code without changing kernel memory layout.
 - Mobility and kinematic kernels operate on the canonical arrays directly.
 - Body/component metadata owns index ranges into global blob and phase vectors.
-- Quaternion state per rigid component is stored separately from phase-rate vectors and
-  normalized after each accepted time step.
 
 Rationale:
 
-- This matches legacy pass-by-reference field-array style and minimizes data-motion costs.
+- This minimizes data-motion costs.
 - 3-by-$N$ arrays are straightforward for vector algebra and cache-friendly pair loops.
 - `StructArrays.jl` remains the extensibility/readability layer for collections of
   physical entities.
@@ -87,6 +84,4 @@ Rationale:
 
 ## Extensibility Notes
 
-- Composite and atomic bodies share the same global indexing contracts.
-- New body models register component-level phase and blob layouts only; solver indexing
-  logic remains unchanged.
+- New body models register component-level phase and blob layouts only; solver indexing logic remains unchanged.

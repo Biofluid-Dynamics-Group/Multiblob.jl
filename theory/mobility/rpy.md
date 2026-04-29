@@ -1,6 +1,6 @@
 # Rotne-Prager-Yamakawa (RPY) Matrix in Free Space
 
-This note defines the free-space Rotne-Prager-Yamakawa mobility matrix. We follow the classical formulation presented in _Microhydrodynamics, Brownian Motion and Complex Fluids_ (Graham, 2018) for identical spherical blobs of hydrodynamic radius $a$.
+This note defines the free-space Rotne-Prager-Yamakawa mobility matrix. We follow the classical formulation presented in _Microhydrodynamics, Brownian Motion and Complex Fluids_ (Graham, 2018) for identical spherical blobs of hydrodynamic radius $a$. The RPY matrix is the result of creating a mobility matrix with the RPY approximation of the Oseen-Burgers tensor.
 
 ---
 
@@ -48,7 +48,7 @@ $$
 For the block mobility matrix $\mathbf{M} \in \mathbb{R}^{3N \times 3N}$ with
 blocks $\boldsymbol{M}_{\mathrm{RPY}}^{\alpha\beta}$:
 
-1. Symmetry: $\boldsymbol{M}_{\mathrm{RPY}}^{\alpha\beta} = (\boldsymbol{M}_{\mathrm{RPY}}^{\alpha\beta})^T$.
+1. Symmetry: $\boldsymbol{M}_{\mathrm{RPY}}^{\alpha\beta} = (\boldsymbol{M}_{\mathrm{RPY}}^{\beta\alpha})^T$.
 2. Reciprocal invariance: blocks depend only on relative separation
 	 $\lVert \boldsymbol{x}^\beta - \boldsymbol{x}^\alpha \rVert$.
 3. Far-field consistency: as $\lVert \boldsymbol{x}^\beta - \boldsymbol{x}^\alpha \rVert/a \to \infty$, the interaction reduces to the Oseen-Burgers mobility
@@ -58,8 +58,10 @@ blocks $\boldsymbol{M}_{\mathrm{RPY}}^{\alpha\beta}$:
 4. Positive semidefiniteness: for any stacked force vector
 	 $\mathbf{f} \in \mathbb{R}^{3N}$,
 	 $$
-		 \mathbf{f}^T \mathbf{M} \mathbf{f} \ge 0.
+		 \mathbf{f}^T \mathbf{M} \mathbf{f} \geq 0.
 	 $$
-
-These properties are the reason RPY is preferred over a raw Oseen-Burgers assembly for
-many-body Brownian and deterministic Stokesian calculations.
+5. Positive definiteness for non-overlapping blobs: if $\forall \alpha, \beta$ it holds that $\lVert \boldsymbol{x}^\beta - \boldsymbol{x}^\alpha \rVert \geq 2a$ then for any stacked force vector
+	 $\mathbf{f} \in \mathbb{R}^{3N}$,
+	 $$
+		 \mathbf{f}^T \mathbf{M} \mathbf{f} > 0.
+	 $$

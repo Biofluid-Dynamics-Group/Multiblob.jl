@@ -28,7 +28,7 @@ end
 - **Number of DOFs:** 6 (3 translation + 3 rotation).
 - **Blob Positions:** The spatial position $\boldsymbol{x}^\alpha$ of a blob $\alpha$ with reference position $\boldsymbol{X}^\alpha$ is computed as:
   $$ \boldsymbol{x}^\alpha = \boldsymbol{x}_0 + \boldsymbol{R}(\boldsymbol{q}) \boldsymbol{X}^\alpha $$
-  where $\boldsymbol{R}(\boldsymbol{q})$ is the rotation matrix derived from the quaternion.
+  where $\boldsymbol{R}(\boldsymbol{q})$ is the rotation operator related to the quaternion.
   
 ## 3. Kinematic Map $\mathbf{K}$
 
@@ -65,4 +65,4 @@ Q[4:6] = T
 
 ## 5. Storage Notes
 
-To avoid repeated computation of spatial positions $\boldsymbol{x}^\alpha$ during the iterative solve (which requires them in the mobility tensor), the solver loop should eagerly compute and store them into the global `X` array *once* per time step before assembling the operator.
+To avoid repeated computation of spatial positions $\boldsymbol{x}^\alpha$ during the iterative solve (which requires them in the mobility tensor), the solver loop should eagerly compute and store them into the global `X` array *once* per time step before assembling the operator. The application of rotations can be made more efficient using our quaternion representation, do not compute an intermediate rotation matrix.

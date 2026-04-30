@@ -17,20 +17,16 @@ These coordinates are then scaled by the sphere radius $a$.
 
 ## 2. API Function
 
-Provide a helper function `discretise_sphere` to easily instantiate a `RigidBody` representing a sphere.
+Provide a helper function `discretise_sphere_fibonnaci` to easily instantiate a `RigidBody` representing a sphere.
 
 ```julia
 """
-    discretise_sphere(radius::Float64, n_blobs::Int) -> RigidBody
+    discretise_sphere_fibonnaci(radius::Float64, n_blobs::Int) -> RigidBody
 
 Generate a `RigidBody` representing a sphere of given `radius` with `n_blobs` evenly spaced on its surface using a Fibonacci lattice.
 Initialised at the origin with an identity quaternion.
 """
-function discretise_sphere(radius::Float64, n_blobs::Int)::RigidBody
+function discretise_sphere_fibonnaci(radius::Float64, n_blobs::Int)::RigidBody
     # Implementation using Fibonacci lattice formula ...
 end
 ```
-
-## 3. Physical Parameters
-
-In this simulation, the `RigidBody` represents a macro-particle. The individual discretisation points ("blobs") also have a hydrodynamic radius $a_{blob}$ associated with them for the RPY interaction. This parameter is typically handled at the Mobility level, but it is standard practice to choose an effective blob radius such that the total surface area of the blobs roughly matches the true surface area of the sphere, or to match the translational Stokes drag coefficient empirically.

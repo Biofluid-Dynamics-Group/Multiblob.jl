@@ -60,18 +60,19 @@ $$
 
 ### 1.2 Stokes equation for the fluid and viscous dissipation
 
-We consider a domain $\Omega$ that is split into a fluid domain $\Omega^f(t)$ and a solid domain $\Omega^s(t)$ where the fluid domain is dependent on time as well as the solid displaces fluid. The fluid is considered to obey the Stokes equation, and we introduce a no-slip condition at all solid boundaries.
+We consider a domain $\Omega$ that is split into a fluid domain $\Omega^f(t)$ and a solid domain $\Omega^s(t)$ where the fluid domain is dependent on time as well as the solid displaces fluid. The fluid is considered to be Newtonian with zero Reynolds number, and we introduce a no-slip condition at all solid boundaries.
 
 If we consider all energy exchanges to occur on the fluid-structure interface $\Gamma(t) = \partial\Omega^s(t) \cap \partial \Omega^f(t)$, then the system's rate of change of energy is well-defined as
 $$\begin{align*}
-  \mathcal{R} &= \int_{\Gamma} \boldsymbol{u} \cdot \boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}\boldsymbol{x}
-  &= \int_{\Gamma} \boldsymbol{K}\dot{\boldsymbol{\psi}} \cdot \boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}\boldsymbol{x}
-  &= \dot{\boldsymbol{\psi}} \cdot \boldsymbol{K}^T\boldsymbol{\sigma} \boldsymbol{n}
+  \mathcal{R} &= \int_{\Gamma} \boldsymbol{u} \cdot -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}\boldsymbol{x}
+  &= \int_{\Gamma} \boldsymbol{K}\dot{\boldsymbol{\psi}} \cdot -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}\boldsymbol{x}
+  &= \dot{\boldsymbol{\psi}} \cdot \boldsymbol{K}^T \left(-\boldsymbol{\sigma} \boldsymbol{n}\right)
 \end{align*}$$
-with $\boldsymbol{\sigma}$ the fluid's Cauchy stress tensor and $\boldsymbol{n}$ the fluid's outward unit normal at the boundary. Note that the last equation does not have an integral as we passed from an inner product in the vector-valued function space $\boldsymbol{L}^2(\Gamma(t))$ to an inner product in the finite dimensional tangent phase space. We can define a generalised force $\boldsymbol{Q}$ conjugate to the phase $\boldsymbol{\psi}$ as
+with $\boldsymbol{u}$ the fluid's velocity, $\boldsymbol{\sigma}$ the fluid's Cauchy stress tensor and $\boldsymbol{n}$ the fluid's outward unit normal at the boundary. Note that the last equation does not have an integral as we passed from an inner product in the vector-valued function space $\boldsymbol{L}^2(\Gamma(t))$ to an inner product in the finite dimensional tangent phase space by a duality pairing. We can define a generalised force $\boldsymbol{Q}$ conjugate to the phase $\boldsymbol{\psi}$ as
 $$
-  \boldsymbol{Q} = \frac{\partial \mathcal{R}}{\partial \dot{\boldsymbol{\psi}}} \text{.}
+  \frac{\partial \mathcal{R}}{\partial \dot{\boldsymbol{\psi}}} = \boldsymbol{K}^T \left(-\boldsymbol{\sigma} \boldsymbol{n}\right) = \boldsymbol{Q} \text{.}
 $$
+We also note that the adjoint kinematic tensor $\boldsymbol{K}^T$ maps solid stress on the bondary $-\boldsymbol{\sigma} \boldsymbol{n}$ to the generalised force $\boldsymbol{Q}$ by definition.
 
 #### Example: A rigid body
 
@@ -110,9 +111,13 @@ $$\begin{align*}
   \operatorname{div}(\boldsymbol{u})(\boldsymbol{x}) = \boldsymbol{0} &\quad& \forall \boldsymbol{x} \in \Omega^f(t) \\
   \boldsymbol{u}(\boldsymbol{x}) = \boldsymbol{K}\left(\boldsymbol{\varphi}_t^{-1}(\boldsymbol{x}), \boldsymbol{\psi}(t)\right) \dot{\boldsymbol{\psi}}(t) &\quad& \forall \boldsymbol{x} \in \Gamma(t)
 \end{align*}$$
-and the dynamical system
+the dynamical system
 $$
-  \dot{\boldsymbol{\psi}} = \mathcal{M}(\boldsymbol{\psi}) \boldsymbol{Q} \text{.}
+  \dot{\boldsymbol{\psi}} = \mathcal{M}(\boldsymbol{\psi}) \boldsymbol{Q} \text{,}
+$$
+and the relationship
+$$
+  \boldsymbol{Q} = \boldsymbol{K}^T \left( -\boldsymbol{\sigma} \boldsymbol{n} \right) \text{.}
 $$
 
 ## 2. Multiblobs and the Discrete problem
@@ -121,7 +126,7 @@ The multiblob method discretises the solids in the fluid by representing them wi
 
 The radius represents their hydrodynamic importance and is not an actual size (the method allows spheres to intersect, in principle, although for computational reasons it should be avoided).
 
-Consider a number $B$ of solids in the fluid, each one discretised with a number of blobs $N_{i}$ for $i = 1, \dots, B$. The spatial positions of the blobs in the $i$-th body are $\{\boldsymbol{x}_i^\alpha(t)\}_{\alpha = 1}^{N_i} \subset \mathbb{R}^3$. Their velocities will be represented by $\{\boldsymbol{v}_i^\alpha(t)\}_{\alpha = 1}^{N_i}$. We will represent the stress the fluid causes on the solid by giving each blob a hydrodynamic force (in units of physical force, not in units of pressure), which we list as $\{\boldsymbol{\lambda}_i^\alpha(t)\}_{\alpha = 1}^{N_i}$.
+Consider a number $B$ of solids in the fluid, each one discretised with a number of blobs $N_{i}$ for $i = 1, \dots, B$. The spatial positions of the blobs in the $i$-th body are $\{\boldsymbol{x}_i^\alpha(t)\}_{\alpha = 1}^{N_i} \subset \mathbb{R}^3$. Their velocities will be represented by $\{\boldsymbol{v}_i^\alpha(t)\}_{\alpha = 1}^{N_i}$. We will treat the stress the fluid causes on the solid by integrating it on every blob, generating a hydrodynamic force which we list as $\{\boldsymbol{\lambda}_i^\alpha(t)\}_{\alpha = 1}^{N_i}$.
 
 For each body, we can collect its positions in a vector and define its velocities,
 $$
@@ -201,9 +206,7 @@ $$
 \end{pmatrix} \text{.}
 $$
 
-For each degree of freedom (phase variable), we need to choose to prescribe either the corresponding generalised force or its rate of change. With that, the linear system becomes solvable. If the phase velocities are the unknowns, then the system is solved as-is. Solving the system gives the phase velocities.
-
-If the generalised forces are the unknowns, then the prescribed phase velocities pass on to the right-hand-side of the system with their corresponding kinematic matrix relation. 
+For each degree of freedom (phase variable), we need to choose to prescribe either the corresponding generalised force or its rate of change. With that, the linear system becomes solvable. If the phase velocities are the unknowns, then the system is solved as-is. Solving the system gives the phase velocities. If the generalised forces are the unknowns, then the prescribed phase velocities pass on to the right-hand-side of the system with their corresponding kinematic matrix relation. See `theory/saddle-point/resistance_mobility.md` for details.
 
 The system can be advanced in time by time-integrating the phase velocities.
 

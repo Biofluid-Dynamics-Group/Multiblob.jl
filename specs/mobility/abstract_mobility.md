@@ -13,19 +13,19 @@ To enforce the deep module principle and ensure zero-allocation matrix-free solv
 
 ## 1. Physical Mobility Types
 
-All mobility formulations must subtype `AbstractMobilityType`. A mobility struct should contain *only* physical parameters (e.g., fluid viscosity $\mu$, blob radius $a$, domain boundaries). It must **not** store or cache the instantaneous positions $\mathbf{X}$ of the blobs.
+All mobility formulations must subtype `AbstractMobilityType`. A mobility struct should contain *only* problem definitions (e.g. domain boundaries). It must **not** store or cache the instantaneous positions $\mathbf{X}$ of the blobs.
 
 ```julia
 abstract type AbstractMobilityType end
 ```
 
-### Core Method: `mobility!`
+### Core Method: `mobility_action!`
 
-Every concrete type must implement the deep core function `mobility!`. This function computes the action of the mobility operator and writes the result in-place.
+Every concrete type must implement the deep core function `mobility_action!`. This function computes the action of the mobility operator and writes the result in-place.
 
 ```julia
 """
-    mobility!(V::AbstractVector, mob_type::AbstractMobilityType, X::AbstractVector, Λ::AbstractVector)
+    mobility_action!(V::AbstractVector, mob_type::AbstractMobilityType, X::AbstractVector, Λ::AbstractVector)
 
 Compute the action of the mobility type on the forces `Λ` given the blob positions `X`, 
 and store the resulting velocities in `V`. 

@@ -28,6 +28,15 @@ To integrate seamlessly with the matrix-free solver and the global state arrays,
 - `kinematic_action!(v, body::T, blob_indices, ψ_dot, dof_indices)`: Computes the contribution to the blob velocities $\mathbf{v}$ from the body's phase velocities $\dot{\boldsymbol{\psi}}$, i.e., applies the block of $\mathbf{K}$.
 - `adjoint_kinematic_action!(Q, body::T, dof_indices, Λ, blob_indices)`: Computes the contribution to the generalized forces $\mathbf{Q}$ from the blob forces $\mathbf{\Lambda}$, i.e., applies the block of $\mathbf{K}^T$.
 
-## 4. State Management
+## 4. DOF Constraints & Mixed Phase Conditions
+
+The interface requires:
+- `unknown_dofs_mask(body::T)`: Returns a boolean collection (e.g., `SVector{d, Bool}`) where `true` indicates the corresponding phase velocity is *unknown* (and therefore handled by the implicit solver equations) and `false` indicates it is *prescribed/known*. Under the theory nomenclature, `true` corresponds to the set $u$ (where the generalised force is prescribed), and `false` corresponds to the set $k$ (where the phase velocity is prescribed).
+- `prescribed_phase_velocities(body::T)`: Returns the numeric values (e.g., `SVector{d, Float64}`) of the phase velocities. For indices where `unknown_dofs_mask` is `true`, these values are ignored.
+- `prescribed_generalized_forces(body::T)`: Returns the numeric values (e.g., `SVector{d, Float64}`) of the prescribed generalized forces $\mathbf{Q}_u$. For indices where `unknown_dofs_mask` is `false`, these values are ignored.
+
+*Performance note*: By returning `SVector`s from `StaticArrays.jl`, the matrix-free solver can use loop unrolling and zero-allocation indexing when constructing and mapping local vectors to the large global GMRES state vector.
+
+## 5. State Management
 
 The internal state $\boldsymbol{\psi}$ of a body is not modified during the linear solve. It is updated only during the time integration step.

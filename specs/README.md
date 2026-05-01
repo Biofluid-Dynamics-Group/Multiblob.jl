@@ -5,7 +5,7 @@ Theory files state mathematics. Specs files translate them into computation.
 
 ## Folder Map
 
-- `foundations/`: units
+- `foundations/`: system handling, units
 - `array-layout/`: indexing, state layout.
 - `bodies/`: body-specific kinematics and generalized force maps.
 - `data-handling/`: specs for I/O

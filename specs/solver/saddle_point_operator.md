@@ -13,6 +13,12 @@ struct SaddlePointOperator{T, M<:AbstractMobilityType, V<:AbstractVector, B<:Abs
     bodies::B
     n_blobs::Int
     n_dofs_u::Int
+    
+    # Pre-computed mapping for fast extraction during mul!
+    # global_u_indices[i] gives the indices in the stacked u vector
+    # local_dof_indices[i] gives the active dof indices for body i belonging to set u (unknown velocity, known force)
+    global_u_indices::Vector{Vector{Int}}
+    local_dof_indices::Vector{Vector{Int}}
 end
 ```
 
@@ -42,16 +48,17 @@ Given an input block vector $x = [\mathbf{\Lambda}, \dot{\boldsymbol{\psi}}_u]$,
 2. **Kinematic Action (Negative):** Update $\mathbf{y}_1 \leftarrow \mathbf{y}_1 - \mathbf{K}_u \dot{\boldsymbol{\psi}}_u$.
    - *(Skip if $d_u = 0$ / Pure Resistance)*
    - Iterate through `op.bodies`. For each body $i$:
-     - Extract its slice $\dot{\boldsymbol{\psi}}_{u, i}$ from the unknown phase velocity vector $\dot{\boldsymbol{\psi}}_u$, respecting its specific DOF constraint masks.
-     - Compute the contribution of this phase velocity to the blob velocities of the body.
+     - Use `op.global_u_indices[i]` and `op.local_dof_indices[i]` to extract $\dot{\boldsymbol{\psi}}_{u, i}$.
+     - Reconstruct the full phase velocity `SVector` (missing DOFs are set to 0, since their prescribed values are handled in the RHS of the linear system).
+     - Compute the contribution of this reconstructed phase velocity to the blob velocities via `kinematic_action!`.
      - Subtract this contribution from the corresponding slice in $\mathbf{y}_1$.
 
 3. **Adjoint Kinematic Action (Negative):** Calculate $\mathbf{y}_2 \leftarrow -\mathbf{K}_u^T \mathbf{\Lambda}$.
    - *(Skip if $d_u = 0$ / Pure Resistance)*
    - Iterate through `op.bodies`. For each body $i$:
-     - Extract its slice of blob forces $\mathbf{\Lambda}_i$ from the full force vector $\mathbf{\Lambda}$.
-     - Compute the generalized force $-\mathbf{Q}_{u, i}$ exerted by these blob forces on its *unknown* DOFs, respecting the DOF constraint masks.
-     - Store this generalized force into the corresponding slice in $\mathbf{y}_2$.
+     - Compute the *full* generalized force $\mathbf{Q}_i$ exerted by its blob forces $\mathbf{\Lambda}_i$ via `adjoint_kinematic_action!`.
+     - Extract *only* the generalized forces corresponding to the unknown phase velocities using `op.local_dof_indices[i]`.
+     - Store $\mathbf{-Q}_{u, i}$ into `op.global_u_indices[i]` within $\mathbf{y}_2$.
 
 ## 4. Zero Allocation Requirement
 
@@ -59,11 +66,29 @@ The `mul!` operation must be completely non-allocating. All slices should use `v
 
 ## 5. Construction
 
-A constructor for this operator calculates $N$ and $d$ and creates the necessary structs without allocating large intermediate memory blocks. The operator is designed to be recreated or updated at each time step because it depends on the instantaneous blob positions `X`.
+A constructor for this operator calculates $N$ and $d_{u}$ and creates the necessary structs without allocating large intermediate memory blocks. The operator is designed to be recreated or updated at each time step because it depends on the instantaneous blob positions `X`.
 
 ```julia
-function ConstrainedBlockOperator(mob_type::AbstractMobilityType, X::AbstractVector, bodies::AbstractVector{<:AbstractBody})
-    # Compute n_blobs and n_dofs from bodies
-    # Return constructed operator
+function SaddlePointOperator(mob_type::AbstractMobilityType, X::AbstractVector, bodies::AbstractVector{<:AbstractBody})
+    n_blobs = sum(num_blobs, bodies)
+    
+    global_u_indices = Vector{Vector{Int}}(undef, length(bodies))
+    local_dof_indices = Vector{Vector{Int}}(undef, length(bodies))
+    
+    current_u_idx = 1
+    for (i, body) in enumerate(bodies)
+        mask = unknown_dofs_mask(body)
+        active_locals = findall(mask)
+        n_active = length(active_locals)
+        
+        local_dof_indices[i] = active_locals
+        global_u_indices[i] = collect(current_u_idx:(current_u_idx + n_active - 1))
+        
+        current_u_idx += n_active
+    end
+    
+    n_dofs_u = current_u_idx - 1
+    
+    return SaddlePointOperator(mob_type, X, bodies, n_blobs, n_dofs_u, global_u_indices, local_dof_indices)
 end
 ```

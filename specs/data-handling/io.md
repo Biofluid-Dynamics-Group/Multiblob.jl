@@ -51,6 +51,12 @@ An accompanying `.xdmf` file is generated or updated during the simulation.
 - **Masking/Filtering**: `body_id` and `component_id` are exported as Node `Attribute`s (Type: `Scalar`). In ParaView, the "Threshold" filter can isolate specific bodies or components based on these IDs.
 - **Coloring**: `phase` (mapped to blobs or treated globally), `velocities` (Type: `Vector`), and `forces` (Type: `Vector`) are exported as Node `Attribute`s.
 
-## 5. Performance Strategy
+## Performance
 - **Chunking**: HDF5 datasets must be created with chunking enabled (e.g., chunk size of `(3, N, 1)`) to allow infinite dataset extension via `HDF5.set_extent_dims` without reallocation.
 - **Zero Allocation**: Since `X_flat`, `v_flat`, and `Λ_flat` are contiguous `Vector{T}` of size `3N` (from `array_layout.md`), they map directly to a `3 x N` matrix slice in HDF5. We write directly from the flat underlying arrays using `HDF5.jl` views (`dset[:, :, frame_idx] = reshape(X_flat, 3, N)`), avoiding intermediate allocations.
+
+## References
+
+### Specifications
+
+### Theory

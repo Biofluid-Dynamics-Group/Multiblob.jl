@@ -43,3 +43,11 @@ code documentation after this conversion.
 ## 4. Open Theory Dependency
 
 If theory introduces additional constitutive forces, their nondimensional groups must be specified in `theory/` before implementation.
+
+## Performance
+
+## References
+
+### Specifications
+
+### Theory

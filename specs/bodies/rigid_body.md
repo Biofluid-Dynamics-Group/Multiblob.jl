@@ -66,3 +66,11 @@ Q[4:6] = T
 ## 5. Storage Notes
 
 To avoid repeated computation of spatial positions $\mathbf{x}^\alpha$ during the iterative solve (which requires them in the mobility tensor), the solver loop should eagerly compute and store them into the global `x` array *once* per time step before assembling the operator. The application of rotations can be made more efficient using our quaternion representation, do not compute an intermediate rotation matrix.
+
+## Performance
+
+## References
+
+### Specifications
+
+### Theory

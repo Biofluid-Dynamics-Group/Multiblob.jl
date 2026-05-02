@@ -19,6 +19,10 @@ For blob pair $(\alpha, \beta)$ the pair tensor $\mathbf{M}^{\alpha\beta}$ follo
 - $\mathbf{M}$ action is symmetric under index exchange to within floating-point tolerance.
 - For any test vector $\mathbf{z}$, $\mathbf{z}^T\mathbf{M}\mathbf{z} \ge 0$ numerically.
 
-## 4. Complexity Targets
+## Performance
 
-- Target regime: hundreds of blobs.
+## References
+
+### Specifications
+
+### Theory

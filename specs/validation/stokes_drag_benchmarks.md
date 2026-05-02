@@ -29,3 +29,12 @@ drag scaling for a sphere-equivalent body.
 
 Benchmark runs must be reproducible under fixed solver and timestep settings, subject to
 documented floating-point tolerances.
+
+## Performance
+
+
+## References
+
+### Specifications
+
+### Theory

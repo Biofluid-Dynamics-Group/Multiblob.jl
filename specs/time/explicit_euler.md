@@ -82,3 +82,12 @@ end
 ## 4. Re-centring
 
 As discussed in `theory/quaternions/quaternion_time_integration.md`, this single-step Explicit Euler method intrinsically performs re-centring by computing $\boldsymbol{u}$ from scratch at each step. No history of $\boldsymbol{u}$ is retained, keeping $\|\boldsymbol{u}\|$ proportional to $\Delta t$ and well-behaved.
+
+## Performance
+
+
+## References
+
+### Specifications
+
+### Theory

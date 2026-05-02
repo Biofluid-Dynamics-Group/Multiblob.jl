@@ -20,13 +20,15 @@ These coordinates are then scaled by the sphere radius $a$.
 Provide a helper function `discretise_sphere_fibonacci` to easily instantiate a `RigidBody` representing a sphere.
 
 ```julia
-"""
-    discretise_sphere_fibonacci(radius::T, n_blobs::Int) -> RigidBody{T}
-
-Generate a `RigidBody` representing a sphere of given `radius` with `n_blobs` evenly spaced on its surface using a Fibonacci lattice.
-Initialised at the origin with an identity quaternion.
-"""
 function discretise_sphere_fibonnaci(radius::T, n_blobs::Int)::RigidBody{T} where {T <: AbstractFloat}
     # Implementation using Fibonacci lattice formula ...
 end
 ```
+
+## Performance
+
+## References
+
+### Specifications
+
+### Theory

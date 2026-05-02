@@ -77,3 +77,11 @@ This ensures that the GMRES iterations do not allocate any additional memory, op
    - Recover the unknown reaction forces $\mathbf{Q}_k$ corresponding to the prescribed velocities using $\mathbf{Q}_k = \mathbf{K}_k^T \mathbf{\Lambda}$.
 5. **Time Integration:**
    - Update body states by advancing the phase variables using the combined phase velocity field (composed of the newly solved $\dot{\mathbf{\psi}}_u$ and the prescribed $\dot{\mathbf{\psi}}_k$).
+
+## Performance
+
+## References
+
+### Specifications
+
+### Theory

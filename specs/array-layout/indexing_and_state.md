@@ -45,3 +45,11 @@ No dense assembly of $\mathbf{M}$ or $\mathcal{A}$ is allowed, we will use the a
 ## Extensibility Notes
 
 - New body models fit into framework, solver indexing logic remains unchanged.
+
+## Performance
+
+## References
+
+### Specifications
+
+### Theory

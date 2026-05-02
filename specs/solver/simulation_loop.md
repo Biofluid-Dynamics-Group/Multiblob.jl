@@ -40,3 +40,12 @@ Update the solid body geometries based on the resolved kinematics.
   $\mathbf{\psi}(t + \Delta t) \leftarrow \text{Step}(\mathbf{\psi}(t), \dot{\mathbf{\psi}}(t))$.
 - Update the global spatial blob positions $\mathbf{X}(t + \Delta t)$ by triggering `communicate_blob_positions!` on all bodies.
 - Rebuild/Update the `SaddlePointOperator` with the new instantaneous geometry $\mathbf{x}(t + \Delta t)$ for the subsequent iteration.
+
+## Performance
+
+
+## References
+
+### Specifications
+
+### Theory

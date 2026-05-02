@@ -94,3 +94,12 @@ This split design strictly adheres to the principle of **Information Hiding**:
 - The linear solver (`IterativeSolvers.jl`) knows nothing about physics, boundaries, or positions. It only sees a `MobilityOperator` that implements `mul!`.
 - The physical types (`AbstractMobilityType`) know nothing about Krylov subspaces or GMRES state caching. They only map 3D positions and forces to velocities. 
 - The user handles the temporal decomposition: Create mobility type once $\to$ at each timestep, wrap `MobilityOperator(mob_type, X)` $\to$ solve. There are no hidden caching bugs or unknown unknowns regarding when `X` updates.
+
+## Performance
+
+
+## References
+
+### Specifications
+
+### Theory

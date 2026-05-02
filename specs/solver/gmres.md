@@ -18,3 +18,11 @@ Use `IterativeSolvers.jl`, which accepts function-based linear operators.
 
 Preconditioner is optional and must be represented as an interchangeable action
 operator. Any added preconditioner must preserve baseline quantitative validation. Change this is the package admits preconditioning in a better interface.
+
+## Performance
+
+## References
+
+### Specifications
+
+### Theory

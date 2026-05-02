@@ -92,3 +92,11 @@ function SaddlePointOperator(mob_type::AbstractMobilityType, X::AbstractVector, 
     return SaddlePointOperator(mob_type, X, bodies, n_blobs, n_dofs_u, global_u_indices, local_dof_indices)
 end
 ```
+
+## Performance
+
+## References
+
+### Specifications
+
+### Theory

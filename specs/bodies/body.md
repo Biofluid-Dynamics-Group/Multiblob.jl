@@ -40,3 +40,11 @@ The interface requires:
 ## 5. State Management
 
 The internal state $\mathbf{\psi}$ of a body is not modified during the linear solve. It is updated only during the time integration step.
+
+## Performance
+
+## References
+
+### Specifications
+
+### Theory

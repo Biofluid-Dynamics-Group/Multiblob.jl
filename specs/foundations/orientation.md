@@ -1,6 +1,6 @@
 # Specification: Orientation Quaternions
 
-This document specifications the implementation of `Orientation`, a custom structure for unit quaternions, based on the theory sections in `theory/quaternions/quaternions.md` and `theory/quaternions/quaternion_time_integration.md`.
+This document specifications the implementation of `Orientation`, a custom structure for unit quaternions.
 
 ## 1. Data Structure
 
@@ -61,9 +61,17 @@ Constructs the $\boldsymbol{D}_{\boldsymbol{u}}^{-1}$ matrix.
 - **Small Angle Approximation**: When `norm(u)` is small, Taylor expand the associated $\cot$ term coefficient to avoid catastrophic cancellation:
   $$ \frac{1}{2|u|^2}\left(|u|\cot\frac{|u|}{2} - 2\right) \approx -\frac{1}{12} - \frac{|u|^2}{720} $$
 
-## 5. Performance Checklist
+## Performance
 
-- [ ] All functions take and return `StaticArrays` types.
-- [ ] Apply `@inline` to critical small operations (Hamilton product, inverse, rotation).
-- [ ] No heap allocations (0 bytes allocated in `@btime`).
-- [ ] Fully type-stable (verifiable via `@code_warntype` or `JET.jl`).
+- All functions take and return `StaticArrays` types.
+- Apply `@inline` to critical small operations (Hamilton product, inverse, rotation).
+- No heap allocations (0 bytes allocated in `@btime`).
+- Fully type-stable (verifiable via `@code_warntype` or `JET.jl`).
+
+## References
+
+### Specifications
+
+### Theory
+- [`quaternions/quaternions.md`](../theory/quaternions/quaternions.md): Mathematical quaternion properties.
+- [`quaternions/quaternion_time_integration.md`](../theory/quaternions/quaternion_time_integration.md): Relation to the Lie algebra.

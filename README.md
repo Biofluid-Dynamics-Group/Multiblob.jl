@@ -11,6 +11,8 @@ This repository hosts code that uses the multiblob method to discretise objects 
 6. Select the number of blobs per solid
 7. Select the mobility solver
 8. Select the time integration scheme
+9. Set time-step size, data output stride and data output extent
+10. Run
 
 ## Repository structure
 
@@ -20,7 +22,3 @@ This repository follows specifications that are documented in Markdown because o
 - `specs/`: Computational specifications for the code.
 - `src/`: Source code
 - `test/`: Tests
-
-## Conventions
-
-Throughout documentation, $\boldsymbol{}$ is used for vector and tensors in the mathematical sense. $\mathbf{}$ is used for vector arrays and matrices (in general, computational implementations).

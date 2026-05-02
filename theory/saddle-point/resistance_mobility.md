@@ -1,6 +1,6 @@
 # Resistance, Mobility, and Mixed Problems
 
-This document elaborates on the discrete saddle-point system introduced in the multiblob method description. Specifically, it details how the system is partitioned and solved depending on which degrees of freedom (DOFs) are prescribed and which are unknown.
+This note elaborates on the discrete saddle-point system introduced in the multiblob method description. Specifically, it details how the system is partitioned and solved depending on which degrees of freedom (DOFs) are prescribed and which are unknown.
 
 Recall the core discrete saddle-point system:
 $$
@@ -21,7 +21,7 @@ For every phase variable, we must prescribe either its velocity $\dot{\psi}_k$ o
 
 ## 1. The Mobility Problem (Prescribed Forces)
 
-In the pure mobility problem, all generalised forces $\mathbf{Q}$ are known (prescribed), and all phase velocities $\dot{\mathbf{\psi}}$ are unknown. This represents free-floating bodies driven by external forces and torques.
+In the pure mobility problem, all generalised forces $\mathbf{Q}$ are known (prescribed), and all phase velocities $\dot{\mathbf{\psi}}$ are unknown. This represents bodies driven by prescribed internal forcing.
 
 The system remains exactly as the base formulation:
 $$
@@ -41,7 +41,7 @@ We solve this system directly for the unknown blob forces $\mathbf{\Lambda}$ and
 
 ## 2. The Resistance Problem (Prescribed Velocities)
 
-In the pure resistance problem, all phase velocities $\dot{\mathbf{\psi}}$ are known (prescribed), and all generalised forces $\mathbf{Q}$ are unknown. This represents bodies whose kinematics are fully determined, and we wish to find the hydrodynamic forces required to sustain that motion.
+In the pure resistance problem, all phase velocities $\dot{\mathbf{\psi}}$ are known (prescribed), and all generalised forces $\mathbf{Q}$ are unknown. This represents bodies whose kinematics are fully determined, and we wish to find the hydrodynamic and generalised forces required to sustain that motion.
 
 Because $\dot{\mathbf{\psi}}$ is known, the top block row of the saddle-point system becomes an equation for $\mathbf{\Lambda}$:
 $$
@@ -59,7 +59,7 @@ $$
 
 ## 3. The Mixed Problem
 
-In highly constrained scenarios, a (composite) body might have a prescribed generalised force in one variable but a prescribed phase velocity in another. Our canonical example is a ciliated swimmer that is held fixed: its cilia are driven by generalised forces but the rigid body of the swimmer is held fixed with prescribed zero velocity and angular velocity.
+A composite body or multiple bodies might have prescribed generalised forces in some variables but prescribed phase velocities in others. Our canonical example is a ciliated swimmer that is held fixed: its cilia are driven by generalised forces but the rigid body of the swimmer is held fixed with prescribed zero linear and angular velocity.
 
 Let us partition the degrees of freedom into two sets:
 - **Unknown dynamics ($u$)**: DOFs where the generalised force $\mathbf{Q}_u$ is known, and $\dot{\mathbf{\psi}}_u$ is unknown. Let $d_u$ be the number of these DOFs.

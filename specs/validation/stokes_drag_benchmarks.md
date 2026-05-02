@@ -1,40 +1,79 @@
 # Quantitative Validation: Stokes Drag and Rigid Motion
 
-## Benchmark A: Translating Sphere Equivalent
+This specification defines the baseline quantitative validation tests for rigid-body motion in the constrained multiblob solver.
 
-Construct a rigid multiblob body approximating a sphere-like object and apply a
-generalized force corresponding to pure translation.
+## Purpose
 
-Compare predicted translational speed against Stokes drag relation in nondimensional
-form.
+The goal of these benchmarks is to verify that the code reproduces known rigid-body mobility behavior in simple settings before more complicated models are added. These tests act as correctness gates for future implementation changes.
+
+## Core Idea
+
+A rigid multiblob body approximating a sphere is placed in a simple free-space setting. The solver is then asked to recover motion under prescribed generalized force or prescribed generalized torque. The measured response is compared against the expected Stokes-law scaling for translation and rotation. The purpose is not exact geometric perfection, but consistent convergence and physically correct behavior.
+
+## Benchmark A: Translational Drag
+
+Construct a rigid multiblob approximation of a sphere-equivalent body and prescribe pure translational generalized force. The solver should recover a translational velocity consistent with the expected free-space drag scaling. The main quantity of interest is the translational mobility coefficient.
+
+### Measured quantity
+
+The benchmark compares the measured relation between the applied generalized force and the recovered rigid-body translational velocity to the expected sphere-equivalent translational mobility.
+
+### Acceptance criteria
+
+The benchmark must report:
+
+- relative error in translational mobility,
+- solver residual at convergence,
+- convergence trend with blob refinement.
 
 ## Benchmark B: Rotational Drag
 
-Apply pure generalized torque and compare predicted angular velocity against rotational
-drag scaling for a sphere-equivalent body.
+Construct the same rigid multiblob sphere-equivalent body and prescribe pure generalized torque. The solver should recover an angular velocity consistent with the expected free-space rotational drag scaling. The main quantity of interest is the rotational mobility coefficient.
 
-## Error Metrics
+### Measured quantity
 
-- Relative error in translational mobility coefficient.
-- Relative error in rotational mobility coefficient.
-- Convergence trend versus blob count refinement.
-- Constrained-system residual at each time step.
+The benchmark compares the measured relation between the applied generalized torque and he recovered angular velocity to the expected sphere-equivalent rotational mobility.
 
-## Acceptance Gates
+### Acceptance criteria
 
-- Quantitative error thresholds are required for merge acceptance.
-- Runtime optimization work cannot relax fidelity thresholds.
+The benchmark must report:
 
-## Deterministic Reproducibility
+- relative error in rotational mobility,
+- solver residual at convergence,
+- convergence trend with blob refinement.
 
-Benchmark runs must be reproducible under fixed solver and timestep settings, subject to
-documented floating-point tolerances.
+## Reproducibility
 
-## Performance
+Benchmark runs must be reproducible under fixed:
 
+- geometry,
+- timestep settings if time stepping is involved,
+- solver tolerance,
+- initial guess policy,
+- deterministic execution settings.
+
+Floating-point tolerances should be documented as part of the benchmark configuration.
+
+## Merge-Gate Role
+
+These benchmarks are part of quantitative validation.
+
+Changes to:
+- solver implementation,
+- mobility action,
+- indexing,
+- body kinematics,
+- time integration,
+
+must not degrade the agreed validation thresholds without explicit justification. Performance optimization does not relax correctness requirements.
+
+## Performance Notes
+
+Validation runs are not the main hot path, but they should still reuse the normal solver pipeline and data structures rather than using a separate special-case implementation. This keeps the benchmarks representative of actual code behavior.
 
 ## References
 
-### Specifications
-
-### Theory
+- `rigid_body.md`
+- `rigid_sphere.md`
+- `free_space_rpy.md`
+- `gmres.md`

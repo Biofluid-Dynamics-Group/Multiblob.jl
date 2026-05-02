@@ -1,105 +1,84 @@
-# Abstract Mobility Interface Specification
+# Abstract Mobility Interface
 
-The mobility operator $\mathbf{M}$ maps the hydrodynamic forces on the blobs $\mathbf{\Lambda}$ to their resulting velocities $\mathbf{v}$ via the relation:
+This specification defines the mobility operator $\mathbf{M}$, which maps blob forces to blob velocities.
+
+## Purpose
+
+The mobility operator is the hydrodynamic part of the matrix-free solve. Its job is to act on the current global blob data without assembling a dense matrix. The body descriptions remain local and material in nature. The mobility operator acts only on the current spatial blob configuration.
+
+## Core Idea
+
+At a fixed timestep, the current blob positions are known in the global spatial array $\mathbf{x}$. Given blob forces $\mathbf{\Lambda}$, the mobility action computes blob velocities $\mathbf{v}$:
+
 $$
-  \mathbf{v} = \mathbf{M} \mathbf{\Lambda}
+\mathbf{x} = \mathbf{M}(\mathbf{x}) \mathbf{\Lambda}.
 $$
 
-To enforce the deep module principle and ensure zero-allocation matrix-free solves with `IterativeSolvers.jl`, the mobility interface is split into two components: 
-1. **Physical Mobility Types**: Types that define the physics (e.g., free space, periodic, confined) independent of the blob states.
-2. **Matrix-Free Linear Operators**: Wrapper types that bind a physical mobility type to an instantaneous configuration of blobs $\mathbf{x}$ to satisfy the standard `LinearAlgebra` and `IterativeSolvers.jl` interfaces.
+This action is global, matrix-free, and defined entirely in terms of the current spatial configuration. The mobility operator does not own body state, body hierarchy, or phase variables. It only acts on spatial blob data.
 
----
+## Interface
 
-## 1. Physical Mobility Types
+Every concrete mobility type must provide a matrix-free action of the form
 
-All mobility formulations must subtype `AbstractMobilityType`. A mobility struct should contain *only* problem definitions (e.g. domain boundaries). It must **not** store or cache the instantaneous positions $\mathbf{x}$ of the blobs.
+$$
+\mathbf{v} \leftarrow \mathbf{M}(\mathbf{x}) \mathbf{\Lambda}.
+$$
 
-```julia
-abstract type AbstractMobilityType end
-```
+The interface must support:
 
-### Core Method: `mobility_action!`
+- a global spatial position vector,
+- a global blob-force vector,
+- a global blob-velocity output vector.
 
-Every concrete type must implement the deep core function `mobility_action!`. This function computes the action of the mobility operator and writes the result in-place.
+The exact concrete array types are not fixed by this specification, but future implementations must preserve the following contract:
 
-```julia
-"""
-    mobility_action!(V::AbstractVector, mob_type::AbstractMobilityType, X::AbstractVector, Λ::AbstractVector)
+- the action overwrites the output vector,
+- the action does not assemble a dense mobility matrix,
+- the action does not mutate the spatial configuration,
+- the action is compatible with the global contiguous array model defined in `specs/array-layout/`.
 
-Compute the action of the mobility type on the forces `Λ` given the blob positions `x`, 
-and store the resulting velocities in `v`. 
+## Data and Ownership
 
-This operation must be completely allocation-free (`@allocated` == 0) to support high-performance iterative solves.
-"""
-function mobility_action!(v::AbstractVector, mob_type::AbstractMobilityType, x::AbstractVector, Λ::AbstractVector)
-    # ... Implementation goes here ...
-end
-```
+The mobility operator acts on simulation-owned spatial arrays.
 
-*Design Note (General vs. Special):* Using `AbstractVector` instead of hardcoding `StructVector{SVector{3, Float64}}` ensures flexibility for precision and hardware. The solver is strictly 3D, but this interface allows the underlying arrays to seamlessly use single precision (`Float32`) or double precision (`Float64`), and to reside on the CPU (`Vector`) or GPU (`CuArray`, `ROCArray`, etc.) without changing the physics code.
+It does not own:
+- material/body data,
+- phase variables,
+- global solver policy.
 
----
+It may own physical parameters associated with the hydrodynamic model, such as domain or boundary information. The current spatial configuration $\mathbf{x}$ is passed in or bound externally at solve time.
 
-## 2. Iterative Solver Interface
+## Execution Model
 
-`IterativeSolvers.jl` algorithms (like `gmres`) expect a linear operator $A$ that supports `mul!(y, A, x)`, `Base.size(A)`, and `Base.eltype(A)`. 
+This specification separates two concerns:
 
-Because the mobility matrix depends on the instantaneous positions $\mathbf{x}$, we provide a standard adapter `MobilityOperator` that closes over the positions for the duration of a single timestep solve.
+### Physical mobility model
+This defines the approximation to the mobility and the domain type, such as:
+- free-space RPY,
+- periodic boundary conditions with FCM.
 
-```julia
-import LinearAlgebra: mul!
+### Execution backend
+This defines how the action is computed, such as:
+- CPU serial,
+- CPU threaded,
+- GPU.
 
-"""
-    MobilityOperator{T, M<:AbstractMobilityType, x<:AbstractVector}
+The architectural contract is defined at the level of the mobility action itself. Different execution backends may satisfy the same contract with different internal implementations.
 
-A matrix-free linear operator that binds a `mob_type` to a specific 3D configuration `x`.
-Acts as the matrix `A` in `IterativeSolvers.jl`.
-"""
-struct MobilityOperator{T, M<:AbstractMobilityType, x<:AbstractVector}
-    mob_type::M
-    x::x
-    n_dofs::Int
-end
+## Performance Notes
 
-# Constructor infers the degrees of freedom for a strictly 3D solver.
-# Assuming x contains 3D entities (e.g., SVector{3, T}).
-function MobilityOperator(mob_type::AbstractMobilityType, x::AbstractVector)
-    n_dofs = length(x) * 3
-    T = eltype(eltype(x)) # Extracts precision (Float32/Float64) from e.g., SVector{3, Float32}
-    return MobilityOperator{T, typeof(mob_type), typeof(x)}(mob_type, x, n_dofs)
-end
+The mobility action is part of the hot linear-operator path and must be allocation-free.
 
-Base.size(op::MobilityOperator) = (op.n_dofs, op.n_dofs)
-Base.size(op::MobilityOperator, d::Int) = op.n_dofs
-Base.eltype(::MobilityOperator{T}) where {T} = T
+Future implementations should assume:
+- large global blob arrays,
+- contiguous spatial storage,
+- deterministic ordering when deterministic execution is requested.
 
-"""
-    mul!(v, op::MobilityOperator, Λ)
-
-Adapter for `IterativeSolvers.jl`. Delegates to the core `mobility!` function.
-"""
-function mul!(v::AbstractVector, op::MobilityOperator, Λ::AbstractVector)
-    mobility_action!(v, op.mob_type, op.x, Λ)
-    return v
-end
-
-# Standard Base.* for convenience outside of hot loops
-Base.:*(op::MobilityOperator, Λ::AbstractVector) = mul!(similar(Λ), op, Λ)
-```
-
-## Extensibility & Cognitive Load
-
-This split design strictly adheres to the principle of **Information Hiding**:
-- The linear solver (`IterativeSolvers.jl`) knows nothing about physics, boundaries, or positions. It only sees a `MobilityOperator` that implements `mul!`.
-- The physical types (`AbstractMobilityType`) know nothing about Krylov subspaces or GMRES state caching. They only map 3D positions and forces to velocities. 
-- The user handles the temporal decomposition: Create mobility type once $\to$ at each timestep, wrap `MobilityOperator(mob_type, X)` $\to$ solve. There are no hidden caching bugs or unknown unknowns regarding when `X` updates.
-
-## Performance
-
+This specification intentionally does not require one exact low-level storage trick. What matters is that the mobility action integrates cleanly with the global spatial arrays and matrix-free solver.
 
 ## References
 
-### Specifications
-
-### Theory
+- `indexing_and_state.md`
+- `array_layout.md`
+- `saddle_point_operator.md`
+- `free_space_rpy.md`

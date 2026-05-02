@@ -1,50 +1,109 @@
 # Abstract Body Interface
 
-The simulation consists of a collection of interacting bodies. This document defines the `AbstractBody` interface that all concrete body types must implement.
+This specification defines what it means to be a body in the constrained multiblob system. A body provides the local physical structure needed by the global solver, while retaining ownership of its own material state.
 
-## 1. Type Hierarchy
+## Purpose
 
-All bodies must subtype `AbstractBody`:
+Bodies are the bridge between physical modeling and global linear algebra.
 
-```julia
-abstract type AbstractBody end
-```
+A body knows:
+- what its own state means (its motion function),
+- how its blobs are positioned in the material configuration,
+- how its phase velocities induce blob velocities (kinematic tensor),
+- how blob forces induce generalized forces (adjoint kinematic tensor).
 
-## 2. Core Responsibilities
+The solver does not need to know the internal details of a body. It only needs the body to provide the required local actions.
 
-A body encapsulates:
-- Its internal state (e.g., position, orientation, or internal degrees of freedom).
-- A collection of "blobs" (discretisation points) that interact hydrodynamically with the fluid.
-- The kinematic map $\mathbf{K}$ relating the body's phase velocities $\dot{\mathbf{\psi}}$ to the blob velocities $\mathbf{v}$.
-- The adjoint map $\mathbf{K}^T$ relating the blob forces $\mathbf{\Lambda}$ to the body's generalized forces $\mathbf{Q}$.
+## Core Idea
 
-## 3. Required Methods
+A body owns physical meaning and persistent state, but it does not own the large runtime arrays used by the global solve. Instead, each body acts on assigned ranges inside global arrays owned by the simulation/workspace. This keeps body implementations readable and keeps the solver efficient.
 
-To integrate seamlessly with the matrix-free solver and the global state arrays, every concrete type `T <: AbstractBody` must implement the following API:
+## Atomic and Composite Bodies
 
-- `num_blobs(body::T)::Int`: Returns the number of discretisation blobs $N_b$ belonging to the body.
-- `num_dofs(body::T)::Int`: Returns the dimension $d_\psi$ of the phase space for the body (e.g., 6 for a rigid body in 3D).
-- `communicate_blob_positions!(x, body::T, blob_indices)`: Given the current state of the body, populate the spatial positions of its blobs into the global array `x` at the specified `blob_indices`.
-- `kinematic_action!(v, body::T, blob_indices, ψ_dot, dof_indices)`: Computes the contribution to the blob velocities $\mathbf{v}$ from the body's phase velocities $\dot{\mathbf{\psi}}$, i.e., applies the block of $\mathbf{K}$.
-- `adjoint_kinematic_action!(Q, body::T, dof_indices, Λ, blob_indices)`: Computes the contribution to the generalized forces $\mathbf{Q}$ from the blob forces $\mathbf{\Lambda}$, i.e., applies the block of $\mathbf{K}^T$.
+A body may be atomic or composite.
 
-## 4. DOF Constraints & Mixed Phase Conditions
+### Atomic body
+An atomic body directly defines:
+- a local set of blobs,
+- a local phase space,
+- a local kinematic map,
+- a local adjoint map.
 
-The interface requires:
-- `unknown_dofs_mask(body::T)`: Returns a boolean collection (e.g., `SVector{d, Bool}`) where `true` indicates the corresponding phase velocity is *unknown* (and therefore handled by the implicit solver equations) and `false` indicates it is *prescribed/known*. Under the theory nomenclature, `true` corresponds to the set $u$ (where the generalised force is prescribed), and `false` corresponds to the set $k$ (where the phase velocity is prescribed).
-- `prescribed_phase_velocities(body::T)`: Returns the numeric values (e.g., `SVector{d, AbstractFloat}`) of the phase velocities. For indices where `unknown_dofs_mask` is `true`, these values are ignored.
-- `prescribed_generalized_forces(body::T)`: Returns the numeric values (e.g., `SVector{d, AbstractFloat}`) of the prescribed generalized forces $\mathbf{Q}_u$. For indices where `unknown_dofs_mask` is `false`, these values are ignored.
+### Composite body
+A composite body groups simpler units into a larger object.
 
-*Performance note*: By returning `SVector`s from `StaticArrays.jl`, the matrix-free solver can use loop unrolling and zero-allocation indexing when constructing and mapping local vectors to the large global GMRES state vector.
+Composite bodies preserve modeling structure, but the solver indexing rules remain those of the global flattened ordering described in `indexing_and_state.md`.
 
-## 5. State Management
+## Required Responsibilities
 
-The internal state $\mathbf{\psi}$ of a body is not modified during the linear solve. It is updated only during the time integration step.
+Every concrete body type must provide enough information to support the following operations.
 
-## Performance
+### Topology
+The body must define:
+- how many blobs it contributes,
+- how many phase DOFs it contributes,
+- a deterministic local ordering for both.
+
+### Geometry
+The body must be able to write its current blob positions into a specified range of the global position array.
+
+### Kinematics
+The body must be able to apply its local kinematic map:
+
+$$
+\mathbf{v}_{\text{local}} = \mathbf{K}_{\text{local}} \dot{\mathbf{\psi}}_{\text{local}}.
+$$
+
+This action contributes blob velocities to the body’s assigned blob range in the global arrays.
+
+### Adjoint kinematics
+The body must be able to apply the local adjoint map:
+
+$$
+\mathbf{Q}_{\text{local}} = \mathbf{K}_{\text{local}}^T \mathbf{\Lambda}_{\text{local}}.
+$$
+
+This action produces generalized forces associated with the body’s local phase DOFs.
+
+### Boundary-condition data
+The body must expose which local phase DOFs are:
+- unknown phase velocities with prescribed generalized force,
+- prescribed phase velocities.
+
+It must also expose the corresponding local prescribed values.
+
+### Time stepping support
+The body must support updating its persistent state from local phase-velocity information during time integration.
+
+## Ownership Model
+
+### Body-owned data
+Examples include:
+- position,
+- orientation,
+- internal shape variables,
+- reference geometry,
+- local prescribed data.
+
+### Not body-owned
+Bodies should not own separate mutable copies of:
+- current global blob positions,
+- current global blob forces,
+- packed global solve vectors.
+
+Those belong to the simulation/workspace.
+
+## Performance Notes
+
+Body-local operations used inside the matrix-free solve must be allocation-free.
+
+In CPU implementations, atomic bodies typically have small compile-time-known local dimensions. Future implementations should take advantage of this where appropriate for local masks, local vectors, and local algebra.
+
+At the same time, this specification does not require one exact concrete representation, only that the resulting implementation be clear, deterministic, and efficient.
 
 ## References
 
-### Specifications
-
-### Theory
+- `indexing_and_state.md`
+- `array_layout.md`
+- `rigid_body.md`
+- `simulation_loop.md`

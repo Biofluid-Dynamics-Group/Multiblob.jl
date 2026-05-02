@@ -1,76 +1,120 @@
-# Rigid Body Specification
+# Rigid Body
 
-This specification defines the `RigidBody` type, representing an undeformable object submerged in the fluid. This implements the `AbstractBody` interface defined in `body.md`.
+This specification defines a rigid body: a body whose reference geometry is fixed and whose motion is described by a rigid translation and rotation.
 
-## 1. Type Definition
+## Purpose
 
-A rigid body is characterised by a reference configuration of points (material blobs) and a spatial frame representing its current configuration.
+A rigid body provides a concrete atomic body model with:
 
-```julia
-struct RigidBody{T <: AbstractFloat} <: AbstractBody
-    # Material reference points (e.g. Vector{SVector{3, T}})
-    reference_blobs::Vector{SVector{3, T}}
-    
-    # State: Translation and Orientation
-    position::SVector{3, T}
-    orientation::Orientation{T}
-    
-    # Optional constraints / prescribed forces
-    prescribed_force::SVector{3, T}
-    prescribed_torque::SVector{3, T}
-end
-```
+- fixed material geometry,
+- a 6-dimensional phase space,
+- a local kinematic map from rigid motion to blob velocities,
+- a local adjoint map from blob forces to net force and torque.
 
-*Note: The actual implementation may use `StructVector` or `StaticArrays` for optimal layout.*
+## Core Idea
 
-## 2. Interface Fulfillment
+A rigid body owns a set of reference blobs in its material configuration. Its current spatial configuration is obtained by rigidly translating and rotating those reference blobs.
 
-- **Number of DOFs:** 6 (3 translation + 3 rotation).
-- **Blob Positions:** The spatial position $\mathbf{x}^\alpha$ of a blob $\alpha$ with reference position $\mathbf{X}^\alpha$ is computed as:
-  $$ \mathbf{x}^\alpha = \mathbf{x}_0 + \mathbf{R}(\mathbf{q}) \mathbf{X}^\alpha $$
-  where $\mathbf{R}(\mathbf{q})$ is the rotation operator related to the quaternion.
-  
-## 3. Kinematic Map $\mathbf{K}$
+Its phase velocity consists of:
 
-The phase velocity $\dot{\mathbf{\psi}}$ consists of the translational velocity $\mathbf{v}_0$ and the angular velocity $\mathbf{\omega}$.
-The kinematic map relates these to the blob velocities $\mathbf{v}$:
-$$ \mathbf{v}^\alpha = \mathbf{v}_0 + \mathbf{\omega} \times (\mathbf{x}^\alpha - \mathbf{x}_0) $$
+- translational velocity,
+- angular velocity.
 
-```julia
-# Conceptual action:
-for α in blobs
-    r_alpha = x[α] - x_0
-    v[α] = v_0 + cross(ω, r_alpha)
-end
-```
+Its generalized force consists of:
 
-## 4. Adjoint Map $\mathbf{K}^T$
+- net force,
+- net torque.
 
-The adjoint map relates the blob forces $\mathbf{\Lambda}$ to the total generalized force $\mathbf{Q} = (\mathbf{F}, \mathbf{T})$ on the body:
-$$ \mathbf{F} = \sum_{\alpha} \mathbf{\lambda}^\alpha $$
-$$ \mathbf{T} = \sum_{\alpha} (\mathbf{x}^\alpha - \mathbf{x}_0) \times \mathbf{\lambda}^\alpha $$
+## Material and Spatial Description
 
-```julia
-# Conceptual action:
-F = zero(SVector{3, Float64})  # or Float32
-T = zero(SVector{3, Float64})  # or Float32
-for α in blobs
-    F += Λ[α]
-    r_alpha = x[α] - x_0
-    T += cross(r_alpha, Λ[α])
-end
-Q[1:3] = F
-Q[4:6] = T
-```
+The rigid body stores its reference blob positions in the body frame. These are material data.
 
-## 5. Storage Notes
+At any timestep, the current spatial blob positions are obtained by applying the current body state:
 
-To avoid repeated computation of spatial positions $\mathbf{x}^\alpha$ during the iterative solve (which requires them in the mobility tensor), the solver loop should eagerly compute and store them into the global `x` array *once* per time step before assembling the operator. The application of rotations can be made more efficient using our quaternion representation, do not compute an intermediate rotation matrix.
+$$
+    \boldsymbol{x}^\alpha = \boldsymbol{x}_0 + \boldsymbol{R}(\boldsymbol{q}) \boldsymbol{X}^\alpha,
+$$
 
-## Performance
+where:
+
+- $\boldsymbol{X}^\alpha$ is the material reference position of blob $\alpha$,
+- $\boldsymbol{x}_0$ is the current body position,
+- $\boldsymbol{q}$ is the current orientation,
+- $\boldsymbol{R}(\boldsymbol{q})$ is the rotation induced by that orientation.
+
+The rigid body writes these spatial positions into its assigned range of the global spatial position array.
+
+## Phase Variables
+
+A rigid body has 6 phase DOFs.
+
+The local phase ordering must be fixed and consistent. The recommended order is:
+
+$$
+(v_{0x}, v_{0y}, v_{0z}, \omega_x, \omega_y, \omega_z).
+$$
+
+Here:
+- $\boldsymbol{v}_0$ is translational velocity,
+- $\mathbf{\omega}$ is angular velocity.
+
+The generalized-force ordering follows the same split:
+
+$$
+(F_x, F_y, F_z, T_x, T_y, T_z).
+$$
+
+## Kinematic Map
+
+The rigid-body kinematic map sends local phase velocity to local blob velocities:
+
+$$
+\boldsymbol{v}^\alpha = \boldsymbol{v}_0 + \boldsymbol{\omega} \times (\boldsymbol{x}^\alpha - \boldsymbol{x}_0).
+$$
+
+This action is local to the rigid body, but it contributes to the body’s assigned blob range in the global spatial velocity array.
+
+## Adjoint Map
+
+The adjoint kinematic map sends local blob forces to the rigid-body generalized force:
+
+$$
+\boldsymbol{F} = \sum_\alpha \boldsymbol{\lambda}^\alpha,
+$$
+
+$$
+\boldsymbol{T} = \sum_\alpha (\boldsymbol{x}^\alpha - \boldsymbol{x}_0) \times \boldsymbol{\lambda}^\alpha.
+$$
+
+The torque is taken about the body position $\boldsymbol{x}_0$.
+
+## Prescribed Data
+
+A rigid body must expose, for its 6 local DOFs:
+
+- which phase velocities are unknown,
+- which phase velocities are prescribed,
+- the prescribed phase-velocity values,
+- the prescribed generalized-force values.
+
+This is local body data and belongs to the material/constraint description of the body, not to the global solver workspace.
+
+## State Update
+
+A rigid body owns its persistent state, including:
+
+- current position,
+- current orientation.
+
+This state is updated after the solve using the recovered local phase velocities. The body itself should be treated as mutable simulation state, while its small vector-valued fields may still be immutable value objects.
+
+## Performance Notes
+
+Rigid bodies have small fixed local dimension, and future CPU implementations should take advantage of that in local algebra and local prescribed-data handling. The body must not own separate mutable runtime arrays for current blob forces or current blob velocities. Those belong to the global spatial solve state.
 
 ## References
 
-### Specifications
-
-### Theory
+- `body.md`
+- `orientation.md`
+- `explicit_euler.md`
+- `array_layout.md`

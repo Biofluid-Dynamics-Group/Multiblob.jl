@@ -1,53 +1,101 @@
 # Nondimensionalisation
 
-## 1. Chosen Scales
+This specification defines the nondimensional variables used throughout the codebase.
 
-The nondimensionalization is fixed by:
+## Purpose
 
-- Length scale: blob hydrodynamic radius $a$.
-- Dynamic viscosity scale: $\mu$.
-- Time scale: chosen user timescale $T$.
+The solver and validation layers should work with a single consistent nondimensional system. This keeps the implementation simpler, reduces ambiguity in tests, and makes physical scaling explicit at the boundaries of the code.
 
-Derived scales used in code and tests:
+## Core Idea
 
-- Velocity scale: $U_0 = a / T$.
-- Force scale: $F_0 = \mu a^2 / T$.
-- Torque scale: $\tau_0 = \mu a^3 / T$.
-- Pressure scale: $p_0 = \mu / T$.
+All internal equations and solver-facing quantities are written in nondimensional form. Dimensional quantities may appear at user-facing boundaries, but once data enter the computational core they are converted to the fixed nondimensional system defined here.
 
-## 2. Nondimensional Variables
+After this conversion, the hats are dropped in implementation-facing specifications.
 
-For spatial position $\boldsymbol{x}$, velocity $\boldsymbol{u}$, force
-$\boldsymbol{\lambda}$, and time $t$:
+## Chosen Scales
+
+The nondimensionalization is fixed by the following scales:
+
+- length scale: blob hydrodynamic radius $a$,
+- dynamic viscosity scale: $\mu$,
+- time scale: user-chosen timescale $T$.
+
+From these, the derived scales are:
+
+- velocity scale:
+
+$$
+U_0 = \frac{a}{T},
+$$
+
+- force scale:
+
+$$
+F_0 = \frac{\mu a^2}{T},
+$$
+
+- torque scale:
+
+$$
+\tau_0 = \frac{\mu a^3}{T},
+$$
+
+- pressure scale:
+
+$$
+p_0 = \frac{\mu}{T}.
+$$
+
+These scale choices are part of the project design and must remain consistent across implementation and validation.
+
+## Nondimensional Variables
+
+For spatial position $\boldsymbol{x}$, time $t$, velocity $\boldsymbol{u}$, and blob force $\boldsymbol{\lambda}$, the nondimensional variables are:
 
 $$
 \hat{\boldsymbol{x}} = \frac{\boldsymbol{x}}{a},
-\quad
+\qquad
 \hat{t} = \frac{t}{T},
-\quad
+\qquad
 \hat{\boldsymbol{u}} = \frac{\boldsymbol{u}}{U_0},
-\quad
+\qquad
 \hat{\boldsymbol{\lambda}} = \frac{\boldsymbol{\lambda}}{F_0}.
 $$
 
-All implementation-level equations are written in hatted form and hats are dropped in
-code documentation after this conversion.
+All implementation-level equations are expressed in these nondimensional variables.
 
-## 3. Conventions
+## Boundary Rule
 
-- Inputs and outputs of solver APIs are nondimensional.
-- Any dimensional I/O adapters must perform explicit conversion at boundaries only and document this.
-- Tests compare nondimensional quantities unless explicitly marked as dimensional
-  post-processing tests.
+The boundary between dimensional and nondimensional data must be explicit.
 
-## 4. Open Theory Dependency
+### Inside the computational core
+All quantities are nondimensional.
 
-If theory introduces additional constitutive forces, their nondimensional groups must be specified in `theory/` before implementation.
+This includes:
+- body state used by the solver,
+- blob geometry used by the mobility action,
+- generalized forces,
+- phase velocities,
+- timestep size used in integration.
 
-## Performance
+### At external boundaries
+Dimensional quantities may be accepted or produced, but conversion must happen explicitly at the boundary layer.
+
+This includes:
+- user input adapters,
+- dimensional output/export adapters,
+- dimensional post-processing scripts.
+
+## Validation Rule
+
+Validation tests should compare nondimensional quantities unless the purpose of the test is explicitly dimensional post-processing. This keeps validation tied directly to the equations actually solved by the code.
+
+## Performance Notes
+
+Nondimensionalisation is a conceptual and correctness layer, not a runtime bottleneck. The main performance requirement is simply to avoid repeated unnecessary dimensional-to-nondimensional conversion inside hot loops. Conversion should happen once at setup or at well-defined I/O boundaries.
 
 ## References
 
-### Specifications
-
-### Theory
+- `free_space_rpy.md`
+- `simulation_loop.md`
+- `stokes_drag_benchmarks.md`

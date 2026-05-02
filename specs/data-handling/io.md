@@ -1,62 +1,89 @@
-# Data I/O Specification
+# Data I/O
 
-This document specifies the Data Input/Output layout and performance strategy for `ConstrainedMultiBlob.jl`.
+This specification defines the output format and output policy for simulation data.
 
-## 1. Format and Framework
-- **Backend Storage**: HDF5 (`HDF5.jl`) for high-performance, binary, chunked data storage.
-- **Visualisation Metadata**: XDMF format (XML) referencing the HDF5 file. This enables native reading and animation in ParaView.
-- **Topology**: Blobs are represented as a `Polyvertex` grid in XDMF.
+## Purpose
 
-## 2. Configuration
-Data saving is configured via a struct to allow skipping timesteps and selectively saving optional quantities.
+The I/O layer records simulation state for analysis, debugging, and visualization without changing the internal architecture of the solver. The chosen output format is:
 
-```julia
-"""
-    OutputConfig
+- HDF5 for numerical data storage,
+- XDMF metadata for visualization in ParaView.
 
-Configuration for simulation data saving.
-Phase `ψ` is always saved. Other arrays are optional.
-"""
-@kwdef struct OutputConfig
-    filename::String
-    save_stride::Int = 100
-    save_positions::Bool = true
-    save_velocities::Bool = false
-    save_forces::Bool = false
-end
-```
+## Core Idea
 
-## 3. HDF5 File Layout
-To ensure zero-copy writes from the flat SoA structures (as defined in `array_layout.md`), we use chunked HDF5 datasets extending along the time dimension `T`.
+The computational core uses global contiguous arrays and body-owned persistent state. The I/O layer exports selected parts of that state into a stable external file format. The output format should reflect the simulation state clearly, but it should not force the internal solver implementation to mirror the file layout exactly.
 
-Array shapes:
-- `N` is the total number of blobs.
-- `B` is the total number of bodies.
-- `d` is the total phase dimension.
-- `T` is the number of saved frames (growing dimension).
+## File Formats
 
-### Datasets
-- `/metadata/body_id` (Type: `Int32`, Shape: `N`): ID of the body each blob belongs to.
-- `/metadata/component_id` (Type: `Int32`, Shape: `N`): ID of the component each blob belongs to.
-- `/metadata/body_names` (Type: `String`, Shape: `B`): Names assigned to bodies based on their concrete type (e.g., `RigidSphere0`, `RigidSphere1`).
-- `/time` (Type: `Float64`, Shape: `T`): Simulation time at each saved frame.
-- `/state/phase` (Type: `Float64`, Shape: `d x T`): System phase variables $\mathbf{\psi}$.
-- `/geometry/positions` (Type: `Float64`, Shape: `3 x N x T`): Optional. Blob positions $\mathbf{X}$.
-- `/state/velocities` (Type: `Float64`, Shape: `3 x N x T`): Optional. Blob velocities $\mathbf{v}$.
-- `/state/forces` (Type: `Float64`, Shape: `3 x N x T`): Optional. Blob generalized forces $\mathbf{\Lambda}$.
+### HDF5
 
-## 4. XDMF Generation for ParaView
-An accompanying `.xdmf` file is generated or updated during the simulation. 
-- **Time Animation**: Uses a `Grid` with `GridType="Collection"` and `CollectionType="Temporal"`.
-- **Masking/Filtering**: `body_id` and `component_id` are exported as Node `Attribute`s (Type: `Scalar`). In ParaView, the "Threshold" filter can isolate specific bodies or components based on these IDs.
-- **Coloring**: `phase` (mapped to blobs or treated globally), `velocities` (Type: `Vector`), and `forces` (Type: `Vector`) are exported as Node `Attribute`s.
+HDF5 is used as the main binary storage format.
 
-## Performance
-- **Chunking**: HDF5 datasets must be created with chunking enabled (e.g., chunk size of `(3, N, 1)`) to allow infinite dataset extension via `HDF5.set_extent_dims` without reallocation.
-- **Zero Allocation**: Since `X_flat`, `v_flat`, and `Λ_flat` are contiguous `Vector{T}` of size `3N` (from `array_layout.md`), they map directly to a `3 x N` matrix slice in HDF5. We write directly from the flat underlying arrays using `HDF5.jl` views (`dset[:, :, frame_idx] = reshape(X_flat, 3, N)`), avoiding intermediate allocations.
+It is chosen because it supports:
+
+- structured datasets,
+- extension along a time dimension,
+- efficient binary storage,
+- compatibility with large numerical arrays.
+
+### XDMF
+
+XDMF metadata is written alongside the HDF5 data so that ParaView can read the blob geometry and associated fields directly. Blob data are represented as a `Polyvertex` topology.
+
+## Output Configuration
+
+Output is controlled by a configuration object specifying:
+
+- output filename,
+- save stride,
+- which optional fields to write.
+
+At minimum, the design should allow selective saving of:
+
+- phase state,
+- blob positions,
+- blob velocities,
+- blob forces.
+
+This keeps output policy flexible without complicating the simulation core.
+
+## Exported Data
+
+The output layer may export datasets such as:
+
+- simulation time,
+- phase data,
+- blob positions,
+- blob velocities,
+- blob forces,
+- body IDs,
+- component IDs.
+
+The exact internal path names may be chosen by implementation, but the exported structure should remain stable once adopted.
+
+## Relation to Internal Arrays
+
+The internal solver uses contiguous global arrays for spatial blob data. This is compatible with efficient export, especially for blob positions, velocities, and forces.
+
+Where possible, output should write directly from existing global arrays or their cheap reshaped views rather than constructing unnecessary copies. This is especially relevant for large datasets written every few timesteps.
+
+## Time-Series Layout
+
+The output format should support appending frames over time. For HDF5, this means datasets should be created in a way that allows extension along the saved-frame dimension. Chunked datasets are appropriate for this and are part of the intended design.
+
+## Performance Notes
+
+I/O is not part of the matrix-free hot path, but it should still avoid unnecessary large temporary allocations.
+
+In particular:
+
+- output buffers should be reused where practical,
+- large global arrays should be written directly when possible,
+- the file layout should support efficient incremental writes over long simulations.
+
+The choice of HDF5 plus XDMF is retained as the project standard.
 
 ## References
 
-### Specifications
-
-### Theory
+- `array_layout.md`
+- `simulation_loop.md`

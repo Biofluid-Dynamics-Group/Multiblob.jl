@@ -1,102 +1,123 @@
-# Matrix-Free Saddle-Point Operator Specification
+# Matrix-Free Saddle-Point Operator
 
-This document defines the `SaddlePointOperator` implementing the linear operator $\mathcal{A}$ in `IterativeSolvers.jl` matrix-free format. It maps a stacked block vector $[\mathbf{\Lambda}, \dot{\mathbf{\psi}}_u]$ to the vector $y = [\mathbf{M}\mathbf{\Lambda} - \mathbf{K}_u\dot{\mathbf{\psi}}_u, -\mathbf{K}_u^T\mathbf{\Lambda}]$.
+This specification defines the matrix-free operator used in the constrained solve.
 
-This formulation seamlessly supports pure mobility ($d_u = d$), pure resistance ($d_u = 0$, where it operates solely on $\mathbf{\Lambda}$), and mixed problems by operating only on the unknown degrees of freedom.
+## Purpose
 
-## 1. Interface
+The saddle-point operator couples:
 
-```julia
-struct SaddlePointOperator{T, M<:AbstractMobilityType, x<:AbstractVector, B<:AbstractVector{<:AbstractBody}}
-    mob_type::M
-    x::x
-    bodies::B
-    n_blobs::Int
-    n_dofs_u::Int
-    
-    # Pre-computed mapping for fast extraction during mul!
-    # global_u_indices[i] gives the indices in the stacked u vector
-    # local_dof_indices[i] gives the active dof indices for body i belonging to set u (unknown velocity, known force)
-    global_u_indices::Vector{Vector{Int}}
-    local_dof_indices::Vector{Vector{Int}}
-end
-```
+- the global spatial mobility action on blob forces,
+- the body-local kinematic maps from phase velocities to blob velocities,
+- the adjoint maps from blob forces to generalized forces.
 
-## 2. Linear Action
+It is the central bridge between the spatial global arrays and the body-local material descriptions.
 
-The core method for `IterativeSolvers.jl` is `mul!(y, op::SaddlePointOperator, x)`. 
+## Core Idea
 
-### State Layout Slicing
+At each timestep, the solver acts on the unknown vector
 
-Let $N$ be `op.n_blobs` and $d_u$ be `op.n_dofs_u`. The lengths are:
-- `x` and `y` are `Vector{T}` of length $3N + d_u$.
+$$
+\begin{pmatrix}
+\mathbf{\Lambda} \\
+\dot{\mathbf{\psi}}_u
+\end{pmatrix},
+$$
 
-The vectors are sliced into:
-- $\mathbf{\Lambda}$ view `x[1:3N]`
-- $\dot{\mathbf{\psi}}_u$ view `x[3N+1:3N+d_u]` (empty if pure resistance)
-- $\mathbf{y}_1$ view `y[1:3N]`
-- $\mathbf{y}_2$ view `y[3N+1:3N+d_u]` (empty if pure resistance)
+where:
 
-## 3. Implementation Steps
+- $\mathbf{\Lambda}$ is the global blob-force vector,
+- $\dot{\mathbf{\psi}}_u$ is the packed vector of unknown phase velocities.
 
-Given an input block vector $x = [\mathbf{\Lambda}, \dot{\mathbf{\psi}}_u]$, the `mul!` method computes the following into $y = [\mathbf{y}_1, \mathbf{y}_2]$:
+The operator applies
 
-1. **Mobility Action:** Calculate $\mathbf{y}_1 \leftarrow \mathbf{M} \mathbf{\Lambda}$.
-   - Delegate to `mobility_action!(y1, op.mob_type, op.x, Λ)`.
-   - This applies the RPY (or other) tensor directly to the forces.
+$$
+\mathcal{A}
+\begin{pmatrix}
+\mathbf{\Lambda} \\
+\dot{\mathbf{\psi}}_u
+\end{pmatrix}
+=
+\begin{pmatrix}
+\mathbf{M}\mathbf{\Lambda} - \mathbf{K}_u \dot{\mathbf{\psi}}_u \\
+-\mathbf{K}_u^T \mathbf{\Lambda}
+\end{pmatrix}.
+$$
 
-2. **Kinematic Action (Negative):** Update $\mathbf{y}_1 \leftarrow \mathbf{y}_1 - \mathbf{K}_u \dot{\mathbf{\psi}}_u$.
-   - *(Skip if $d_u = 0$ / Pure Resistance)*
-   - Iterate through `op.bodies`. For each body $i$:
-     - Use `op.global_u_indices[i]` and `op.local_dof_indices[i]` to extract $\dot{\mathbf{\psi}}_{u, i}$.
-     - Reconstruct the full phase velocity `SVector` (missing DOFs are set to 0, since their prescribed values are handled in the RHS of the linear system).
-     - Compute the contribution of this reconstructed phase velocity to the blob velocities via `kinematic_action!`.
-     - Subtract this contribution from the corresponding slice in $\mathbf{y}_1$.
+This action is matrix-free. No dense matrix $\mathbf{M}$ or $\mathcal{A}$ is assembled.
 
-3. **Adjoint Kinematic Action (Negative):** Calculate $\mathbf{y}_2 \leftarrow -\mathbf{K}_u^T \mathbf{\Lambda}$.
-   - *(Skip if $d_u = 0$ / Pure Resistance)*
-   - Iterate through `op.bodies`. For each body $i$:
-     - Compute the *full* generalized force $\mathbf{Q}_i$ exerted by its blob forces $\mathbf{\Lambda}_i$ via `adjoint_kinematic_action!`.
-     - Extract *only* the generalized forces corresponding to the unknown phase velocities using `op.local_dof_indices[i]`.
-     - Store $\mathbf{-Q}_{u, i}$ into `op.global_u_indices[i]` within $\mathbf{y}_2$.
+## Data and Ownership
 
-## 4. Zero Allocation Requirement
+The operator acts on simulation-owned global solve vectors and global spatial blob arrays.
 
-The `mul!` operation must be completely non-allocating. All slices should use `view` and `reinterpret` internally, and iterative operations should update elements in place.
+It uses body-owned material information only through body interfaces such as:
+- writing spatial blob positions,
+- applying local kinematic actions,
+- applying local adjoint kinematic actions.
 
-## 5. Construction
+The operator does not own persistent body state. It reads the current configuration and local metadata needed for the current solve.
 
-A constructor for this operator calculates $N$ and $d_{u}$ and creates the necessary structs without allocating large intermediate memory blocks. The operator is designed to be recreated or updated at each time step because it depends on the instantaneous blob positions `X`.
+## Structural Metadata
 
-```julia
-function SaddlePointOperator(mob_type::AbstractMobilityType, X::AbstractVector, bodies::AbstractVector{<:AbstractBody})
-    n_blobs = sum(num_blobs, bodies)
-    
-    global_u_indices = Vector{Vector{Int}}(undef, length(bodies))
-    local_dof_indices = Vector{Vector{Int}}(undef, length(bodies))
-    
-    current_u_idx = 1
-    for (i, body) in enumerate(bodies)
-        mask = unknown_dofs_mask(body)
-        active_locals = findall(mask)
-        n_active = length(active_locals)
-        
-        local_dof_indices[i] = active_locals
-        global_u_indices[i] = collect(current_u_idx:(current_u_idx + n_active - 1))
-        
-        current_u_idx += n_active
-    end
-    
-    n_dofs_u = current_u_idx - 1
-    
-    return SaddlePointOperator(mob_type, X, bodies, n_blobs, n_dofs_u, global_u_indices, local_dof_indices)
-end
-```
+The operator depends on structural indexing metadata that identifies:
 
-## Performance
+- body and component blob ranges,
+- body and component phase ranges,
+- packed unknown-DOF ranges.
+
+This metadata is part of the global system structure. It is reused across timesteps unless topology or constraint structure changes. The exact storage format of this metadata is not fixed here, but it must be deterministic, cheap to access, and compatible with zero-allocation operator application.
+
+## Action
+
+Given an input packed vector, the operator computes two outputs.
+
+### 1. Velocity Residual block
+
+The first block is the global blob-velocity residual:
+
+$$
+\mathbf{Y}_1 = \mathbf{M}\mathbf{\Lambda} - \mathbf{K}_u \dot{\mathbf{\psi}}_u.
+$$
+
+This is computed by:
+
+1. applying the global mobility action in the current spatial configuration,
+2. subtracting the body contributions associated with unknown phase velocities.
+
+### 2. Generalised force block
+
+The second block is the generalized-force residual on the unknown phase-velocity set:
+
+$$
+\mathbf{Y}_2 = -\mathbf{K}_u^T \mathbf{\Lambda}.
+$$
+
+This is computed by applying the local adjoint kinematic maps and packing only the entries corresponding to unknown phase velocities.
+
+## Hierarchy and Dependency
+
+Bodies may be atomic or composite.
+
+The operator must respect the global indexing induced by the body hierarchy. A composite body may contain components whose velocities depend on parent-body state or parent-body phase variables. For this reason, the operator is not defined as a collection of independent unrelated atomic blocks. Instead, it applies the local body/component actions according to the hierarchy-preserving indexing structure defined in `specs/array-layout/`.
+
+The result is still a contiguous global packed operator action.
+
+## Performance Notes
+
+The saddle-point operator is a hot path and must be allocation-free.
+
+Future implementations should ensure:
+
+- contiguous access to global vectors,
+- reusable structural metadata,
+- no heap allocation during operator application,
+- deterministic iteration order when required.
+
+This specification does not prescribe one exact concrete implementation strategy, but any implementation must preserve the global packed solve layout and the body-local meaning of the kinematic and adjoint actions.
 
 ## References
 
-### Specifications
-
-### Theory
+- `indexing_and_state.md`
+- `array_layout.md`
+- `body.md`
+- `abstract_mobility.md`
+- `simulation_loop.md`

@@ -1,6 +1,8 @@
 # Multiblob Method with Constrained Motion
 
-This document is a brief introduction to the fluid-structure interaction scenario that we model and approximate using this codebase. It concerns scenarios where the motion of the solids is determined by Lagrangian mechanics and the fluid motion is determined by the Stokes equation. Section 2 deals with the actual discretisation and how we use **blobs**.
+This note is a brief introduction to the fluid-structure interaction scenario that we model and approximate using this codebase. It concerns scenarios where the motion of the solids is determined by Lagrangian mechanics and the fluid motion is determined by the Stokes equation. Section 2 deals with the actual discretisation and how we use **blobs**.
+
+In the continuum, we try to abide by the convention that capital letters correspond to material configuration objects and lowercase letters correspond to spatial configuration objects. We let $\mathcal{M} \subset \R^3$ be the material configuration and $\mathcal{S} \subset \R^3$ be the spatial configuration.
 
 ---
 
@@ -10,11 +12,11 @@ We want an efficient solver for the dynamics of solid bodies in a Stokesian flui
 
 ### 1.1 Lagrangian mechanics for the solids
 
-We use constrained motion to model the movement of solids. That is, the solid is considered as a body $\Omega^s(t) \subset \mathbb{R}^3$ that depends on time $t \geq 0$. We know a motion function $\tilde{\boldsymbol{\varphi}}$ such that all particles $\boldsymbol{X} \in \Omega^s(0)$ can be mapped to their positions $\boldsymbol{\varphi}_t(\boldsymbol{X}) \in \mathbb{R}^3$ at time $t$ via
+We use constrained motion to model the movement of solids. That is, the solid is considered as a body $\Omega^s(0) \subset \mathcal{M}$ that moves into a configuration $\Omega^s(t) \subset \mathcal{S}$ on time $t \geq 0$. We know a motion function $\tilde{\boldsymbol{\varphi}}$ such that all particles $\boldsymbol{X} \in \Omega^s(0)$ can be mapped to their positions $\boldsymbol{\varphi}_t(\boldsymbol{X}) \in \mathcal{S}$ at time $t$ via
 $$
   \boldsymbol{\varphi}_t(\boldsymbol{X}) = \tilde{\boldsymbol{\varphi}}(\boldsymbol{X}, \boldsymbol{\psi}(t))  \text{,}
 $$
-where $\boldsymbol{\psi}$ is their phase. We define a type of solid via their phase and motion function.
+where $\boldsymbol{\psi}$ is their phase, defined on a finite-dimensional phase space $\boldsymbol{\Psi}$. We define a type of solid via their phase and motion function.
 
 The Lagrangian velocities of the solids can then be written as
 $$
@@ -28,11 +30,11 @@ is called the kinematic tensor. We can therefore compute all velocities of the s
 
 #### Example: A rigid body
 
-For a rigid body, the phase encodes both the centre-of-mass position and the orientation. Concretely, we write $\boldsymbol{\psi}(t) = (\vec{x}_0(t), \boldsymbol{q}(t))$ where $\boldsymbol{x}_0(t) \in \mathbb{R}^3$ is the position of the centre of mass and $\boldsymbol{q}(t) \in \mathbb{H}_1$ is the orientation as a unit quaternion. The motion function is
+For a rigid body, the phase encodes both the centre-of-mass position and the orientation. Concretely, we write $\boldsymbol{\psi}(t) = (\vec{x}_0(t), \boldsymbol{q}(t))$ where $\boldsymbol{x}_0(t) \in \mathcal{S}$ is the position of the centre of mass and $\boldsymbol{q}(t) \in \mathbb{H}_1$ is the orientation as a unit quaternion. The motion function is
 $$
   \tilde{\boldsymbol{\varphi}}(\boldsymbol{X}, \boldsymbol{\psi}) = \boldsymbol{x}_0 + \boldsymbol{R}(\boldsymbol{q})\boldsymbol{X}
 $$
-where $\boldsymbol{R}(\boldsymbol{q}) \in SO(3)$ is the rotation corresponding to $\boldsymbol{q} \in \mathbb{H}_1$ and $\boldsymbol{X}_0$​ is the reference centre of mass. If we write the phase velocity as $(\boldsymbol{v}_0, \boldsymbol{\omega})$ where $\boldsymbol{v}_0$ is the linear velocity of the centre of mass and $\boldsymbol{\omega}$ is the body's angular velocity, the kinematic tensor is
+where $\boldsymbol{R}(\boldsymbol{q}) \in SO(3)$ is the rotation corresponding to $\boldsymbol{q} \in \mathbb{H}_1$. If we write the phase velocity as $(\boldsymbol{v}_0, \boldsymbol{\omega})$ where $\boldsymbol{v}_0$ is the linear velocity of the centre of mass and $\boldsymbol{\omega}$ is the body's angular velocity, the kinematic tensor is
 $$
   \boldsymbol{K}(\boldsymbol{X}, \boldsymbol{\psi}) = \begin{pmatrix}
         \boldsymbol{I} & \left[\times\left(\tilde{\boldsymbol{\varphi}}(\boldsymbol{X}, \boldsymbol{\psi}) - \boldsymbol{x}_0 \right) \right]
@@ -46,7 +48,7 @@ A bead-spring dumbbell consists of two beads with an effective radius connected 
 $$
   \boldsymbol{\psi}(t) = (\boldsymbol{x}_0(t), \boldsymbol{q}(t), l(t))
 $$
-where $\boldsymbol{x}_0(t) \in \mathbb{R}^3$ is the current position of the centre of the first bead, $\boldsymbol{q}(t) \in \mathbb{H}_1$ is the unit quaternion that encodes the relative direction of the second bead with respect to the first, and $l(t) > 0$ is the current length of the spring.
+where $\boldsymbol{x}_0(t) \in \mathcal{S}$ is the current position of the centre of the first bead, $\boldsymbol{q}(t) \in \mathbb{H}_1$ is the unit quaternion that encodes the relative direction of the second bead with respect to the first, and $l(t) > 0$ is the current length of the spring.
 
 There are only two possible particles in a bead-spring dumbbell (as opposed to a continuum body), the first bead $\boldsymbol{X}_1$ and the second bead $\boldsymbol{X}_2$. Their positions $\boldsymbol{x}_1$ and $\boldsymbol{x}_2$ are related by the equation
 $$
@@ -62,7 +64,7 @@ $$
 
 ### 1.2 Stokes equation for the fluid and viscous dissipation
 
-We consider a domain $\Omega$ that is split into a fluid domain $\Omega^f(t)$ and a solid domain $\Omega^s(t)$ where the fluid domain is dependent on time as well as the solid displaces fluid. The fluid is considered to be Newtonian with zero Reynolds number, and we introduce a no-slip condition at all solid boundaries.
+We consider a domain $\Omega \subset \mathcal{S}$ that is split into a fluid domain $\Omega^f(t)$ and a solid domain $\Omega^s(t)$ where the fluid domain is dependent on time as well as the solid displaces fluid. The fluid is considered to be Newtonian with zero Reynolds number, and we introduce a no-slip condition at all solid boundaries.
 
 If we consider all energy exchanges to occur on the fluid-structure interface $\Gamma(t) = \partial\Omega^s(t) \cap \partial \Omega^f(t)$, then the system's rate of change of energy is well-defined as
 $$\begin{align*}
@@ -212,4 +214,4 @@ For each degree of freedom (phase variable), we need to choose to prescribe eith
 
 The system can be advanced in time by time-integrating the phase velocities.
 
-Notice that we reduced the fluid-structure interaction problem to a dynamical system where "solving the PDE" has been tucked away in the action of the mobility matrix, and that we can compute the positions, velocities and forces on every blob along with the phases.
+Notice that we reduced the fluid-structure interaction problem to a dynamical system where "solving the PDE" has been tucked away in the action of the mobility matrix, and that we can compute the positions, velocities and forces on every blob, along with the phases of the system.

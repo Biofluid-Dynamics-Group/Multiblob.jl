@@ -1,87 +1,127 @@
 # Array Layout
 
-This specification details the global data arrays used to represent the phase variables and their derivatives in a matrix-free solver loop, adhering to the SoA and zero-allocation requirements.
+This specification defines the runtime array model used by the solver. It complements the logical indexing rules from `indexing_and_state.md` by describing how the large global vectors are treated during setup, solve, and time stepping.
 
-## 1. Global Ordering
+## Purpose
 
-To construct the global arrays, a deterministic ordering is required:
-- **Blob order**: contiguous by body ($i$), then component ($c$), then local blob index ($\alpha$).
-- **Phase order**: contiguous by body ($i$), then component ($c$), then local phase component ($p$).
+The code must support two views of the same system:
 
-This ordering maps directly to the global vectors:
+- a body-centered physical view,
+- a solver-centered global array view.
+
+This file defines the global array view. These are spatial configuration variables.
+
+## Core Idea
+
+Large runtime data are stored in contiguous global arrays owned by the simulation or solver workspace.
+
+Bodies do not own separate mutable runtime arrays for current blob positions, blob velocities, or blob forces. Instead, each body or atomic component reads from and writes to its assigned contiguous ranges inside the global arrays.
+
+## Canonical Global Arrays
+
+The implementation must provide contiguous mutable storage for the following large runtime quantities:
+
+- blob positions,
+- blob forces,
+- blob velocities,
+- packed right-hand side vectors,
+- packed solver vectors.
+
+For a system with $N$ blobs and $d_u$ unknown phase-velocity DOFs, the main global vectors are:
+
 $$
-\mathbf{\Lambda} \in \mathbb{R}^{3N}, \quad \mathbf{v} \in \mathbb{R}^{3N}, \quad \dot{\mathbf{\psi}} \in \mathbb{R}^{d}, \quad \mathbf{Q} \in \mathbb{R}^{d}.
+\mathbf{x} \in \mathbb{R}^{3N},
+\qquad
+\mathbf{\Lambda} \in \mathbb{R}^{3N},
+\qquad
+\mathbf{v} \in \mathbb{R}^{3N},
+\qquad
+\mathbf{u}_{\mathrm{solve}} \in \mathbb{R}^{3N + d_u},
+\qquad
+\mathbf{f} \in \mathbb{R}^{3N + d_u}.
 $$
 
-## 2. Global System Arrays
+The packed solve vector has block structure:
 
-To represent the full state of $N$ blobs, the global arrays must support optimal memory layout for vectorised/SIMD operations (especially in the mobility operator).
+$$
+\mathbf{u}_{\mathrm{solve}} =
+\begin{pmatrix}
+\mathbf{\Lambda} \\
+\dot{\mathbf{\psi}}_u
+\end{pmatrix}.
+$$
 
-The canonical layout for hot loops (e.g., `IterativeSolvers.jl`) is a dense `SVector{3N, T} where T <: AbstractFloat` of size $3N$.
-To maintain logical entity structures without changing the memory layout, `StructArrays.jl` combined with `reinterpret` is used.
+## Local Versus Global Representation
 
-### Array Declarations
+For performance, the implementation should distinguish between:
 
-```julia
-# T can be Float32 or Float64 based on user preference
-T = Float64 # or Float32
+### Local small quantities
+These include:
+- 3-vectors,
+- small local phase velocity vectors (material),
+- small local generalised force vectors (material),
+- local DOF masks.
 
-# 1. Base storage for linear algebra solver
-Λ_flat = zeros(T, 3 * N)
-v_flat = zeros(T, 3 * N)
-x_flat = zeros(T, 3 * N)
+In CPU implementations, these should use fixed-size, type-stable representations where appropriate.
 
-# 2. Reinterpret for vector algebra
-Λ_SVec = reinterpret(SVector{3, T}, Λ_flat)
-v_SVec = reinterpret(SVector{3, T}, v_flat)
-x_SVec = reinterpret(SVector{3, T}, x_flat)
+### Global large quantities
+These include:
+- all blob data (spatial),
+- packed solver vectors,
+- RHS vectors.
 
-# 3. StructArrays adapter (optional but useful for abstraction)
-struct Blob{T<:AbstractFloat}
-    position::SVector{3, T}
-    velocity::SVector{3, T}
-    force::SVector{3, T}
-end
+These should use contiguous mutable arrays.
 
-blobs = StructArray{Blob{T}}((position=X_SVec, velocity=v_SVec, force=Λ_SVec))
-```
+## Ownership
 
-## 3. Solver State Layout
+### Bodies own their material configuration
+- persistent physical state,
+- reference geometry,
+- local reference to prescribed data.
 
-The iterative solver acts on a combined state vector containing both the forces $\mathbf{\Lambda}$ and the unknown phase velocities $\dot{\mathbf{\psi}}_u$.
+### Simulation/workspace owns the spatial configuration and computational requirements
+- global runtime arrays,
+- solver buffers,
+- RHS buffers,
+- reusable temporary arrays associated with the global solve.
 
-Let $d_u$ be the number of unknown phase velocity DOFs (degrees of freedom where the generalised force $\mathbf{Q}_u$ is prescribed).
+This ownership model avoids duplicated mutable state and repeated gather/scatter of large arrays.
 
-The stacked block vector for GMRES is `Vector{T}` of size $3N + d_u$.
+## Data Flow
 
-```julia
-x_gmres = Vector{T}(undef, 3*N + d_u)
+A typical timestep uses the arrays in the following order.
 
-# Slicing views
-Λ_view = view(x_gmres, 1:3N)
-ψ_dot_u_view = view(x_gmres, 3N+1:3N+d_u)
-```
+### 1. Geometry update
+Bodies write their current blob positions into their assigned ranges of the global position vector $\mathbf{x}$.
 
-This ensures that the GMRES iterations do not allocate any additional memory, operating directly on the block-vector representation.
+### 2. RHS assembly
+Bodies use their local prescribed data and assigned ranges to contribute to the packed right-hand side $\mathbf{f}$.
 
-## 4. Data Flow
+### 3. Linear solve
+The saddle-point operator acts on the packed solve vector to obtain:
+- blob forces,
+- unknown phase velocities.
 
-1. **Initialization:**
-   - Allocate `x`, `Λ`, `v`, and `x_gmres` arrays.
-2. **Setup per Step:**
-   - Eagerly populate `x` with the current spatial positions of all blobs using `communicate_blob_positions!`.
-   - Traverse all bodies and construct the right-hand side vector `b = [K_k * ψ_dot_k, -Q_u]`. This includes projecting the known prescribed velocities $\dot{\mathbf{\psi}}_k$ through the kinematic block $\mathbf{K}_k$ and stacking the known prescribed forces $-\mathbf{Q}_u$.
-3. **Linear Solve:**
-   - Use `GMRES` on the `SaddlePointOperator` acting on `x_gmres` to find $\mathbf{\Lambda}$ and $\dot{\mathbf{\psi}}_u$.
-4. **Post-Solve:**
-   - Recover the unknown reaction forces $\mathbf{Q}_k$ corresponding to the prescribed velocities using $\mathbf{Q}_k = \mathbf{K}_k^T \mathbf{\Lambda}$.
-5. **Time Integration:**
-   - Update body states by advancing the phase variables using the combined phase velocity field (composed of the newly solved $\dot{\mathbf{\psi}}_u$ and the prescribed $\dot{\mathbf{\psi}}_k$).
+### 4. Post-solve recovery
+The solved unknown phase velocities are combined with prescribed known phase velocities to recover complete local phase-velocity data an generalised force data where needed.
 
-## Performance
+### 5. Time integration
+Bodies update their persistent state using the recovered local phase velocities.
+
+## Performance Notes
+
+This file does not require one exact concrete array type, but it does require:
+
+- contiguous mutable storage for all large global vectors,
+- reuse of allocated solver buffers across timesteps,
+- zero allocation in hot operator application paths,
+- fixed and cheap access to body-local ranges in global arrays.
+
+The architecture assumes that large vectors are treated as bulk numerical data, while small local body-level quantities may be treated with more specialized representations.
 
 ## References
 
-### Specifications
-
-### Theory
+- `indexing_and_state.md`
+- `body.md`
+- `saddle_point_operator.md`
+- `simulation_loop.md`

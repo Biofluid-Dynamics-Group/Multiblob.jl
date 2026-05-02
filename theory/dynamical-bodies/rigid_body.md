@@ -1,10 +1,10 @@
 # Rigid Body
 
-Let $\mathcal{M}$ be the material configuration and $\mathcal{S}$ the spatial configuration. We say that a solid $\Omega^s(0) \subseteq \mathcal{M}$ is a rigid body if its motion is of the form
+This note is a summary of a rigid body, one of the types of constrained motion that we use. Let $\mathcal{M}$ be the material configuration and $\mathcal{S}$ the spatial configuration. We say that a solid $\Omega^s(0) \subseteq \mathcal{M}$ is a rigid body if its motion is of the form
 $$
     \boldsymbol{\varphi}(\boldsymbol{X}, t) = \boldsymbol{R}(t) \boldsymbol{X} + \boldsymbol{x}_0(t) \quad \forall (\boldsymbol{X}, t) \in \Omega^s(0) \times \R_0^+ \text{,}
 $$
-boldsymbolwhere $\boldsymbol{R} : \R_0^+ \to SO(3)$ with $\boldsymbol{R}(0) = \boldsymbol{I}$ is the rotation and $\boldsymbol{x}_0 : \R_0^+ \to \mathcal{S}$ is the translation.
+where $\boldsymbol{R} : \R_0^+ \to SO(3)$ with $\boldsymbol{R}(0) = \boldsymbol{I}$ is the rotation and $\boldsymbol{x}_0 : \R_0^+ \to \mathcal{S}$ is the translation.
 
 ## 1. Phase Variables
 
@@ -25,7 +25,7 @@ $$
 
 ## 3. Kinematic Matrix
 
-For material blob $\boldsymbol{X}^{\alpha}$ and current spatial coordinate
+For material blob $\boldsymbol{X}^{\alpha}$ and its spatial position
 $\boldsymbol{x}^{\alpha}$:
 
 $$

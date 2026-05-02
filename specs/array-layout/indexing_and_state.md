@@ -19,17 +19,17 @@ For rigid bodies, $d_{ic}=6$ (3 translational + 3 rotational rates).
 
 ## Matrix-Free Saddle-Point Operator
 
-The operator acts on $(\mathbf{\Lambda}, \dot{\boldsymbol{\psi}})$:
+The operator acts on $(\mathbf{\Lambda}, \dot{\mathbf{\psi}})$:
 
 $$
 \mathcal{A}
 \begin{pmatrix}
 \mathbf{\Lambda} \\
-\dot{\boldsymbol{\psi}}
+\dot{\mathbf{\psi}}
 \end{pmatrix}
 =
 \begin{pmatrix}
-\mathbf{M}\mathbf{\Lambda} - \mathbf{K}\dot{\boldsymbol{\psi}} \\
+\mathbf{M}\mathbf{\Lambda} - \mathbf{K}\dot{\mathbf{\psi}} \\
 -\mathbf{K}^{T}\mathbf{\Lambda}
 \end{pmatrix}.
 $$

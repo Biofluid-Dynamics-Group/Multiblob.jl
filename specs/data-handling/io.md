@@ -40,7 +40,7 @@ Array shapes:
 - `/metadata/component_id` (Type: `Int32`, Shape: `N`): ID of the component each blob belongs to.
 - `/metadata/body_names` (Type: `String`, Shape: `B`): Names assigned to bodies based on their concrete type (e.g., `RigidSphere0`, `RigidSphere1`).
 - `/time` (Type: `Float64`, Shape: `T`): Simulation time at each saved frame.
-- `/state/phase` (Type: `Float64`, Shape: `d x T`): System phase variables $\boldsymbol{\psi}$.
+- `/state/phase` (Type: `Float64`, Shape: `d x T`): System phase variables $\mathbf{\psi}$.
 - `/geometry/positions` (Type: `Float64`, Shape: `3 x N x T`): Optional. Blob positions $\mathbf{X}$.
 - `/state/velocities` (Type: `Float64`, Shape: `3 x N x T`): Optional. Blob velocities $\mathbf{v}$.
 - `/state/forces` (Type: `Float64`, Shape: `3 x N x T`): Optional. Blob generalized forces $\mathbf{\Lambda}$.

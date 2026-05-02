@@ -10,7 +10,7 @@ To construct the global arrays, a deterministic ordering is required:
 
 This ordering maps directly to the global vectors:
 $$
-\mathbf{\Lambda} \in \mathbb{R}^{3N}, \quad \mathbf{v} \in \mathbb{R}^{3N}, \quad \dot{\boldsymbol{\psi}} \in \mathbb{R}^{d}, \quad \mathbf{Q} \in \mathbb{R}^{d}.
+\mathbf{\Lambda} \in \mathbb{R}^{3N}, \quad \mathbf{v} \in \mathbb{R}^{3N}, \quad \dot{\mathbf{\psi}} \in \mathbb{R}^{d}, \quad \mathbf{Q} \in \mathbb{R}^{d}.
 $$
 
 ## 2. Global System Arrays
@@ -48,7 +48,7 @@ blobs = StructArray{Blob{T}}((position=X_SVec, velocity=v_SVec, force=Λ_SVec))
 
 ## 3. Solver State Layout
 
-The iterative solver acts on a combined state vector containing both the forces $\mathbf{\Lambda}$ and the unknown phase velocities $\dot{\boldsymbol{\psi}}_u$.
+The iterative solver acts on a combined state vector containing both the forces $\mathbf{\Lambda}$ and the unknown phase velocities $\dot{\mathbf{\psi}}_u$.
 
 Let $d_u$ be the number of unknown phase velocity DOFs (degrees of freedom where the generalised force $\mathbf{Q}_u$ is prescribed).
 
@@ -70,10 +70,10 @@ This ensures that the GMRES iterations do not allocate any additional memory, op
    - Allocate `x`, `Λ`, `v`, and `x_gmres` arrays.
 2. **Setup per Step:**
    - Eagerly populate `x` with the current spatial positions of all blobs using `communicate_blob_positions!`.
-   - Traverse all bodies and construct the right-hand side vector `b = [K_k * ψ_dot_k, -Q_u]`. This includes projecting the known prescribed velocities $\dot{\boldsymbol{\psi}}_k$ through the kinematic block $\mathbf{K}_k$ and stacking the known prescribed forces $-\mathbf{Q}_u$.
+   - Traverse all bodies and construct the right-hand side vector `b = [K_k * ψ_dot_k, -Q_u]`. This includes projecting the known prescribed velocities $\dot{\mathbf{\psi}}_k$ through the kinematic block $\mathbf{K}_k$ and stacking the known prescribed forces $-\mathbf{Q}_u$.
 3. **Linear Solve:**
-   - Use `GMRES` on the `SaddlePointOperator` acting on `x_gmres` to find $\mathbf{\Lambda}$ and $\dot{\boldsymbol{\psi}}_u$.
+   - Use `GMRES` on the `SaddlePointOperator` acting on `x_gmres` to find $\mathbf{\Lambda}$ and $\dot{\mathbf{\psi}}_u$.
 4. **Post-Solve:**
    - Recover the unknown reaction forces $\mathbf{Q}_k$ corresponding to the prescribed velocities using $\mathbf{Q}_k = \mathbf{K}_k^T \mathbf{\Lambda}$.
 5. **Time Integration:**
-   - Update body states by advancing the phase variables using the combined phase velocity field (composed of the newly solved $\dot{\boldsymbol{\psi}}_u$ and the prescribed $\dot{\boldsymbol{\psi}}_k$).
+   - Update body states by advancing the phase variables using the combined phase velocity field (composed of the newly solved $\dot{\mathbf{\psi}}_u$ and the prescribed $\dot{\mathbf{\psi}}_k$).

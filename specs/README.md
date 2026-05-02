@@ -13,3 +13,24 @@ Theory files state mathematics. Specs files translate them into computation.
 - `solver/`: saddle-point block operator and iterative-solver.
 - `time/`: time integration.
 - `validation/`: quantitative verification and regression criteria.
+
+## Specification structure
+
+Every spec file should have the following structure.
+
+```markdown
+# Title
+
+Brief explanation.
+
+## 1. Most important section
+## 2. Second-most important section...
+...
+## N. Final section 
+
+## Performance
+Specific decisions made for performant code.
+
+## References
+Mentions to other specifications and theory notes.
+```

@@ -26,15 +26,15 @@ end
 ## 2. Interface Fulfillment
 
 - **Number of DOFs:** 6 (3 translation + 3 rotation).
-- **Blob Positions:** The spatial position $\boldsymbol{x}^\alpha$ of a blob $\alpha$ with reference position $\boldsymbol{X}^\alpha$ is computed as:
-  $$ \boldsymbol{x}^\alpha = \boldsymbol{x}_0 + \boldsymbol{R}(\boldsymbol{q}) \boldsymbol{X}^\alpha $$
-  where $\boldsymbol{R}(\boldsymbol{q})$ is the rotation operator related to the quaternion.
+- **Blob Positions:** The spatial position $\mathbf{x}^\alpha$ of a blob $\alpha$ with reference position $\mathbf{X}^\alpha$ is computed as:
+  $$ \mathbf{x}^\alpha = \mathbf{x}_0 + \mathbf{R}(\mathbf{q}) \mathbf{X}^\alpha $$
+  where $\mathbf{R}(\mathbf{q})$ is the rotation operator related to the quaternion.
   
 ## 3. Kinematic Map $\mathbf{K}$
 
-The phase velocity $\dot{\boldsymbol{\psi}}$ consists of the translational velocity $\boldsymbol{v}_0$ and the angular velocity $\boldsymbol{\omega}$.
+The phase velocity $\dot{\mathbf{\psi}}$ consists of the translational velocity $\mathbf{v}_0$ and the angular velocity $\mathbf{\omega}$.
 The kinematic map relates these to the blob velocities $\mathbf{v}$:
-$$ \boldsymbol{v}^\alpha = \boldsymbol{v}_0 + \boldsymbol{\omega} \times (\boldsymbol{x}^\alpha - \boldsymbol{x}_0) $$
+$$ \mathbf{v}^\alpha = \mathbf{v}_0 + \mathbf{\omega} \times (\mathbf{x}^\alpha - \mathbf{x}_0) $$
 
 ```julia
 # Conceptual action:
@@ -46,9 +46,9 @@ end
 
 ## 4. Adjoint Map $\mathbf{K}^T$
 
-The adjoint map relates the blob forces $\mathbf{\Lambda}$ to the total generalized force $\mathbf{Q} = (\boldsymbol{F}, \boldsymbol{T})$ on the body:
-$$ \boldsymbol{F} = \sum_{\alpha} \boldsymbol{\lambda}^\alpha $$
-$$ \boldsymbol{T} = \sum_{\alpha} (\boldsymbol{x}^\alpha - \boldsymbol{x}_0) \times \boldsymbol{\lambda}^\alpha $$
+The adjoint map relates the blob forces $\mathbf{\Lambda}$ to the total generalized force $\mathbf{Q} = (\mathbf{F}, \mathbf{T})$ on the body:
+$$ \mathbf{F} = \sum_{\alpha} \mathbf{\lambda}^\alpha $$
+$$ \mathbf{T} = \sum_{\alpha} (\mathbf{x}^\alpha - \mathbf{x}_0) \times \mathbf{\lambda}^\alpha $$
 
 ```julia
 # Conceptual action:
@@ -65,4 +65,4 @@ Q[4:6] = T
 
 ## 5. Storage Notes
 
-To avoid repeated computation of spatial positions $\boldsymbol{x}^\alpha$ during the iterative solve (which requires them in the mobility tensor), the solver loop should eagerly compute and store them into the global `x` array *once* per time step before assembling the operator. The application of rotations can be made more efficient using our quaternion representation, do not compute an intermediate rotation matrix.
+To avoid repeated computation of spatial positions $\mathbf{x}^\alpha$ during the iterative solve (which requires them in the mobility tensor), the solver loop should eagerly compute and store them into the global `x` array *once* per time step before assembling the operator. The application of rotations can be made more efficient using our quaternion representation, do not compute an intermediate rotation matrix.

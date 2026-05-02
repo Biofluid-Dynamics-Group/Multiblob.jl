@@ -6,6 +6,8 @@ This document is a brief introduction to the fluid-structure interaction scenari
 
 ## 1. Problem Statement
 
+We want an efficient solver for the dynamics of solid bodies in a Stokesian fluid. Our models use constrained motion (finite degrees of freedom).
+
 ### 1.1 Lagrangian mechanics for the solids
 
 We use constrained motion to model the movement of solids. That is, the solid is considered as a body $\Omega^s(t) \subset \mathbb{R}^3$ that depends on time $t \geq 0$. We know a motion function $\tilde{\boldsymbol{\varphi}}$ such that all particles $\boldsymbol{X} \in \Omega^s(0)$ can be mapped to their positions $\boldsymbol{\varphi}_t(\boldsymbol{X}) \in \mathbb{R}^3$ at time $t$ via
@@ -28,7 +30,7 @@ is called the kinematic tensor. We can therefore compute all velocities of the s
 
 For a rigid body, the phase encodes both the centre-of-mass position and the orientation. Concretely, we write $\boldsymbol{\psi}(t) = (\vec{x}_0(t), \boldsymbol{q}(t))$ where $\boldsymbol{x}_0(t) \in \mathbb{R}^3$ is the position of the centre of mass and $\boldsymbol{q}(t) \in \mathbb{H}_1$ is the orientation as a unit quaternion. The motion function is
 $$
-  \tilde{\boldsymbol{\varphi}}(\boldsymbol{X}, \boldsymbol{\psi}) = \boldsymbol{x}_0 + \boldsymbol{R}(\boldsymbol{q})(\boldsymbol{X} - \boldsymbol{X}_0)
+  \tilde{\boldsymbol{\varphi}}(\boldsymbol{X}, \boldsymbol{\psi}) = \boldsymbol{x}_0 + \boldsymbol{R}(\boldsymbol{q})\boldsymbol{X}
 $$
 where $\boldsymbol{R}(\boldsymbol{q}) \in SO(3)$ is the rotation corresponding to $\boldsymbol{q} \in \mathbb{H}_1$ and $\boldsymbol{X}_0$​ is the reference centre of mass. If we write the phase velocity as $(\boldsymbol{v}_0, \boldsymbol{\omega})$ where $\boldsymbol{v}_0$ is the linear velocity of the centre of mass and $\boldsymbol{\omega}$ is the body's angular velocity, the kinematic tensor is
 $$
@@ -194,7 +196,7 @@ is the sub-mobility matrix between blobs in the $i$-th body and the $j$-th body 
 
 The action of the mobility between two spherical particles depends on the domain, and can be approximated by different methods.
 
-We get to the actual discrete saddle-point system referenced in the README.
+We get to the actual discrete saddle-point relationship that governs the time derivatives:
 $$
 \begin{pmatrix}
   \mathbf{M} & -\mathbf{K} \\
@@ -206,14 +208,8 @@ $$
 \end{pmatrix} \text{.}
 $$
 
-For each degree of freedom (phase variable), we need to choose to prescribe either the corresponding generalised force or its rate of change. With that, the linear system becomes solvable. If the phase velocities are the unknowns, then the system is solved as-is. Solving the system gives the phase velocities. If the generalised forces are the unknowns, then the prescribed phase velocities pass on to the right-hand-side of the system with their corresponding kinematic matrix relation. See `theory/saddle-point/resistance_mobility.md` for details.
+For each degree of freedom (phase variable), we need to choose to prescribe either the corresponding generalised force or its rate of change. With that, the linear system becomes solvable. If the phase velocities are the unknowns, then the system is solved as-is. Solving the system gives the phase velocities. If the generalised forces are the unknowns, then the prescribed phase velocities pass on to the right-hand-side of the system with their corresponding kinematic matrix relation. See `theory/saddle-point/resistance_mobility.md` for details on the final system.
 
 The system can be advanced in time by time-integrating the phase velocities.
 
 Notice that we reduced the fluid-structure interaction problem to a dynamical system where "solving the PDE" has been tucked away in the action of the mobility matrix, and that we can compute the positions, velocities and forces on every blob along with the phases.
-
----
-
-# Extra details
-
-- Blob indices in theory sections will use greek letters and be superscripted preferrably. Body indices will use latin letters and be underscripted preferrably.

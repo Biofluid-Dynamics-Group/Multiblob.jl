@@ -2,7 +2,7 @@
 
 This repository hosts code that uses the multiblob method to discretise objects submerged in a Stokesian fluid. For details of the method, see the `theory/constrained_multiblob_method.md` file.
 
-## Setup
+## Usage
 1. Select the domain (free space, half-space or periodic boundary conditions)
 2. Choose the size of the domain
 3. Decide the number and type of solids
@@ -12,21 +12,15 @@ This repository hosts code that uses the multiblob method to discretise objects 
 7. Select the mobility solver
 8. Select the time integration scheme
 
-## Main solver
-In the prescribed forces case, at each time-step, the simulation reduces to a linear system of the form
-$$
-  \begin{pmatrix}
-    \mathbf{M}(\mathbf{\psi}) & -\mathbf{K}(\mathbf{\psi}) \\
-    -\mathbf{K}^T(\mathbf{\psi}) & \mathbf{0}
-  \end{pmatrix} \begin{pmatrix}
-    \mathbf{\Lambda} \\
-    \dot{\mathbf{\psi}}
-  \end{pmatrix} =
-  \begin{pmatrix}
-    \mathbf{0} \\
-    -\mathbf{Q}(\mathbf{\psi})
-  \end{pmatrix}
-$$
-where $\mathbf{M}$ is the mobility matrix of the collection of blobs, $\mathbf{K}$ is the system's kinematic matrix, $\mathbf{\Lambda}$ is the collection of forces on the blobs, $\mathbf{\psi}$ is the collection of the system's phase and $\mathbf{Q}$ is the collection of generalised forces on the constrained solids.
+## Repository structure
 
-The linear system to find the forces and phase velocities $(\mathbf{\Lambda}, \dot{\mathbf{\psi}})$ is solved using GMRES, where the action of the mobility matrix is computed according to the chosen mobility solver, and the action of the kinematic matrix is computed explicity. The system is then marched forward in time using a multi-step explicit method to infer the values of the phase variables $\mathbf{\psi}$ in the next timestep.
+This repository follows specifications that are documented in Markdown because of the complexity of the method. This allows for performance checks, LLM-assisted refactoring and debugging and direct reference to mathematical theory.
+
+- `theory/`: Mathematical theory behind the concepts introduced and used in the code.
+- `specs/`: Computational specifications for the code.
+- `src/`: Source code
+- `test/`: Tests
+
+## Conventions
+
+Throughout documentation, $\boldsymbol{}$ is used for vector and tensors in the mathematical sense. $\mathbf{}$ is used for vector arrays and matrices (in general, computational implementations).

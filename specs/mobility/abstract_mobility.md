@@ -81,7 +81,7 @@ Adapter for `IterativeSolvers.jl`. Delegates to the core `mobility!` function.
 """
 function mul!(v::AbstractVector, op::MobilityOperator, Λ::AbstractVector)
     mobility_action!(v, op.mob_type, op.x, Λ)
-    return V
+    return v
 end
 
 # Standard Base.* for convenience outside of hot loops

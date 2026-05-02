@@ -1,6 +1,6 @@
 # Nondimensionalisation
 
-## Chosen Scales
+## 1. Chosen Scales
 
 The nondimensionalization is fixed by:
 
@@ -15,7 +15,7 @@ Derived scales used in code and tests:
 - Torque scale: $\tau_0 = \mu a^3 / T$.
 - Pressure scale: $p_0 = \mu / T$.
 
-## Nondimensional Variables
+## 2. Nondimensional Variables
 
 For spatial position $\boldsymbol{x}$, velocity $\boldsymbol{u}$, force
 $\boldsymbol{\lambda}$, and time $t$:
@@ -33,13 +33,13 @@ $$
 All implementation-level equations are written in hatted form and hats are dropped in
 code documentation after this conversion.
 
-## Conventions
+## 3. Conventions
 
 - Inputs and outputs of solver APIs are nondimensional.
 - Any dimensional I/O adapters must perform explicit conversion at boundaries only and document this.
 - Tests compare nondimensional quantities unless explicitly marked as dimensional
   post-processing tests.
 
-## Open Theory Dependency
+## 4. Open Theory Dependency
 
 If theory introduces additional constitutive forces, their nondimensional groups must be specified in `theory/` before implementation.

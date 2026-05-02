@@ -1,6 +1,6 @@
 # Matrix-Free Saddle-Point Operator Specification
 
-This document defines the `SaddlePointOperator` implementing the linear operator $\mathcal{A}$ in `IterativeSolvers.jl` matrix-free format. It maps a stacked block vector $[\mathbf{\Lambda}, \dot{\boldsymbol{\psi}}_u]$ to the vector $y = [\mathbf{M}\mathbf{\Lambda} - \mathbf{K}_u\dot{\boldsymbol{\psi}}_u, -\mathbf{K}_u^T\mathbf{\Lambda}]$.
+This document defines the `SaddlePointOperator` implementing the linear operator $\mathcal{A}$ in `IterativeSolvers.jl` matrix-free format. It maps a stacked block vector $[\mathbf{\Lambda}, \dot{\mathbf{\psi}}_u]$ to the vector $y = [\mathbf{M}\mathbf{\Lambda} - \mathbf{K}_u\dot{\mathbf{\psi}}_u, -\mathbf{K}_u^T\mathbf{\Lambda}]$.
 
 This formulation seamlessly supports pure mobility ($d_u = d$), pure resistance ($d_u = 0$, where it operates solely on $\mathbf{\Lambda}$), and mixed problems by operating only on the unknown degrees of freedom.
 
@@ -33,22 +33,22 @@ Let $N$ be `op.n_blobs` and $d_u$ be `op.n_dofs_u`. The lengths are:
 
 The vectors are sliced into:
 - $\mathbf{\Lambda}$ view `x[1:3N]`
-- $\dot{\boldsymbol{\psi}}_u$ view `x[3N+1:3N+d_u]` (empty if pure resistance)
+- $\dot{\mathbf{\psi}}_u$ view `x[3N+1:3N+d_u]` (empty if pure resistance)
 - $\mathbf{y}_1$ view `y[1:3N]`
 - $\mathbf{y}_2$ view `y[3N+1:3N+d_u]` (empty if pure resistance)
 
-### 3. Implementation Steps
+## 3. Implementation Steps
 
-Given an input block vector $x = [\mathbf{\Lambda}, \dot{\boldsymbol{\psi}}_u]$, the `mul!` method computes the following into $y = [\mathbf{y}_1, \mathbf{y}_2]$:
+Given an input block vector $x = [\mathbf{\Lambda}, \dot{\mathbf{\psi}}_u]$, the `mul!` method computes the following into $y = [\mathbf{y}_1, \mathbf{y}_2]$:
 
 1. **Mobility Action:** Calculate $\mathbf{y}_1 \leftarrow \mathbf{M} \mathbf{\Lambda}$.
    - Delegate to `mobility_action!(y1, op.mob_type, op.x, Λ)`.
    - This applies the RPY (or other) tensor directly to the forces.
 
-2. **Kinematic Action (Negative):** Update $\mathbf{y}_1 \leftarrow \mathbf{y}_1 - \mathbf{K}_u \dot{\boldsymbol{\psi}}_u$.
+2. **Kinematic Action (Negative):** Update $\mathbf{y}_1 \leftarrow \mathbf{y}_1 - \mathbf{K}_u \dot{\mathbf{\psi}}_u$.
    - *(Skip if $d_u = 0$ / Pure Resistance)*
    - Iterate through `op.bodies`. For each body $i$:
-     - Use `op.global_u_indices[i]` and `op.local_dof_indices[i]` to extract $\dot{\boldsymbol{\psi}}_{u, i}$.
+     - Use `op.global_u_indices[i]` and `op.local_dof_indices[i]` to extract $\dot{\mathbf{\psi}}_{u, i}$.
      - Reconstruct the full phase velocity `SVector` (missing DOFs are set to 0, since their prescribed values are handled in the RHS of the linear system).
      - Compute the contribution of this reconstructed phase velocity to the blob velocities via `kinematic_action!`.
      - Subtract this contribution from the corresponding slice in $\mathbf{y}_1$.

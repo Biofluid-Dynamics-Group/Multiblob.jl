@@ -6,14 +6,14 @@ $$
 $$
 boldsymbolwhere $\boldsymbol{R} : \R_0^+ \to SO(3)$ with $\boldsymbol{R}(0) = \boldsymbol{I}$ is the rotation and $\boldsymbol{x}_0 : \R_0^+ \to \mathcal{S}$ is the translation.
 
-## Phase Variables
+## 1. Phase Variables
 
 - Spatial position of material reference point: $\boldsymbol{x}_{0} \in \mathbb{R}^3$.
 - Orientation quaternion: $\boldsymbol{q} \in \mathbb{H}_1$. The rotation is given by the equivalent $SO(3)$ element.
 
 The body phase state is $\boldsymbol{\psi} = (\boldsymbol{x}_{0}, \boldsymbol{q})$.
 
-## Phase Velocities
+## 2. Phase Velocities
 
 We write the phase velocities using spatial translational velocity and angular velocity:
 
@@ -23,7 +23,7 @@ $$
 \boldsymbol{v}_{0}, \boldsymbol{\omega} \in \mathbb{R}^3.
 $$
 
-## Kinematic Matrix
+## 3. Kinematic Matrix
 
 For material blob $\boldsymbol{X}^{\alpha}$ and current spatial coordinate
 $\boldsymbol{x}^{\alpha}$:
@@ -42,7 +42,7 @@ $$
 \mathbf{K}^{\alpha} = \begin{pmatrix} \mathbf{I}_3 & [\times(\boldsymbol{x}^{\alpha}-\boldsymbol{x}_{0})] \end{pmatrix}.
 $$
 
-## Generalized Force
+## 4. Generalized Force
 
 Generalized force is represented in material configuration and corresponds to the total force and torque:
 

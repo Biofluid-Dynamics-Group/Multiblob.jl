@@ -61,13 +61,13 @@ function step!(body::RigidBody, ψ_dot::AbstractVector, dt::Float64)
         c = 1.0 - norm_u_sq / 8.0
         s_over_u = 0.5 - norm_u_sq / 48.0
         v = s_over_u * u
-        Δq = Quaternion(c, v[1], v[2], v[3])
+        Δq = Orientation(c, v[1], v[2], v[3])
     else
         norm_u = sqrt(norm_u_sq)
         half_norm = norm_u / 2.0
         s, c = sincos(half_norm)
         v = (s / norm_u) * u
-        Δq = Quaternion(c, v[1], v[2], v[3])
+        Δq = Orientation(c, v[1], v[2], v[3])
     end
     
     new_orientation = Δq * body.orientation

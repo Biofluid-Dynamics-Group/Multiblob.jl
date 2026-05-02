@@ -20,7 +20,7 @@ Three common representations of rotation each carry practical disadvantages:
 **Unit quaternions** resolve both issues: they use 4 scalars, compose via a single product
 rule, and renormalisation is cheap.
 
-## 2. Quaternion Algebra
+## 2. Quaternion Group
 
 A quaternion $\boldsymbol{q} \in \mathbb{H} \cong \mathbb{R}^4$ is a pair
 $$

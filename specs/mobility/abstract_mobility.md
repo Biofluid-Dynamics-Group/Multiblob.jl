@@ -7,13 +7,13 @@ $$
 
 To enforce the deep module principle and ensure zero-allocation matrix-free solves with `IterativeSolvers.jl`, the mobility interface is split into two components: 
 1. **Physical Mobility Types**: Types that define the physics (e.g., free space, periodic, confined) independent of the blob states.
-2. **Matrix-Free Linear Operators**: Wrapper types that bind a physical mobility type to an instantaneous configuration of blobs $\mathbf{X}$ to satisfy the standard `LinearAlgebra` and `IterativeSolvers.jl` interfaces.
+2. **Matrix-Free Linear Operators**: Wrapper types that bind a physical mobility type to an instantaneous configuration of blobs $\mathbf{x}$ to satisfy the standard `LinearAlgebra` and `IterativeSolvers.jl` interfaces.
 
 ---
 
 ## 1. Physical Mobility Types
 
-All mobility formulations must subtype `AbstractMobilityType`. A mobility struct should contain *only* problem definitions (e.g. domain boundaries). It must **not** store or cache the instantaneous positions $\mathbf{X}$ of the blobs.
+All mobility formulations must subtype `AbstractMobilityType`. A mobility struct should contain *only* problem definitions (e.g. domain boundaries). It must **not** store or cache the instantaneous positions $\mathbf{x}$ of the blobs.
 
 ```julia
 abstract type AbstractMobilityType end
@@ -27,12 +27,12 @@ Every concrete type must implement the deep core function `mobility_action!`. Th
 """
     mobility_action!(V::AbstractVector, mob_type::AbstractMobilityType, X::AbstractVector, Λ::AbstractVector)
 
-Compute the action of the mobility type on the forces `Λ` given the blob positions `X`, 
-and store the resulting velocities in `V`. 
+Compute the action of the mobility type on the forces `Λ` given the blob positions `x`, 
+and store the resulting velocities in `v`. 
 
 This operation must be completely allocation-free (`@allocated` == 0) to support high-performance iterative solves.
 """
-function mobility!(V::AbstractVector, mob_type::AbstractMobilityType, X::AbstractVector, Λ::AbstractVector)
+function mobility_action!(v::AbstractVector, mob_type::AbstractMobilityType, x::AbstractVector, Λ::AbstractVector)
     # ... Implementation goes here ...
 end
 ```
@@ -45,29 +45,29 @@ end
 
 `IterativeSolvers.jl` algorithms (like `gmres`) expect a linear operator $A$ that supports `mul!(y, A, x)`, `Base.size(A)`, and `Base.eltype(A)`. 
 
-Because the mobility matrix depends on the instantaneous positions $\mathbf{X}$, we provide a standard adapter `MobilityOperator` that closes over the positions for the duration of a single timestep solve.
+Because the mobility matrix depends on the instantaneous positions $\mathbf{x}$, we provide a standard adapter `MobilityOperator` that closes over the positions for the duration of a single timestep solve.
 
 ```julia
 import LinearAlgebra: mul!
 
 """
-    MobilityOperator{T, M<:AbstractMobilityType, V<:AbstractVector}
+    MobilityOperator{T, M<:AbstractMobilityType, x<:AbstractVector}
 
-A matrix-free linear operator that binds a `mob_type` to a specific 3D configuration `X`.
+A matrix-free linear operator that binds a `mob_type` to a specific 3D configuration `x`.
 Acts as the matrix `A` in `IterativeSolvers.jl`.
 """
-struct MobilityOperator{T, M<:AbstractMobilityType, V<:AbstractVector}
+struct MobilityOperator{T, M<:AbstractMobilityType, x<:AbstractVector}
     mob_type::M
-    X::V
+    x::x
     n_dofs::Int
 end
 
 # Constructor infers the degrees of freedom for a strictly 3D solver.
-# Assuming X contains 3D entities (e.g., SVector{3, T}).
-function MobilityOperator(mob_type::AbstractMobilityType, X::AbstractVector)
-    n_dofs = length(X) * 3
-    T = eltype(eltype(X)) # Extracts precision (Float32/Float64) from e.g., SVector{3, Float32}
-    return MobilityOperator{T, typeof(mob_type), typeof(X)}(mob_type, X, n_dofs)
+# Assuming x contains 3D entities (e.g., SVector{3, T}).
+function MobilityOperator(mob_type::AbstractMobilityType, x::AbstractVector)
+    n_dofs = length(x) * 3
+    T = eltype(eltype(x)) # Extracts precision (Float32/Float64) from e.g., SVector{3, Float32}
+    return MobilityOperator{T, typeof(mob_type), typeof(x)}(mob_type, x, n_dofs)
 end
 
 Base.size(op::MobilityOperator) = (op.n_dofs, op.n_dofs)
@@ -75,12 +75,12 @@ Base.size(op::MobilityOperator, d::Int) = op.n_dofs
 Base.eltype(::MobilityOperator{T}) where {T} = T
 
 """
-    mul!(V, op::MobilityOperator, Λ)
+    mul!(v, op::MobilityOperator, Λ)
 
 Adapter for `IterativeSolvers.jl`. Delegates to the core `mobility!` function.
 """
-function mul!(V::AbstractVector, op::MobilityOperator, Λ::AbstractVector)
-    mobility!(V, op.mob_type, op.X, Λ)
+function mul!(v::AbstractVector, op::MobilityOperator, Λ::AbstractVector)
+    mobility_action!(v, op.mob_type, op.x, Λ)
     return V
 end
 

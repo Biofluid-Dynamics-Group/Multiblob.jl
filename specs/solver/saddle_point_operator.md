@@ -7,9 +7,9 @@ This formulation seamlessly supports pure mobility ($d_u = d$), pure resistance 
 ## 1. Interface
 
 ```julia
-struct SaddlePointOperator{T, M<:AbstractMobilityType, V<:AbstractVector, B<:AbstractVector{<:AbstractBody}}
+struct SaddlePointOperator{T, M<:AbstractMobilityType, x<:AbstractVector, B<:AbstractVector{<:AbstractBody}}
     mob_type::M
-    X::V
+    x::x
     bodies::B
     n_blobs::Int
     n_dofs_u::Int
@@ -42,7 +42,7 @@ The vectors are sliced into:
 Given an input block vector $x = [\mathbf{\Lambda}, \dot{\boldsymbol{\psi}}_u]$, the `mul!` method computes the following into $y = [\mathbf{y}_1, \mathbf{y}_2]$:
 
 1. **Mobility Action:** Calculate $\mathbf{y}_1 \leftarrow \mathbf{M} \mathbf{\Lambda}$.
-   - Delegate to `apply_mobility!(y1, op.mob_type, op.X, Λ)`.
+   - Delegate to `mobility_action!(y1, op.mob_type, op.x, Λ)`.
    - This applies the RPY (or other) tensor directly to the forces.
 
 2. **Kinematic Action (Negative):** Update $\mathbf{y}_1 \leftarrow \mathbf{y}_1 - \mathbf{K}_u \dot{\boldsymbol{\psi}}_u$.

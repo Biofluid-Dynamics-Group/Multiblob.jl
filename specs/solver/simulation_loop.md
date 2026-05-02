@@ -39,4 +39,4 @@ Update the solid body geometries based on the resolved kinematics.
 - Pass $\dot{\boldsymbol{\psi}}(t)$ to the configured time stepper (e.g., Explicit Euler) to update positions and orientations:
   $\boldsymbol{\psi}(t + \Delta t) \leftarrow \text{Step}(\boldsymbol{\psi}(t), \dot{\boldsymbol{\psi}}(t))$.
 - Update the global spatial blob positions $\mathbf{X}(t + \Delta t)$ by triggering `communicate_blob_positions!` on all bodies.
-- Rebuild/Update the `SaddlePointOperator` with the new instantaneous geometry $\mathbf{X}(t + \Delta t)$ for the subsequent iteration.
+- Rebuild/Update the `SaddlePointOperator` with the new instantaneous geometry $\mathbf{x}(t + \Delta t)$ for the subsequent iteration.

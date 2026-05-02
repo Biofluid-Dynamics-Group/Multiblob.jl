@@ -12,8 +12,8 @@
 
 ## Development Commands
 - **Environment**: Always run from the local project environment.
-- **Instantiate**: `julia --project -e 'using Pkg; Pkg.instantiate()'`
-- **Test**: `julia --project -e 'using Pkg; Pkg.test()'` (If no tests exist, create `test/runtests.jl` first).
+- **Start Julia in the environment**: `julia --project`
+- **Test**: `using Pkg; Pkg.test()` (If no tests exist, create `test/runtests.jl` first).
 
 ## Agent Behavior
 - **Skills**: Actively use `julia`, `julia-numerical-computing`, `software-design-philosophy`, and `test-driven-development` skills.

@@ -7,17 +7,17 @@ This specification defines the `RigidBody` type, representing an undeformable ob
 A rigid body is characterised by a reference configuration of points (material blobs) and a spatial frame representing its current configuration.
 
 ```julia
-struct RigidBody <: AbstractBody
-    # Material reference points (e.g. Vector{SVector{3, Float64}})
-    reference_blobs::Vector{SVector{3, Float64}}
+struct RigidBody{T <: AbstractFloat} <: AbstractBody
+    # Material reference points (e.g. Vector{SVector{3, T}})
+    reference_blobs::Vector{SVector{3, T}}
     
     # State: Translation and Orientation
-    position::SVector{3, Float64}
-    orientation::Quaternion{Float64}
+    position::SVector{3, T}
+    orientation::Orientation{T}
     
     # Optional constraints / prescribed forces
-    prescribed_force::SVector{3, Float64}
-    prescribed_torque::SVector{3, Float64}
+    prescribed_force::SVector{3, T}
+    prescribed_torque::SVector{3, T}
 end
 ```
 
@@ -52,8 +52,8 @@ $$ \boldsymbol{T} = \sum_{\alpha} (\boldsymbol{x}^\alpha - \boldsymbol{x}_0) \ti
 
 ```julia
 # Conceptual action:
-F = zero(SVector{3, Float64})
-T = zero(SVector{3, Float64})
+F = zero(SVector{3, Float64})  # or Float32
+T = zero(SVector{3, Float64})  # or Float32
 for α in blobs
     F += Λ[α]
     r_alpha = x[α] - x_0
@@ -65,4 +65,4 @@ Q[4:6] = T
 
 ## 5. Storage Notes
 
-To avoid repeated computation of spatial positions $\boldsymbol{x}^\alpha$ during the iterative solve (which requires them in the mobility tensor), the solver loop should eagerly compute and store them into the global `X` array *once* per time step before assembling the operator. The application of rotations can be made more efficient using our quaternion representation, do not compute an intermediate rotation matrix.
+To avoid repeated computation of spatial positions $\boldsymbol{x}^\alpha$ during the iterative solve (which requires them in the mobility tensor), the solver loop should eagerly compute and store them into the global `x` array *once* per time step before assembling the operator. The application of rotations can be made more efficient using our quaternion representation, do not compute an intermediate rotation matrix.

@@ -16,7 +16,7 @@ Construct a rigid multiblob approximation of a sphere-equivalent body and prescr
 
 ### Measured quantity
 
-The benchmark compares the measured relation between the applied generalized force and the recovered rigid-body translational velocity to the expected sphere-equivalent translational mobility.
+The phase of a rigid body, like this rigid sphere, has a translational velocity $\boldsymbol{v}$. This, the one associated with the body, should match the expected theoretical Stokes drag velocity with an equivalent force. The validation should ignore blob data.
 
 ### Acceptance criteria
 
@@ -32,7 +32,7 @@ Construct the same rigid multiblob sphere-equivalent body and prescribe pure gen
 
 ### Measured quantity
 
-The benchmark compares the measured relation between the applied generalized torque and he recovered angular velocity to the expected sphere-equivalent rotational mobility.
+The phase of a rigid body, like this rigid sphere, has an angular velocity $\boldsymbol{\omega}$. This, the one associated with the body, should match the expected theoretical Stokes drag velocity with an equivalent force. The validation should ignore blob data.
 
 ### Acceptance criteria
 

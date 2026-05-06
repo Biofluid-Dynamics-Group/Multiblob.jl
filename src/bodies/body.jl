@@ -76,11 +76,7 @@ Return prescribed generalized forces for unknown phase velocities.
 function prescribed_generalized_forces end
 
 """
-    update_state!(
-        body::AbstractBody,
-        phase_velocity::AbstractVector,
-        dt::Real
-    ) -> Nothing
+    update_state!(body::AbstractBody, phase_velocity::AbstractVector, dt::Real) -> Nothing
 
 Update body state using local phase velocity and timestep `dt`.
 """

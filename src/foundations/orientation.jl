@@ -12,4 +12,144 @@ Invariant: q0^2 + dot(qv, qv) == 1 (within tolerance).
 struct Orientation{T<:AbstractFloat}
     q0::T
     qv::SVector{3,T}
+
+    function Orientation(q0::T, qv::SVector{3,T}) where {T<:AbstractFloat}
+        norm_q = sqrt(q0 * q0 + dot(qv, qv))
+        if norm_q == zero(T)
+            throw(ArgumentError("Quaternion norm is zero."))
+        end
+        return new{T}(q0 / norm_q, qv / norm_q)
+    end
+
+    function Orientation(q0::T, qv::SVector{3,T}, ::Val{:unit}) where {T<:AbstractFloat}
+        return new{T}(q0, qv)
+    end
+end
+
+import Base: *, inv
+
+"""
+    Orientation{T}() -> Orientation{T}
+
+Return identity orientation.
+"""
+function Orientation{T}() where {T<:AbstractFloat}
+    return Orientation(one(T), SVector{3,T}(zero(T), zero(T), zero(T)), Val(:unit))
+end
+
+"""
+    orientation_from_unit_quaternion(q0::T, qv::SVector{3,T}) -> Orientation{T}
+
+Construct without normalization. Use only when `q0` and `qv` already form a
+unit quaternion (e.g., exp map and quaternion products) to avoid unnecessary
+renormalization in time integration.
+"""
+function orientation_from_unit_quaternion(q0::T, qv::SVector{3,T}) where {T<:AbstractFloat}
+    return Orientation(q0, qv, Val(:unit))
+end
+
+"""
+    Orientation(axis::SVector{3,T}, angle::T) -> Orientation{T}
+
+Construct a unit quaternion from axis-angle data.
+"""
+function Orientation(axis::SVector{3,T}, angle::T) where {T<:AbstractFloat}
+    axis_norm = norm(axis)
+    if axis_norm == zero(T)
+        throw(ArgumentError("Axis norm is zero."))
+    end
+    axis_unit = axis / axis_norm
+    half_angle = angle / 2
+    return orientation_from_unit_quaternion(cos(half_angle), sin(half_angle) * axis_unit)
+end
+
+"""
+    rotate(orientation::Orientation{T}, vector::SVector{3,T}) -> SVector{3,T}
+
+Rotate `vector` by `orientation`.
+"""
+function rotate(orientation::Orientation{T}, vector::SVector{3,T}) where {T<:AbstractFloat}
+    t = T(2) * cross(orientation.qv, vector)
+    return vector + orientation.q0 * t + cross(orientation.qv, t)
+end
+
+"""
+    *(left::Orientation{T}, right::Orientation{T}) -> Orientation{T}
+
+Hamilton product for orientation composition.
+"""
+function *(left::Orientation{T}, right::Orientation{T}) where {T<:AbstractFloat}
+    q0 = left.q0 * right.q0 - dot(left.qv, right.qv)
+    qv = left.q0 * right.qv + right.q0 * left.qv + cross(left.qv, right.qv)
+    return orientation_from_unit_quaternion(q0, qv)
+end
+
+"""
+    inv(orientation::Orientation{T}) -> Orientation{T}
+
+Return inverse (conjugate) of a unit quaternion.
+"""
+function inv(orientation::Orientation{T}) where {T<:AbstractFloat}
+    return orientation_from_unit_quaternion(orientation.q0, -orientation.qv)
+end
+
+"""
+    orientation_exp(u::SVector{3,T}) -> Orientation{T}
+
+Quaternion exponential map for rotation increment `u`.
+"""
+function orientation_exp(u::SVector{3,T}) where {T<:AbstractFloat}
+    angle_sq = dot(u, u)
+    angle_sq == zero(T) && return Orientation{T}()
+    angle = sqrt(angle_sq)
+    half_angle = angle / 2
+    small_angle = sqrt(eps(T))
+    if angle < small_angle
+        sinc = T(0.5) - angle_sq / T(48)
+        q0 = cos(half_angle)
+    else
+        sinc = sin(half_angle) / angle
+        q0 = cos(half_angle)
+    end
+    qv = sinc * u
+    return orientation_from_unit_quaternion(q0, qv)
+end
+
+"""
+    orientation_dexp_inv(u::SVector{3,T}) -> SMatrix{3,3,T}
+
+Inverse differential of the exponential map at `u`.
+"""
+function orientation_dexp_inv(u::SVector{3,T}) where {T<:AbstractFloat}
+    angle_sq = dot(u, u)
+    if angle_sq == zero(T)
+        return _orientation_identity(T)
+    end
+    angle = sqrt(angle_sq)
+    half_angle = angle / 2
+    small_angle = sqrt(eps(T))
+    if angle < small_angle
+        coeff = -T(1) / 12 - angle_sq / 720
+    else
+        cot_half = cos(half_angle) / sin(half_angle)
+        coeff = (angle * cot_half - T(2)) / (T(2) * angle_sq)
+    end
+    skew_u = _orientation_skew(u)
+    return _orientation_identity(T) - T(0.5) * skew_u - coeff * (skew_u * skew_u)
+end
+
+function _orientation_identity(::Type{T}) where {T<:AbstractFloat}
+    return @SMatrix [
+        one(T) zero(T) zero(T);
+        zero(T) one(T) zero(T);
+        zero(T) zero(T) one(T)
+    ]
+end
+
+function _orientation_skew(u::SVector{3,T}) where {T<:AbstractFloat}
+    return @SMatrix [
+        zero(T) -u[3] u[2];
+        u[3] zero(T) -u[1];
+        -u[2] u[1] zero(T)
+    ]
 end

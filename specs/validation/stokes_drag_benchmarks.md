@@ -32,7 +32,7 @@ Construct the same rigid multiblob sphere-equivalent body and prescribe pure gen
 
 ### Measured quantity
 
-The phase of a rigid body, like this rigid sphere, has an angular velocity $\boldsymbol{\omega}$. This, the one associated with the body, should match the expected theoretical Stokes drag velocity with an equivalent force. The validation should ignore blob data.
+The phase of a rigid body, like this rigid sphere, has an angular velocity $\boldsymbol{\omega}$. This, the one associated with the body, should match the expected theoretical Stokes drag angular with an equivalent torque. The validation should ignore blob data.
 
 ### Acceptance criteria
 

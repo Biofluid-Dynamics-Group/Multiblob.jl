@@ -19,7 +19,7 @@ If the phase variable $\mathbf{\psi}_i$ does not represent an orientation, then
 $$
 \mathbf{\psi}_i^{n+1}
 =
-\mathbf{\psi}_i^n + \Delta t\, \mathbf{\psi}_i^n.
+\mathbf{\psi}_i^n + \Delta t\, \dot{\mathbf{\psi}}_i^n.
 $$
 
 In implementation, this means computing a new small fixed-size vector and assigning it back to the body state.

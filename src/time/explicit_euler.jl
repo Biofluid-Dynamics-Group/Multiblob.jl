@@ -14,7 +14,12 @@ struct ExplicitEulerIntegrator <: AbstractTimeIntegrator
 end
 
 """
-    step!(integrator::ExplicitEulerIntegrator, body::AbstractBody, phase_velocity::AbstractVector, dt::Real) -> Nothing
+    step!(
+        integrator::ExplicitEulerIntegrator,
+        body::AbstractBody,
+        phase_velocity::AbstractVector,
+        dt::Real
+    ) -> Nothing
 
 Update `body` state by one explicit Euler step.
 """

@@ -30,6 +30,18 @@ using ConstrainedMultiBlob
         orientation_axis_angle = Orientation(axis_unit_x, angle)
         @test isapprox(orientation_axis_angle.q0, cos(angle / 2); atol=eps(T))
         @test isapprox(orientation_axis_angle.qv, sin(angle / 2) .* axis_unit_x; atol=eps(T))
+
+        q0 = T(0.6)
+        qv = @SVector [T(0.8), zero(T), zero(T)]
+        orientation_unit = ConstrainedMultiBlob.orientation_from_unit_quaternion(q0, qv)
+        @test orientation_unit.q0 == q0
+        @test orientation_unit.qv == qv
+        @test isapprox(
+            orientation_unit.q0^2 +
+            dot(orientation_unit.qv, orientation_unit.qv),
+            one(T);
+            atol=eps(T)
+        )
     end
 
     @testset "Algebra" begin

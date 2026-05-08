@@ -1,4 +1,4 @@
-name = "ConstrainedMultiBlob"
+name = "ConstrainedMultiblob"
 uuid = "2e2b1ec8-188e-47b2-97ff-54aad121606b"
 authors = ["pzuritas"]
 version = "0.1.0"

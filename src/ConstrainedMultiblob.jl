@@ -1,4 +1,4 @@
-module ConstrainedMultiBlob
+module ConstrainedMultiblob
 
 using LinearAlgebra
 using StaticArrays
@@ -31,7 +31,7 @@ export Orientation,
     phase_dof_count,
     write_blob_positions!,
     apply_kinematics!,
-    apply_adjoint!,
+    apply_adjoint_kinematics!,
     prescribed_phase_mask,
     prescribed_phase_values,
     prescribed_generalized_forces,

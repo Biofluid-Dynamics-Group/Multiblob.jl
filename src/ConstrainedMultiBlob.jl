@@ -4,7 +4,7 @@ using LinearAlgebra
 using StaticArrays
 using StructArrays
 
-include("foundations/orientation.jl")
+include("utils/orientation.jl")
 include("bodies/body.jl")
 include("bodies/rigid_body.jl")
 include("bodies/rigid_sphere.jl")

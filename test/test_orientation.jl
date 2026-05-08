@@ -2,7 +2,7 @@ using LinearAlgebra
 using StaticArrays
 using Test
 
-using ConstrainedMultiBlob
+using ConstrainedMultiblob
 
 @testset "Orientation" begin
     @testset "Constructors" begin
@@ -35,7 +35,7 @@ using ConstrainedMultiBlob
 
         q0 = T(0.6)
         qv = @SVector [T(0.8), zero(T), zero(T)]
-        orientation_unit = ConstrainedMultiBlob.orientation_from_unit_quaternion(q0, qv)
+        orientation_unit = ConstrainedMultiblob.orientation_from_unit_quaternion(q0, qv)
         @test orientation_unit.q0 == q0
         @test orientation_unit.qv == qv
         @test isapprox(

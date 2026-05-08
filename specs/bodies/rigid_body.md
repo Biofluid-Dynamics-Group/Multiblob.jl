@@ -20,7 +20,7 @@ Its phase velocity consists of:
 - translational velocity,
 - angular velocity.
 
-Its generalized force consists of:
+Its generalised force consists of:
 
 - net force,
 - net torque.
@@ -58,7 +58,7 @@ Here:
 - $\boldsymbol{v}_0$ is translational velocity,
 - $\mathbf{\omega}$ is angular velocity.
 
-The generalized-force ordering follows the same split:
+The generalised-force ordering follows the same split:
 
 $$
 (F_x, F_y, F_z, T_x, T_y, T_z).
@@ -76,7 +76,7 @@ This action is local to the rigid body, but it contributes to the body’s assig
 
 ## Adjoint Map
 
-The adjoint kinematic map sends local blob forces to the rigid-body generalized force:
+The adjoint kinematic map sends local blob forces to the rigid-body generalised force:
 
 $$
 \boldsymbol{F} = \sum_\alpha \boldsymbol{\lambda}^\alpha,
@@ -95,7 +95,7 @@ A rigid body must expose, for its 6 local DOFs:
 - which phase velocities are unknown,
 - which phase velocities are prescribed,
 - the prescribed phase-velocity values,
-- the prescribed generalized-force values.
+- the prescribed generalised-force values.
 
 This is local body data and belongs to the material/constraint description of the body, not to the global solver workspace.
 

@@ -42,9 +42,9 @@ $$
 \mathbf{K}^{\alpha} = \begin{pmatrix} \mathbf{I}_3 & [\times(\boldsymbol{x}^{\alpha}-\boldsymbol{x}_{0})] \end{pmatrix}.
 $$
 
-## 4. Generalized Force
+## 4. Generalised Force
 
-Generalized force is represented in material configuration and corresponds to the total force and torque:
+Generalised force is represented in material configuration and corresponds to the total force and torque:
 
 $$
 \mathbf{Q} = (\boldsymbol{F}, \boldsymbol{T}).

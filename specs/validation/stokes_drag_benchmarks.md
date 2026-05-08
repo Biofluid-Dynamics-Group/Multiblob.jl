@@ -8,11 +8,11 @@ The goal of these benchmarks is to verify that the code reproduces known rigid-b
 
 ## Core Idea
 
-A rigid multiblob body approximating a sphere is placed in a simple free-space setting. The solver is then asked to recover motion under prescribed generalized force or prescribed generalized torque. The measured response is compared against the expected Stokes-law scaling for translation and rotation. The purpose is not exact geometric perfection, but consistent convergence and physically correct behavior.
+A rigid multiblob body approximating a sphere is placed in a simple free-space setting. The solver is then asked to recover motion under prescribed generalised force or prescribed generalised torque. The measured response is compared against the expected Stokes-law scaling for translation and rotation. The purpose is not exact geometric perfection, but consistent convergence and physically correct behavior.
 
 ## Benchmark A: Translational Drag
 
-Construct a rigid multiblob approximation of a sphere-equivalent body and prescribe pure translational generalized force. The solver should recover a translational velocity consistent with the expected free-space drag scaling. The main quantity of interest is the translational mobility coefficient.
+Construct a rigid multiblob approximation of a sphere-equivalent body and prescribe pure translational generalised force. The solver should recover a translational velocity consistent with the expected free-space drag scaling. The main quantity of interest is the translational mobility coefficient.
 
 ### Measured quantity
 
@@ -28,7 +28,7 @@ The benchmark must report:
 
 ## Benchmark B: Rotational Drag
 
-Construct the same rigid multiblob sphere-equivalent body and prescribe pure generalized torque. The solver should recover an angular velocity consistent with the expected free-space rotational drag scaling. The main quantity of interest is the rotational mobility coefficient.
+Construct the same rigid multiblob sphere-equivalent body and prescribe pure generalised torque. The solver should recover an angular velocity consistent with the expected free-space rotational drag scaling. The main quantity of interest is the rotational mobility coefficient.
 
 ### Measured quantity
 

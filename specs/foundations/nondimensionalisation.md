@@ -74,7 +74,7 @@ All quantities are nondimensional.
 This includes:
 - body state used by the solver,
 - blob geometry used by the mobility action,
-- generalized forces,
+- generalised forces,
 - phase velocities,
 - timestep size used in integration.
 

@@ -10,7 +10,7 @@ A body knows:
 - what its own state means (its motion function),
 - how its blobs are positioned in the material configuration,
 - how its phase velocities induce blob velocities (kinematic tensor),
-- how blob forces induce generalized forces (adjoint kinematic tensor).
+- how blob forces induce generalised forces (adjoint kinematic tensor).
 
 The solver does not need to know the internal details of a body. It only needs the body to provide the required local actions.
 
@@ -63,11 +63,11 @@ $$
 \mathbf{Q}_{\text{local}} = \mathbf{K}_{\text{local}}^T \mathbf{\Lambda}_{\text{local}}.
 $$
 
-This action produces generalized forces associated with the body’s local phase DOFs.
+This action produces generalised forces associated with the body’s local phase DOFs.
 
 ### Boundary-condition data
 The body must expose which local phase DOFs are:
-- unknown phase velocities with prescribed generalized force,
+- unknown phase velocities with prescribed generalised force,
 - prescribed phase velocities.
 
 It must also expose the corresponding local prescribed values.

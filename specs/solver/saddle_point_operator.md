@@ -8,7 +8,7 @@ The saddle-point operator couples:
 
 - the global spatial mobility action on blob forces,
 - the body-local kinematic maps from phase velocities to blob velocities,
-- the adjoint maps from blob forces to generalized forces.
+- the adjoint maps from blob forces to generalised forces.
 
 It is the central bridge between the spatial global arrays and the body-local material descriptions.
 
@@ -85,7 +85,7 @@ This is computed by:
 
 ### 2. Generalised force block
 
-The second block is the generalized-force residual on the unknown phase-velocity set:
+The second block is the generalised-force residual on the unknown phase-velocity set:
 
 $$
 \mathbf{Y}_2 = -\mathbf{K}_u^T \mathbf{\Lambda}.

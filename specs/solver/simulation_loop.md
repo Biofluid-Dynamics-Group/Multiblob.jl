@@ -81,9 +81,9 @@ The solve acts only on contiguous global arrays.
 
 For each body, the solved unknown phase velocities are combined with prescribed known phase velocities to recover the local phase-velocity data required for time integration.
 
-### 5. Recover reaction generalized forces if needed
+### 5. Recover reaction generalised forces if needed
 
-Using the solved blob forces and local adjoint maps, the simulation may recover generalized-force quantities associated with prescribed kinematic DOFs.
+Using the solved blob forces and local adjoint maps, the simulation may recover generalised-force quantities associated with prescribed kinematic DOFs.
 
 ### 6. Advance body-owned state
 

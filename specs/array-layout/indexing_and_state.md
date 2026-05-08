@@ -59,7 +59,7 @@ Here:
 - $\mathbf{\Lambda}$ is the global blob-force vector,
 - $\mathbf{v}$ is the global blob-velocity vector,
 - $\dot{\mathbf{\psi}}$ is the global phase-velocity vector,
-- $\mathbf{Q}$ is the global generalized-force vector.
+- $\mathbf{Q}$ is the global generalised-force vector.
 
 ## Ranges and Offsets
 
@@ -74,7 +74,7 @@ If a body is composite, each of its components is assigned contiguous subranges 
 
 At any timestep, each local phase DOF belongs to exactly one of two sets:
 
-- the **unknown-velocity set** $u$, where generalized force is prescribed,
+- the **unknown-velocity set** $u$, where generalised force is prescribed,
 - the **known-velocity set** $k$, where phase velocity is prescribed.
 
 This partition is local to each atomic unit, but the unknown phase velocities are packed into a global reduced vector of size $d_u$.

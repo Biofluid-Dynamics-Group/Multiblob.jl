@@ -1,0 +1,171 @@
+using LinearAlgebra
+using StaticArrays
+using Test
+
+using ConstrainedMultiblob
+
+@testset "RigidBody" begin
+
+    @testset "RigidSphere construction" begin
+        T = Float32
+        num_blobs = 10
+        sphere_radius = T(2)
+        mask = SVector{6,Bool}(false, false, false, false, false, false)
+        vel_values = SVector{6,T}(0, 0, 0, 0, 0, 0)
+        force_values = SVector{6,T}(1, 0, 0, 0, 0, 0)
+
+        body = RigidSphere(
+            num_blobs, sphere_radius,
+            SVector{3,T}(0, 0, 0), Orientation{T}(),
+            mask, vel_values, force_values
+        )
+
+        @test blob_count(body) == num_blobs
+        @test phase_dof_count(body) == 6
+        for α in 1:num_blobs
+            @test isapprox(norm(body.reference_blobs[α]), sphere_radius; atol=T(1e-5))
+        end
+    end
+
+    @testset "Geometry" begin
+        T = Float32
+        mask = SVector{6,Bool}(false, false, false, false, false, false)
+        vel_values = SVector{6,T}(0, 0, 0, 0, 0, 0)
+        force_values = SVector{6,T}(0, 0, 0, 0, 0, 0)
+
+        reference_blobs = [SVector{3,T}(1, 0, 0), SVector{3,T}(0, 1, 0)]
+
+        # Identity body at origin: spatial positions equal reference blobs
+        body_identity = RigidBody(
+            SVector{3,T}(0, 0, 0), Orientation{T}(), reference_blobs,
+            mask, Returns(vel_values), Returns(force_values)
+        )
+        positions = zeros(T, 6)
+        write_blob_positions!(positions, body_identity, 1:2)
+        @test isapprox(positions[1:3], T[1, 0, 0]; atol=T(1e-6))
+        @test isapprox(positions[4:6], T[0, 1, 0]; atol=T(1e-6))
+
+        # Translated body: spatial positions = center_position + reference_blobs[α]
+        body_translated = RigidBody(
+            SVector{3,T}(1, 2, 3), Orientation{T}(), reference_blobs,
+            mask, Returns(vel_values), Returns(force_values)
+        )
+        positions_translated = zeros(T, 6)
+        write_blob_positions!(positions_translated, body_translated, 1:2)
+        @test isapprox(positions_translated[1:3], T[2, 2, 3]; atol=T(1e-6))
+        @test isapprox(positions_translated[4:6], T[1, 3, 3]; atol=T(1e-6))
+
+        # Rotated body: 90° around z-axis maps [1,0,0] → [0,1,0]
+        rotation_z90 = Orientation(SVector{3,T}(0, 0, 1), T(π / 2))
+        body_rotated = RigidBody(
+            SVector{3,T}(0, 0, 0), rotation_z90, [SVector{3,T}(1, 0, 0)],
+            mask, Returns(vel_values), Returns(force_values)
+        )
+        positions_rotated = zeros(T, 3)
+        write_blob_positions!(positions_rotated, body_rotated, 1:1)
+        @test isapprox(positions_rotated[1], T(0); atol=T(1e-6))
+        @test isapprox(positions_rotated[2], T(1); atol=T(1e-6))
+        @test isapprox(positions_rotated[3], T(0); atol=T(1e-6))
+    end
+
+    @testset "Kinematics" begin
+        T = Float32
+        mask = SVector{6,Bool}(false, false, false, false, false, false)
+        vel_values = SVector{6,T}(0, 0, 0, 0, 0, 0)
+        force_values = SVector{6,T}(0, 0, 0, 0, 0, 0)
+
+        # Two blobs: one on x-axis, one on y-axis; identity orientation at origin
+        reference_blobs = [SVector{3,T}(1, 0, 0), SVector{3,T}(0, 1, 0)]
+        body = RigidBody(
+            SVector{3,T}(0, 0, 0), Orientation{T}(), reference_blobs,
+            mask, Returns(vel_values), Returns(force_values)
+        )
+
+        # Pure translation: every blob velocity equals the translational velocity
+        phase_velocity_trans = T[2, 3, 4, 0, 0, 0]
+        blob_velocities_trans = zeros(T, 6)
+        apply_kinematics!(blob_velocities_trans, body, phase_velocity_trans, 1:2)
+        @test isapprox(blob_velocities_trans[1:3], T[2, 3, 4]; atol=T(1e-6))
+        @test isapprox(blob_velocities_trans[4:6], T[2, 3, 4]; atol=T(1e-6))
+
+        # Pure rotation about z-axis with blob on z-axis: velocity is zero
+        # cross(ω_z * ẑ, R * ẑ) = 0
+        body_zblob = RigidBody(
+            SVector{3,T}(0, 0, 0), Orientation{T}(), [SVector{3,T}(0, 0, 1)],
+            mask, Returns(vel_values), Returns(force_values)
+        )
+        phase_velocity_rot = T[0, 0, 0, 0, 0, 1]
+        blob_velocities_zblob = zeros(T, 3)
+        apply_kinematics!(blob_velocities_zblob, body_zblob, phase_velocity_rot, 1:1)
+        @test isapprox(blob_velocities_zblob, zeros(T, 3); atol=T(1e-6))
+
+        # Adjoint is transpose of kinematics: ⟨λ, Kψ⟩ = ⟨Kᵀλ, ψ⟩
+        phase_velocity_adj = T[1, 2, 3, 0.1, 0.2, 0.3]
+        blob_forces = T[0.5, 0.3, 0.2, 0.4, 0.1, 0.6]
+        blob_velocities_adj = zeros(T, 6)
+        generalised_force = zeros(T, 6)
+        apply_kinematics!(blob_velocities_adj, body, phase_velocity_adj, 1:2)
+        apply_adjoint_kinematics!(generalised_force, body, blob_forces, 1:2)
+        @test isapprox(
+            dot(blob_forces, blob_velocities_adj),
+            dot(generalised_force, phase_velocity_adj);
+            atol=T(1e-5)
+        )
+    end
+
+    @testset "Prescribed data" begin
+        T = Float32
+        mask = SVector{6,Bool}(true, false, false, false, false, false)
+        vel_values = SVector{6,T}(1, 2, 3, 4, 5, 6)
+        force_values = SVector{6,T}(7, 8, 9, 10, 11, 12)
+
+        body = RigidSphere(
+            5, T(1),
+            SVector{3,T}(0, 0, 0), Orientation{T}(),
+            mask, vel_values, force_values
+        )
+
+        @test prescribed_phase_mask(body) == mask
+        @test prescribed_phase_values(body) == vel_values
+        @test prescribed_generalised_forces(body) == force_values
+    end
+
+    @testset "State update" begin
+        T = Float32
+        mask = SVector{6,Bool}(false, false, false, false, false, false)
+        vel_values = SVector{6,T}(0, 0, 0, 0, 0, 0)
+        force_values = SVector{6,T}(0, 0, 0, 0, 0, 0)
+        dt = T(0.5)
+
+        # Pure translation: center_position advances by dt * translational_velocity
+        body_trans = RigidSphere(
+            5, T(1),
+            SVector{3,T}(1, 0, 0), Orientation{T}(),
+            mask, vel_values, force_values
+        )
+        phase_velocity_trans = T[2, 4, 0, 0, 0, 0]
+        update_state!(body_trans, phase_velocity_trans, dt)
+        @test isapprox(body_trans.center_position, SVector{3,T}(2, 2, 0); atol=T(1e-6))
+        @test isapprox(
+            body_trans.orientation.q0^2 +
+            dot(body_trans.orientation.qv, body_trans.orientation.qv),
+            one(T); atol=T(1e-6)
+        )
+
+        # Pure rotation: center_position unchanged; quaternion norm preserved
+        body_rot = RigidSphere(
+            5, T(1),
+            SVector{3,T}(0, 0, 0), Orientation{T}(),
+            mask, vel_values, force_values
+        )
+        phase_velocity_rot = T[0, 0, 0, 0, 0, 1]
+        update_state!(body_rot, phase_velocity_rot, dt)
+        @test isapprox(body_rot.center_position, SVector{3,T}(0, 0, 0); atol=T(1e-6))
+        @test isapprox(
+            body_rot.orientation.q0^2 +
+            dot(body_rot.orientation.qv, body_rot.orientation.qv),
+            one(T); atol=T(1e-6)
+        )
+    end
+
+end

@@ -43,16 +43,16 @@ Accumulate local kinematic action into `blob_velocities` over `blob_range`.
 function apply_kinematics! end
 
 """
-    apply_adjoint!(
-        generalized_force::AbstractVector,
+    apply_adjoint_kinematics!(
+        generalised_force::AbstractVector,
         body::AbstractBody,
         blob_forces::AbstractVector,
         blob_range
     ) -> Nothing
 
-Accumulate local adjoint action into `generalized_force` from `blob_forces`.
+Accumulate local adjoint-kinematic action into `generalised_force` from `blob_forces`.
 """
-function apply_adjoint! end
+function apply_adjoint_kinematics! end
 
 """
     prescribed_phase_mask(body::AbstractBody) -> AbstractVector{Bool}
@@ -69,11 +69,11 @@ Return values for prescribed phase velocities.
 function prescribed_phase_values end
 
 """
-    prescribed_generalized_forces(body::AbstractBody) -> AbstractVector
+    prescribed_generalised_forces(body::AbstractBody) -> AbstractVector
 
-Return prescribed generalized forces for unknown phase velocities.
+Return prescribed generalised forces for unknown phase velocities.
 """
-function prescribed_generalized_forces end
+function prescribed_generalised_forces end
 
 """
     update_state!(body::AbstractBody, phase_velocity::AbstractVector, dt::Real) -> Nothing

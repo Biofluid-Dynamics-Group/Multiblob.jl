@@ -72,12 +72,33 @@ and accumulates across however many components the body has.
 
 This action produces generalised forces associated with the body’s local phase DOFs.
 
+The action is **selective**: callers pass the index set of *unknown* (u-type) local
+DOFs alongside the buffer, and the body must compute only the entries the solver
+will consume. For the saddle-point operator, only u-DOF rows of $\mathbf{K}_u^T
+\mathbf{\Lambda}$ enter the residual; computing the prescribed-DOF (k-type) rows
+would be wasted work in mixed-DOF problems and a hot-path cost in larger systems.
+The selective contract lets the body skip blob-level computations whose results
+target only the discarded rows. An empty unknown set is permitted: the body must
+return without modifying the output buffer.
+
 ### Boundary-condition data
 The body must expose which local phase DOFs are:
 - unknown phase velocities with prescribed generalised force,
 - prescribed phase velocities.
 
-It must also expose the corresponding local prescribed values.
+It must also expose the corresponding local prescribed values, evaluated at a given
+simulation time $t$. The prescribed-value queries take the form
+
+$$
+    \dot{\boldsymbol{\psi}}_k(\text{body}, t),
+    \qquad
+    \mathbf{Q}_u(\text{body}, t),
+$$
+
+so prescribed data may depend on simulation time, on the body's persistent phase
+state, or both. Constant prescriptions are a degenerate case: they ignore both
+arguments. The simulation evaluates these queries once per timestep, at the time
+$t$ at the start of the step (explicit-Euler convention — `simulation_loop.md`).
 
 ### Time stepping support
 The body must support updating its persistent state from local phase-velocity information during time integration.

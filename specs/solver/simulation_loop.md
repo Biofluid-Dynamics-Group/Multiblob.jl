@@ -35,17 +35,34 @@ At initialization, the simulation determines:
 - the body hierarchy,
 - global indexing metadata,
 - global array sizes,
-- reusable solver buffers.
+- reusable solver buffers,
+- the matrix-free saddle-point operator,
+- the simulation-time clock.
 
-This information is structural and reused unless the topology changes.
+These items are bundled into a `Simulation` value that owns the workspace, the
+mobility operator, the saddle-point operator, the time integrator, and the current
+simulation time. The bundle is constructed once; its contents are reused unless
+topology changes.
+
+### Type stability of the bundle
+
+The `Simulation` value is parameterised on the concrete types of its workspace
+(`WS`), mobility (`Mob`), saddle-point operator (`Saddle`), and integrator
+(`Integ`). The workspace itself is parameterised on the concrete `Bodies` tuple
+type. Carrying the concrete types as type parameters — rather than as abstract
+field annotations like `::AbstractMobility` or `::Vector{AbstractBody}` — keeps
+every per-step dispatch site (mobility action, body kinematic action, integrator
+step) statically resolved and free of dynamic dispatch.
 
 ### Per timestep
-At each timestep, the simulation updates:
+At each timestep, the simulation:
 
-- current spatial blob positions,
-- prescribed data if time-dependent,
-- the packed right-hand side,
-- the solve vector and post-solve recovered quantities.
+- evaluates prescribed data at the current simulation time `t = sim.time[]`,
+- updates current spatial blob positions,
+- assembles the packed right-hand side,
+- solves the matrix-free saddle-point system (operator is reused, not rebuilt),
+- recovers full local phase velocities and advances body state,
+- advances the simulation-time clock by `dt`.
 
 ## Timestep Flow
 

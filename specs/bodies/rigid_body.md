@@ -94,10 +94,31 @@ A rigid body must expose, for its 6 local DOFs:
 
 - which phase velocities are unknown,
 - which phase velocities are prescribed,
-- the prescribed phase-velocity values,
-- the prescribed generalised-force values.
+- the prescribed phase-velocity values, as a function of $(\text{body}, t)$,
+- the prescribed generalised-force values, as a function of $(\text{body}, t)$.
 
 This is local body data and belongs to the material/constraint description of the body, not to the global solver workspace.
+
+### Initial phase state versus prescribed phase velocities
+
+For a rigid body, the persistent phase state is captured by `center_position` and
+`orientation`, both initialised at construction. The "prescribed phase data" is therefore
+the *velocity* of the prescribed DOFs over time, supplied as a callable
+`(body, t) -> SVector{6, T}`. Position-type initial conditions for prescribed DOFs are
+not stored separately — they are simply the constructor arguments for `center_position`
+and `orientation`. This split (initial state at construction; velocity-as-function during
+the simulation) generalises directly to bodies with internal shape DOFs, where additional
+initial-state fields would join `center_position` and `orientation`.
+
+### Type stability of callable fields
+
+The two callables are stored in struct fields whose concrete types appear as type
+parameters `PrescribedVelocityFn` and `PrescribedForcesFn`. Storing them under a
+non-parametric annotation (`::Function`, `::Any`) would either be abstract or defeat
+inference; type-parameterising specialises every dispatch site through the callable.
+Constant prescriptions wrap a value in `Base.Returns(v)`, which accepts arbitrary
+trailing arguments and returns `v` — so the constant case incurs no extra wrapping
+work and remains type-stable.
 
 ## State Update
 

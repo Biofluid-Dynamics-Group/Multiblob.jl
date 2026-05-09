@@ -1,1 +1,0 @@
-TODO: Write theory and startup choices

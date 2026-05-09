@@ -45,7 +45,7 @@ The exact analytical formulas belong to the theory notes and are not repeated he
 
 ## Self Interaction
 
-The implementation must define the self-mobility contribution consistently with the RPY model. This self term is part of the mobility action and must be treated explicitly rather than left implicit or assumed away.
+The implementation must define the self-mobility contribution consistently with the RPY model (see `theory/mobility/rpy.md` §2.1). This self term is part of the mobility action and must be treated explicitly rather than left implicit or assumed away.
 
 ## Numerical Expectations
 

@@ -11,7 +11,7 @@ The mobility operator is the hydrodynamic part of the matrix-free solve. Its job
 At a fixed timestep, the current blob positions are known in the global spatial array $\mathbf{x}$. Given blob forces $\mathbf{\Lambda}$, the mobility action computes blob velocities $\mathbf{v}$:
 
 $$
-\mathbf{x} = \mathbf{M}(\mathbf{x}) \mathbf{\Lambda}.
+\mathbf{v} = \mathbf{M}(\mathbf{x}) \mathbf{\Lambda}.
 $$
 
 This action is global, matrix-free, and defined entirely in terms of the current spatial configuration. The mobility operator does not own body state, body hierarchy, or phase variables. It only acts on spatial blob data.

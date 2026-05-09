@@ -2,7 +2,7 @@
 
 This repository hosts code that uses the multiblob method to discretise objects submerged in a Stokesian fluid. For details of the method, see the `theory/constrained_multiblob_method.md` file.
 
-## Usage
+## Future usage
 1. Select the domain (free space, half-space or periodic boundary conditions)
 2. Choose the size of the domain
 3. Decide the number and type of solids

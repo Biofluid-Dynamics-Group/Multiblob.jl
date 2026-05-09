@@ -40,17 +40,17 @@ $$
         \boldsymbol{I} & \left[\times\left(\tilde{\boldsymbol{\varphi}}(\boldsymbol{X}, \boldsymbol{\psi}) - \boldsymbol{x}_0 \right) \right]
     \end{pmatrix}
 $$
-where $[\times \cdot]$ denotes the skew-symmetric matrix representation of the cross product. The phase has 6 degrees of freedom (3 translational + 3 rotational).
+where $[\times \cdot]$ denotes the left skew-symmetric matrix representation of the cross product. That is, $[\times \boldsymbol{u}] \boldsymbol{v} = \boldsymbol{v} \times \boldsymbol{u}$. We note the associated notation $[\boldsymbol{u} \times ] = [\times \boldsymbol{u}]^T = - [\times \boldsymbol{u}]$. The phase has 6 degrees of freedom (3 translational + 3 rotational).
 
 #### Example: A bead-spring dumbbell
 
 A bead-spring dumbbell consists of two beads with an effective radius connected by a massless spring. We choose the phase
 $$
-  \boldsymbol{\psi}(t) = (\boldsymbol{x}_0(t), \boldsymbol{q}(t), l(t))
+  \boldsymbol{\psi}(t) = (\boldsymbol{x}_1(t), \boldsymbol{q}(t), l(t))
 $$
-where $\boldsymbol{x}_0(t) \in \mathcal{S}$ is the current position of the centre of the first bead, $\boldsymbol{q}(t) \in \mathbb{H}_1$ is the unit quaternion that encodes the relative direction of the second bead with respect to the first, and $l(t) > 0$ is the current length of the spring.
+where $\boldsymbol{x}_1(t) \in \mathcal{S}$ is the current position of the centre of the first bead, $\boldsymbol{q}(t) \in \mathbb{H}_1$ is the unit quaternion that encodes the relative direction of the second bead with respect to the first, and $l(t) > 0$ is the current length of the spring.
 
-There are only two possible particles in a bead-spring dumbbell (as opposed to a continuum body), the first bead $\boldsymbol{X}_1$ and the second bead $\boldsymbol{X}_2$. Their positions $\boldsymbol{x}_1$ and $\boldsymbol{x}_2$ are related by the equation
+The spatial positions of the centres of the beads $\boldsymbol{x}_1$ and $\boldsymbol{x}_2$ are related by the equation
 $$
   \boldsymbol{x}_2 = \boldsymbol{x}_1 + l \boldsymbol{e}(\boldsymbol{q}) \text{,}
 $$
@@ -58,7 +58,7 @@ where $\boldsymbol{e}(\boldsymbol{q})$ is the unit direction encoded by the quat
 $$
   \boldsymbol{K} = \begin{pmatrix}
     \boldsymbol{I} & \boldsymbol{0} & \boldsymbol{0} \\
-    \boldsymbol{I} & l [\times \boldsymbol{e}]^T & \boldsymbol{e}
+    \boldsymbol{I} & l [\times \boldsymbol{e}] & \boldsymbol{e}
   \end{pmatrix} \text{.}
 $$
 
@@ -97,9 +97,9 @@ $$
 $$
 The second component is the torque about the first bead, which can be written as
 $$
-  \boldsymbol{Q}_2 = 2 \boldsymbol{q}^{-1} \bullet \left(0, l\boldsymbol{e}(\boldsymbol{q})\times \int_{\Gamma_2(t)} -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}s\right) \text{,}
+  \boldsymbol{Q}_2 = l\boldsymbol{e}(\boldsymbol{q})\times \int_{\Gamma_2(t)} -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}s  \text{.}
 $$
-where $\bullet$ is the Hamilton product. The third component is simply the force on the second bead and the generalised force representation of the elastic spring force,
+The third component is simply the force on the second bead and the generalised force representation of the elastic spring force,
 $$
   \boldsymbol{Q}_3 = \boldsymbol{e}(\boldsymbol{q}) \cdot \int_{\Gamma_2(t)} -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}s - k (l - l_0) \text{,}
 $$

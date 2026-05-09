@@ -100,7 +100,7 @@ function advance_timestep!(
             end
         end
         unknown_local = ws.body_unknown_local_dof_indices[i]
-        packed_start  = ws.body_unknown_packed_start[i]
+        packed_start = ws.body_unknown_packed_start[i]
         for (k, local_dof) in enumerate(unknown_local)
             ws.local_phase_velocity[local_dof] = ws.phase_velocity_u[packed_start + k - 1]
         end

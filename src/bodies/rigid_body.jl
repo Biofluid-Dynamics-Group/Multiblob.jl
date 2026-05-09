@@ -116,7 +116,7 @@ function apply_adjoint_kinematics!(
     assigned_blob_range,
     unknown_local_dofs::AbstractVector{Int}
 ) where {T <: AbstractFloat}
-    compute_force  = any(d -> 1 <= d <= 3, unknown_local_dofs)
+    compute_force = any(d -> 1 <= d <= 3, unknown_local_dofs)
     compute_torque = any(d -> 4 <= d <= 6, unknown_local_dofs)
     (compute_force || compute_torque) || return nothing
     for (α, global_blob_index) in enumerate(assigned_blob_range)

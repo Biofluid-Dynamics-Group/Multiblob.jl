@@ -127,7 +127,7 @@ reasonable $\Delta t$.
 
 ```
 at each step j:
-    u      = dt * Omega[j]
+    u = dt * Omega[j]
     q[j+1] = exp(u) * q[j]
 ```
 
@@ -162,12 +162,12 @@ $j = 0 \to 1$.
 
 ```
 # Startup: j = 0
-u        = dt * Omega[0]
-q[1]     = exp(u) * q[0]
+u = dt * Omega[0]
+q[1] = exp(u) * q[0]
 
 # Multistep: j >= 1
 at each step j:
-    u      = dt * (1.5 * Omega[j] - 0.5 * Omega[j-1])
+    u = dt * (1.5 * Omega[j] - 0.5 * Omega[j-1])
     q[j+1] = exp(u) * q[j]
 ```
 
@@ -214,13 +214,13 @@ value.
 ```
 # Startup: j = 0
 u_prev = dt * Omega[0]
-q[1]   = exp(u_prev) * q[0]
+q[1] = exp(u_prev) * q[0]
 
 # Multistep: j >= 1
 at each step j:
     # solve nonlinearly for u_new:
-    #   0 = u_new - (1/3)*u_prev - (2/3)*dt*D_inv(u_new)*Omega[j+1]
-    u_new  = solve_bdf2(u_prev, Omega[j+1], dt)
+    # 0 = u_new - (1/3)*u_prev - (2/3)*dt*D_inv(u_new)*Omega[j+1]
+    u_new = solve_bdf2(u_prev, Omega[j+1], dt)
     q[j+1] = exp(u_new) * q[j]
     u_prev = u_new
 ```

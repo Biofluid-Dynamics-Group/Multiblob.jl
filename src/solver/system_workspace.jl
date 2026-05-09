@@ -17,7 +17,8 @@ struct SystemWorkspace{T<:AbstractFloat, Bodies}
     rhs::Vector{T}
     # length 3N + d_u — warm-start initial guess and solution
     solve_vector::Vector{T}
-    # scratch (max phase DOF count) — one body's phase velocity during kinematic map applications
+    # scratch (max phase DOF count) — one body's phase velocity during kinematic
+    # map applications
     local_phase_velocity::Vector{T}
     # scratch (max phase DOF count) — one body's K^T·Λ during adjoint map applications
     local_generalised_force::Vector{T}
@@ -60,7 +61,7 @@ function SystemWorkspace(bodies::Tuple, ::Type{T}=Float64) where {T<:AbstractFlo
     # Build blob and phase ranges
     body_blob_ranges = Vector{UnitRange{Int}}(undef, n_bodies)
     body_phase_ranges = Vector{UnitRange{Int}}(undef, n_bodies)
-    blob_offset  = 0
+    blob_offset = 0
     phase_offset = 0
     for i in 1:n_bodies
         body = bodies[i]

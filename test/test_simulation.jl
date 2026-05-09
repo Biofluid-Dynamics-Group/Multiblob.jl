@@ -59,7 +59,7 @@ using ConstrainedMultiblob
         num_blobs = 12
         sphere_radius = T(0.6) * sqrt(T(num_blobs))
         velocity_fn = (body, t) -> SVector{6,T}(0, 0, 0, 0, 0, 0)
-        force_fn    = (body, t) -> SVector{6,T}(t, 0, 0, 0, 0, 0)
+        force_fn = (body, t) -> SVector{6,T}(t, 0, 0, 0, 0, 0)
 
         body = RigidBody(
             SVector{3,T}(0, 0, 0), Orientation{T}(),

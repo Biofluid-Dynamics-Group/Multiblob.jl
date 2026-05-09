@@ -180,7 +180,7 @@ using ConstrainedMultiblob
         # Time-dependent prescriptions: callable receives (body, t) and may use
         # both arguments. specs/bodies/rigid_body.md §Prescribed Data.
         velocity_fn = (body, t) -> SVector{6,T}(t, 0, 0, 0, 0, 0)
-        force_fn    = (body, t) -> SVector{6,T}(0, 2 * t, 0, 0, 0, 0)
+        force_fn = (body, t) -> SVector{6,T}(0, 2 * t, 0, 0, 0, 0)
 
         body = RigidBody(
             SVector{3,T}(0, 0, 0), Orientation{T}(),

@@ -9,7 +9,7 @@ The construction is deterministic for fixed inputs — specs/bodies/rigid_sphere
 """
 function _fibonacci_sphere(num_blobs::Int, sphere_radius::T) where {T<:AbstractFloat}
     reference_blobs = Vector{SVector{3,T}}(undef, num_blobs)
-    azimuthal_step = T(2π) * (sqrt(T(5)) - 1) / 2   # 2π/φ, golden angle
+    azimuthal_step = T(2π) * (sqrt(T(5)) - 1) / 2  # 2π/φ, golden angle
     for i in 1:num_blobs
         polar_angle = acos(T(1) - T(2) * (i - 1) / num_blobs)
         azimuthal_angle = azimuthal_step * (i - 1)

@@ -54,7 +54,10 @@ $$
 \mathbf{v}_{\text{local}} = \mathbf{K}_{\text{local}} \dot{\mathbf{\psi}}_{\text{local}}.
 $$
 
-This action contributes blob velocities to the body’s assigned blob range in the global arrays.
+This action **accumulates** (`+=`) blob velocities into the body’s assigned range of the global
+blob-velocity array. It does not overwrite. This semantics allows the solver to loop over all
+bodies and accumulate their contributions into a single shared output buffer without intermediate
+allocation; the buffer is zeroed once by the caller before the loop.
 
 ### Adjoint kinematics
 The body must be able to apply the local adjoint map:
@@ -62,6 +65,10 @@ The body must be able to apply the local adjoint map:
 $$
 \mathbf{Q}_{\text{local}} = \mathbf{K}_{\text{local}}^T \mathbf{\Lambda}_{\text{local}}.
 $$
+
+This action **accumulates** (`+=`) into the local generalised-force buffer, for the same reason
+as the kinematic map: the caller zeroes the buffer once before calling `apply_adjoint_kinematics!`
+and accumulates across however many components the body has.
 
 This action produces generalised forces associated with the body’s local phase DOFs.
 

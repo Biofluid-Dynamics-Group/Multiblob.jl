@@ -32,6 +32,17 @@ Construct a rigid body with Fibonacci-sphere reference blobs.
 
 Wraps constant prescription vectors in `Base.Returns` for type-stable callable storage;
 see the `RigidBody` docstring for the type-parameter rationale.
+
+## Refinement and blob density
+
+Nearest-neighbour distance on a Fibonacci sphere of radius `sphere_radius` with
+`num_blobs` blobs scales approximately as `sphere_radius / sqrt(num_blobs)`.
+In nondimensional units (blob hydrodynamic radius `a = 1`, see
+specs/foundations/nondimensionalisation.md), non-overlapping blobs require this
+distance to be at least `2`. The "maximal density" refinement strategy used in
+the Stokes drag benchmarks (specs/validation/stokes_drag_benchmarks.md) sets
+`sphere_radius ≈ r_factor * sqrt(num_blobs)` with `r_factor ≈ 0.6`, so blobs
+sit just at non-overlap as `num_blobs` grows.
 """
 function RigidSphere(
     num_blobs::Int,

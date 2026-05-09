@@ -3,6 +3,7 @@ module ConstrainedMultiblob
 using LinearAlgebra
 using StaticArrays
 using StructArrays
+using IterativeSolvers
 
 include("utils/orientation.jl")
 include("bodies/body.jl")
@@ -13,6 +14,7 @@ include("mobility/rpy_mobility.jl")
 include("solver/system_workspace.jl")
 include("solver/saddle_point_system.jl")
 include("time/explicit_euler.jl")
+include("solver/advance_timestep.jl")
 
 export Orientation,
     orientation_exp,
@@ -38,6 +40,6 @@ export Orientation,
     update_state!,
     apply_mobility!,
     apply_saddle_point!,
-    step!
-
+    step!,
+    advance_timestep!
 end

@@ -42,44 +42,41 @@ Return 6: the rigid-body phase space dimension (3 translational + 3 rotational).
 phase_dof_count(::RigidBody) = 6
 
 """
-    write_blob_positions!(positions, body::RigidBody, blob_range) -> Nothing
+    write_blob_positions!(positions, body::RigidBody, assigned_blob_range) -> Nothing
 
 Write current spatial blob positions into the flat global array `positions`.
 
 `positions` is a contiguous `AbstractVector{T}` of length 3N; global blob `b`
-occupies flat indices 3b−2, 3b−1, 3b — specs/array-layout/array_layout.md.
+occupies flat indices 3b-2, 3b-1, 3b — specs/array-layout/array_layout.md.
 """
 function write_blob_positions!(
     positions::AbstractVector,
     body::RigidBody,
-    blob_range
+    assigned_blob_range
 )
-    for (α, global_blob_index) in enumerate(blob_range)
+    for (α, global_blob_index) in enumerate(assigned_blob_range)
         spatial_position = body.center_position +
             rotate(body.orientation, body.reference_blobs[α])
-        flat_start = 3 * (global_blob_index - 1) + 1
-        positions[flat_start]     = spatial_position[1]
-        positions[flat_start + 1] = spatial_position[2]
-        positions[flat_start + 2] = spatial_position[3]
+        @views positions[blob_range(global_blob_index)] .= spatial_position
     end
     return nothing
 end
 
 """
     apply_kinematics!(
-        blob_velocities, body::RigidBody, phase_velocity, blob_range
+        blob_velocities, body::RigidBody, phase_velocity, assigned_blob_range
     ) -> Nothing
 
 Accumulate rigid-body kinematic action into the flat global array `blob_velocities`.
 
-Kinematic map: v^α = v₀ + ω × (x^α − x₀) — specs/bodies/rigid_body.md §Kinematic Map.
+Kinematic map: v^α = v₀ + ω × (x^α - x₀) — specs/bodies/rigid_body.md §Kinematic Map.
 `blob_velocities` and `phase_velocity` are flat `AbstractVector{T}` arrays.
 """
 function apply_kinematics!(
     blob_velocities::AbstractVector,
     body::RigidBody{T},
     phase_velocity::AbstractVector,
-    blob_range
+    assigned_blob_range
 ) where {T <: AbstractFloat}
     translational_velocity = SVector{3,T}(
         phase_velocity[1], phase_velocity[2], phase_velocity[3]
@@ -87,39 +84,33 @@ function apply_kinematics!(
     angular_velocity = SVector{3,T}(
         phase_velocity[4], phase_velocity[5], phase_velocity[6]
     )
-    for (α, global_blob_index) in enumerate(blob_range)
+    for (α, global_blob_index) in enumerate(assigned_blob_range)
         spatial_arm = rotate(body.orientation, body.reference_blobs[α])
         blob_velocity = translational_velocity + cross(angular_velocity, spatial_arm)
-        flat_range = 3 * (global_blob_index - 1) + 1 : 3 * global_blob_index
-        @views blob_velocities[flat_range] .+= blob_velocity
+        @views blob_velocities[blob_range(global_blob_index)] .+= blob_velocity
     end
     return nothing
 end
 
 """
     apply_adjoint_kinematics!(
-        generalised_force, body::RigidBody, blob_forces, blob_range
+        generalised_force, body::RigidBody, blob_forces, assigned_blob_range
     ) -> Nothing
 
 Accumulate adjoint-kinematic action into `generalised_force` from the flat array
 `blob_forces`.
 
-Adjoint map: F = Σλ^α, T = Σ(x^α−x₀)×λ^α — specs/bodies/rigid_body.md §Adjoint Map.
+Adjoint map: F = Σλ^α, T = Σ(x^α-x₀)×λ^α — specs/bodies/rigid_body.md §Adjoint Map.
 `generalised_force` is a mutable 6-element `AbstractVector{T}`; `blob_forces` is flat.
 """
 function apply_adjoint_kinematics!(
     generalised_force::AbstractVector,
     body::RigidBody{T},
     blob_forces::AbstractVector,
-    blob_range
+    assigned_blob_range
 ) where {T <: AbstractFloat}
-    for (α, global_blob_index) in enumerate(blob_range)
-        flat_range = 3 * (global_blob_index - 1) + 1 : 3 * global_blob_index
-        blob_force = SVector{3,T}(
-            blob_forces[flat_range[1]],
-            blob_forces[flat_range[2]],
-            blob_forces[flat_range[3]]
-        )
+    for (α, global_blob_index) in enumerate(assigned_blob_range)
+        blob_force = SVector{3,T}(@view(blob_forces[blob_range(global_blob_index)]))
         spatial_arm = rotate(body.orientation, body.reference_blobs[α])
         torque = cross(spatial_arm, blob_force)
         @views generalised_force[1:3] .+= blob_force

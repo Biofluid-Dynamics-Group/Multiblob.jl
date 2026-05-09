@@ -9,14 +9,18 @@ stored as a type parameter to satisfy the no-abstract-field-type constraint.
 """
 struct SystemWorkspace{T<:AbstractFloat, Bodies}
     bodies::Bodies
-    blob_positions::Vector{T}           # length 3N — current spatial configuration
-    blob_forces::Vector{T}              # length 3N — solved Λ (blob forces)
-    blob_velocities::Vector{T}          # length 3N — scratch for mobility action
-    phase_velocity_u::Vector{T}         # length d_u — solved ψ̇_u (unknown phase velocities)
-    rhs::Vector{T}                      # length 3N + d_u — right-hand side of saddle-point system
-    solve_vector::Vector{T}             # length 3N + d_u — warm-start initial guess and solution
-    local_phase_velocity::Vector{T}     # scratch (max phase DOF count) — one body's phase velocity during kinematic map applications
-    local_generalised_force::Vector{T}  # scratch (max phase DOF count) — one body's K^T·Λ during adjoint map applications
+    blob_positions::Vector{T}    # length 3N — current spatial configuration
+    blob_forces::Vector{T}       # length 3N — solved Λ (blob forces)
+    blob_velocities::Vector{T}   # length 3N — scratch for mobility action
+    phase_velocity_u::Vector{T}  # length d_u — solved ψ̇_u (unknown phase velocities)
+    # length 3N + d_u — right-hand side of saddle-point system
+    rhs::Vector{T}
+    # length 3N + d_u — warm-start initial guess and solution
+    solve_vector::Vector{T}
+    # scratch (max phase DOF count) — one body's phase velocity during kinematic map applications
+    local_phase_velocity::Vector{T}
+    # scratch (max phase DOF count) — one body's K^T·Λ during adjoint map applications
+    local_generalised_force::Vector{T}
     body_blob_ranges::Vector{UnitRange{Int}}
     body_phase_ranges::Vector{UnitRange{Int}}
     # Per body: local DOF indices that are u-type (force prescribed, velocity unknown)
@@ -24,8 +28,23 @@ struct SystemWorkspace{T<:AbstractFloat, Bodies}
     # Per body: start offset in the packed ψ̇_u vector
     body_unknown_packed_start::Vector{Int}
     n_blobs::Int
-    n_unknown_dofs::Int                 # d_u
+    n_unknown_dofs::Int          # d_u
 end
+
+"""
+    packed_blob_range(ws::SystemWorkspace) -> UnitRange{Int}
+
+Range of blob-force entries (Λ block) in the packed solve vector `[Λ; ψ̇_u]`.
+"""
+packed_blob_range(ws::SystemWorkspace) = 1 : 3 * ws.n_blobs
+
+"""
+    packed_unknown_range(ws::SystemWorkspace) -> UnitRange{Int}
+
+Range of unknown-phase-velocity entries (ψ̇_u block) in the packed solve vector `[Λ; ψ̇_u]`.
+"""
+packed_unknown_range(ws::SystemWorkspace) =
+    3 * ws.n_blobs + 1 : 3 * ws.n_blobs + ws.n_unknown_dofs
 
 """
     SystemWorkspace(bodies::Tuple, ::Type{T}=Float64) -> SystemWorkspace{T,...}
@@ -39,35 +58,35 @@ function SystemWorkspace(bodies::Tuple, ::Type{T}=Float64) where {T<:AbstractFlo
     n_bodies = length(bodies)
 
     # Build blob and phase ranges
-    body_blob_ranges  = Vector{UnitRange{Int}}(undef, n_bodies)
+    body_blob_ranges = Vector{UnitRange{Int}}(undef, n_bodies)
     body_phase_ranges = Vector{UnitRange{Int}}(undef, n_bodies)
     blob_offset  = 0
     phase_offset = 0
     for i in 1:n_bodies
-        b = bodies[i]
-        nb = blob_count(b)
-        np = phase_dof_count(b)
-        body_blob_ranges[i]  = blob_offset  + 1 : blob_offset  + nb
-        body_phase_ranges[i] = phase_offset + 1 : phase_offset + np
-        blob_offset  += nb
-        phase_offset += np
+        body = bodies[i]
+        n_body_blobs = blob_count(body)
+        n_phase = phase_dof_count(body)
+        body_blob_ranges[i] = blob_offset  + 1 : blob_offset  + n_body_blobs
+        body_phase_ranges[i] = phase_offset + 1 : phase_offset + n_phase
+        blob_offset += n_body_blobs
+        phase_offset += n_phase
     end
     n_blobs = blob_offset
 
     # Identify u-type DOFs (prescribed force, unknown velocity) per body
     body_unknown_local_dof_indices = Vector{Vector{Int}}(undef, n_bodies)
-    body_unknown_packed_start      = Vector{Int}(undef, n_bodies)
+    body_unknown_packed_start = Vector{Int}(undef, n_bodies)
     packed_offset = 0
     max_phase_dof = 0
     for i in 1:n_bodies
-        b    = bodies[i]
-        mask = prescribed_phase_mask(b)
-        np   = phase_dof_count(b)
-        unknown_local = [j for j in 1:np if !mask[j]]
+        body = bodies[i]
+        mask = prescribed_phase_mask(body)
+        n_phase = phase_dof_count(body)
+        unknown_local = [j for j in 1:n_phase if !mask[j]]
         body_unknown_local_dof_indices[i] = unknown_local
-        body_unknown_packed_start[i]      = packed_offset + 1
+        body_unknown_packed_start[i] = packed_offset + 1
         packed_offset += length(unknown_local)
-        max_phase_dof  = max(max_phase_dof, np)
+        max_phase_dof = max(max_phase_dof, n_phase)
     end
     n_unknown_dofs = packed_offset
 

@@ -6,6 +6,7 @@ using StructArrays
 using IterativeSolvers
 
 include("utils/orientation.jl")
+include("utils/array_layout.jl")
 include("bodies/body.jl")
 include("bodies/rigid_body.jl")
 include("bodies/rigid_sphere.jl")

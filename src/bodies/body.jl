@@ -23,10 +23,10 @@ function phase_dof_count end
     write_blob_positions!(
         positions::AbstractVector,
         body::AbstractBody,
-        blob_range
+        assigned_blob_range
     ) -> Nothing
 
-Write spatial blob positions into `positions` over `blob_range`.
+Write spatial blob positions into `positions` over `assigned_blob_range`.
 """
 function write_blob_positions! end
 
@@ -35,10 +35,13 @@ function write_blob_positions! end
         blob_velocities::AbstractVector,
         body::AbstractBody,
         phase_velocity::AbstractVector,
-        blob_range
+        assigned_blob_range
     ) -> Nothing
 
-Accumulate local kinematic action into `blob_velocities` over `blob_range`.
+Accumulate local kinematic action into `blob_velocities` over `assigned_blob_range`.
+
+The accumulate (`+=`) semantics allow multi-body superposition: each body adds its
+contribution to a shared output buffer without extra allocation — specs/bodies/body.md.
 """
 function apply_kinematics! end
 
@@ -47,10 +50,12 @@ function apply_kinematics! end
         generalised_force::AbstractVector,
         body::AbstractBody,
         blob_forces::AbstractVector,
-        blob_range
+        assigned_blob_range
     ) -> Nothing
 
 Accumulate local adjoint-kinematic action into `generalised_force` from `blob_forces`.
+
+The accumulate (`+=`) semantics allow multi-body superposition — specs/bodies/body.md.
 """
 function apply_adjoint_kinematics! end
 

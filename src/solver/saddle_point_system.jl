@@ -2,14 +2,15 @@
     SaddlePointSystem{T<:AbstractFloat, WS<:SystemWorkspace, M<:AbstractMobility}
 
 Matrix-free saddle-point operator for the constrained multiblob solve.
-Acts on the packed unknown vector [Λ (3N); ψ̇_u (d_u)] — specs/solver/saddle_point_operator.md.
+Acts on the packed unknown vector
+[Λ (3N); ψ̇_u (d_u)] — specs/solver/saddle_point_operator.md.
 
 Implements the LinearAlgebra.mul! interface required by IterativeSolvers.jl.
 """
 struct SaddlePointSystem{T<:AbstractFloat, WS<:SystemWorkspace, M<:AbstractMobility}
     workspace::WS
     mobility::M
-    total_size::Int   # = 3N + d_u
+    total_size::Int  # = 3N + d_u
 end
 
 Base.size(A::SaddlePointSystem) = (A.total_size, A.total_size)
@@ -33,47 +34,51 @@ Notation (theory/saddle-point/resistance_mobility.md §3):
   k-DOFs: velocity ψ̇_k prescribed, force Q_k unknown.
 
 Input  x = [Λ (3N); ψ̇_u (d_u)]
-Output y = [M·Λ − K_u·ψ̇_u ;  −K_u^T·Λ]
+Output y = [M·Λ - K_u·ψ̇_u ;  -K_u^T·Λ]
 """
 function apply_saddle_point!(
     y::AbstractVector,
     A::SaddlePointSystem{T},
     x::AbstractVector
 ) where {T<:AbstractFloat}
-    ws  = A.workspace
-    N3  = 3 * ws.n_blobs
+    ws = A.workspace
+    N3 = 3 * ws.n_blobs
 
     # Unpack Λ into workspace buffer; zero lower block of output
-    copyto!(ws.blob_forces, @view x[1:N3])
-    fill!(@view(y[N3+1:end]), zero(T))
+    copyto!(ws.blob_forces, @view x[packed_blob_range(ws)])
+    fill!(@view(y[packed_unknown_range(ws)]), zero(T))
 
     # Upper block step 1: M·Λ → blob_velocities (overwrites)
     apply_mobility!(ws.blob_velocities, A.mobility, ws.blob_positions, ws.blob_forces)
 
-    # Upper block step 2: accumulate −K_u·ψ̇_u into blob_velocities
-    # (apply_kinematics! accumulates, so passing negated ψ̇_u_local gives M·Λ − K_u·ψ̇_u)
+    # Upper block step 2: accumulate -K_u·ψ̇_u into blob_velocities
+    # (apply_kinematics! accumulates, so passing negated ψ̇_u_local gives M·Λ - K_u·ψ̇_u)
     for i in eachindex(ws.bodies)
         body = ws.bodies[i]
         fill!(ws.local_phase_velocity, zero(T))
         unknown_local = ws.body_unknown_local_dof_indices[i]
-        pstart = ws.body_unknown_packed_start[i]
+        packed_start = ws.body_unknown_packed_start[i]
         for (k, local_dof) in enumerate(unknown_local)
-            ws.local_phase_velocity[local_dof] = -x[N3 + pstart + k - 1]
+            ws.local_phase_velocity[local_dof] = -x[N3 + packed_start + k - 1]
         end
-        apply_kinematics!(ws.blob_velocities, body, ws.local_phase_velocity, ws.body_blob_ranges[i])
+        apply_kinematics!(
+            ws.blob_velocities, body, ws.local_phase_velocity, ws.body_blob_ranges[i]
+        )
     end
 
-    copyto!(@view(y[1:N3]), ws.blob_velocities)
+    copyto!(@view(y[packed_blob_range(ws)]), ws.blob_velocities)
 
-    # Lower block: −K_u^T·Λ
+    # Lower block: -K_u^T·Λ
     for i in eachindex(ws.bodies)
         body = ws.bodies[i]
         fill!(ws.local_generalised_force, zero(T))
-        apply_adjoint_kinematics!(ws.local_generalised_force, body, ws.blob_forces, ws.body_blob_ranges[i])
+        apply_adjoint_kinematics!(
+            ws.local_generalised_force, body, ws.blob_forces, ws.body_blob_ranges[i]
+        )
         unknown_local = ws.body_unknown_local_dof_indices[i]
-        pstart = ws.body_unknown_packed_start[i]
+        packed_start = ws.body_unknown_packed_start[i]
         for (k, local_dof) in enumerate(unknown_local)
-            y[N3 + pstart + k - 1] -= ws.local_generalised_force[local_dof]
+            y[N3 + packed_start + k - 1] -= ws.local_generalised_force[local_dof]
         end
     end
 

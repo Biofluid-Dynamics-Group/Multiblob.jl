@@ -8,13 +8,15 @@ Fields:
 - orientation: current orientation as a unit quaternion
 - reference_blobs: material blob positions in the body frame (immutable after construction)
 - prescribed_mask: SVector{6,Bool}; true at index i means DOF i has prescribed velocity
-- prescribed_velocity_fn: callable () -> SVector{6,T} for prescribed phase velocities
-- prescribed_forces_fn: callable () -> SVector{6,T} for prescribed generalised forces
+- prescribed_velocity_fn: callable (body, t) -> SVector{6,T} for prescribed phase velocities
+- prescribed_forces_fn: callable (body, t) -> SVector{6,T} for prescribed generalised forces
 
 Phase DOF order: (v₀ₓ, v₀ᵧ, v₀ᵤ, ωₓ, ωᵧ, ωᵤ) — specs/bodies/rigid_body.md §Phase Variables.
 PrescribedVelocityFn and PrescribedForcesFn are type parameters for callable fields,
 enabling constant (Base.Returns) or time/phase-dependent prescriptions without sacrificing
-type stability — specs/bodies/rigid_body.md §Prescribed Data.
+type stability — specs/bodies/rigid_body.md §Prescribed Data. Each callable receives
+`(body, t)`, so it may close over no state, depend on `t`, depend on persistent body
+state, or both.
 """
 mutable struct RigidBody{
     T<:AbstractFloat, PrescribedVelocityFn, PrescribedForcesFn
@@ -94,27 +96,39 @@ end
 
 """
     apply_adjoint_kinematics!(
-        generalised_force, body::RigidBody, blob_forces, assigned_blob_range
+        generalised_force, body::RigidBody, blob_forces,
+        assigned_blob_range, unknown_local_dofs
     ) -> Nothing
 
-Accumulate adjoint-kinematic action into `generalised_force` from the flat array
-`blob_forces`.
+Accumulate the adjoint-kinematic action into `generalised_force` from the flat array
+`blob_forces`, restricted to the local-DOF indices listed in `unknown_local_dofs`.
 
-Adjoint map: F = Σλ^α, T = Σ(x^α-x₀)×λ^α — specs/bodies/rigid_body.md §Adjoint Map.
-`generalised_force` is a mutable 6-element `AbstractVector{T}`; `blob_forces` is flat.
+Adjoint map: F = Σλ^α (DOFs 1:3), T = Σ(x^α-x₀)×λ^α (DOFs 4:6) —
+specs/bodies/rigid_body.md §Adjoint Map. The two 3-vector blocks are computed
+independently: the function skips the force sum when no unknown DOF lies in 1:3
+and skips the torque sum when no unknown DOF lies in 4:6, so mixed-DOF problems
+do not pay for entries the solver would discard.
 """
 function apply_adjoint_kinematics!(
     generalised_force::AbstractVector,
     body::RigidBody{T},
     blob_forces::AbstractVector,
-    assigned_blob_range
+    assigned_blob_range,
+    unknown_local_dofs::AbstractVector{Int}
 ) where {T <: AbstractFloat}
+    compute_force  = any(d -> 1 <= d <= 3, unknown_local_dofs)
+    compute_torque = any(d -> 4 <= d <= 6, unknown_local_dofs)
+    (compute_force || compute_torque) || return nothing
     for (α, global_blob_index) in enumerate(assigned_blob_range)
         blob_force = SVector{3,T}(@view(blob_forces[blob_range(global_blob_index)]))
-        spatial_arm = rotate(body.orientation, body.reference_blobs[α])
-        torque = cross(spatial_arm, blob_force)
-        @views generalised_force[1:3] .+= blob_force
-        @views generalised_force[4:6] .+= torque
+        if compute_force
+            @views generalised_force[1:3] .+= blob_force
+        end
+        if compute_torque
+            spatial_arm = rotate(body.orientation, body.reference_blobs[α])
+            torque = cross(spatial_arm, blob_force)
+            @views generalised_force[4:6] .+= torque
+        end
     end
     return nothing
 end
@@ -127,18 +141,20 @@ Return the mask of prescribed phase velocities (true = prescribed).
 prescribed_phase_mask(body::RigidBody) = body.prescribed_mask
 
 """
-    prescribed_phase_values(body::RigidBody) -> SVector{6,T}
+    prescribed_phase_vel_values(body::RigidBody, t) -> SVector{6,T}
 
-Return the current prescribed phase-velocity values by invoking the stored callable.
+Return the prescribed phase-velocity values at simulation time `t` by invoking the
+stored callable as `prescribed_velocity_fn(body, t)`.
 """
-prescribed_phase_values(body::RigidBody) = body.prescribed_velocity_fn()
+prescribed_phase_vel_values(body::RigidBody, t) = body.prescribed_velocity_fn(body, t)
 
 """
-    prescribed_generalised_forces(body::RigidBody) -> SVector{6,T}
+    prescribed_generalised_forces(body::RigidBody, t) -> SVector{6,T}
 
-Return the current prescribed generalised forces by invoking the stored callable.
+Return the prescribed generalised forces at simulation time `t` by invoking the
+stored callable as `prescribed_forces_fn(body, t)`.
 """
-prescribed_generalised_forces(body::RigidBody) = body.prescribed_forces_fn()
+prescribed_generalised_forces(body::RigidBody, t) = body.prescribed_forces_fn(body, t)
 
 """
     update_state!(body::RigidBody, phase_velocity, dt) -> Nothing

@@ -1,8 +1,6 @@
 """
     advance_timestep!(
-        workspace::SystemWorkspace{T},
-        mobility::AbstractMobility,
-        integrator::AbstractTimeIntegrator,
+        sim::Simulation{T},
         dt::T;
         reltol::T = T(1e-6),
         abstol::T = zero(T),
@@ -15,22 +13,28 @@ Advance the simulation by one timestep `dt`.
 Implements the material→spatial→material cycle — specs/solver/simulation_loop.md:
   1. Build spatial blob configuration from body-owned state.
   2. Assemble RHS b = [K_k·ψ̇_k ; -Q_u] (theory/saddle-point/resistance_mobility.md §3).
+     Prescribed data is evaluated at `t = sim.time[]` (start-of-step value).
   3. Solve the saddle-point system via GMRES (warm-start from previous solve_vector).
   4. Extract solution: Λ and ψ̇_u.
   5. Advance each body's state via the time integrator.
+  6. Advance `sim.time[]` by `dt`.
 """
 function advance_timestep!(
-    workspace::SystemWorkspace{T},
-    mobility::AbstractMobility,
-    integrator::AbstractTimeIntegrator,
+    sim::Simulation{T},
     dt::T;
     reltol::T = T(1e-6),
     abstol::T = zero(T),
     maxiter::Int = 200,
     restart::Int = 50
 ) where {T<:AbstractFloat}
-    ws = workspace
+    ws = sim.workspace
+    saddle = sim.saddle
+    integrator = sim.integrator
     N3 = 3 * ws.n_blobs
+
+    # Time at the start of the step — prescribed data is evaluated here, then
+    # held constant across the solve under the explicit-Euler convention.
+    t = sim.time[]
 
     # Step 1: write current spatial blob positions
     for i in eachindex(ws.bodies)
@@ -46,7 +50,7 @@ function advance_timestep!(
 
         # k-type contribution to upper block: K_k·ψ̇_k
         fill!(ws.local_phase_velocity, zero(T))
-        pv = prescribed_phase_values(body)
+        pv = prescribed_phase_vel_values(body, t)
         for j in 1:n_phase
             if mask[j]
                 ws.local_phase_velocity[j] = pv[j]
@@ -60,7 +64,7 @@ function advance_timestep!(
         )
 
         # u-type contribution to lower block: -Q_u
-        gf = prescribed_generalised_forces(body)
+        gf = prescribed_generalised_forces(body, t)
         unknown_local = ws.body_unknown_local_dof_indices[i]
         packed_start = ws.body_unknown_packed_start[i]
         for (k, local_dof) in enumerate(unknown_local)
@@ -69,11 +73,8 @@ function advance_timestep!(
     end
 
     # Step 3: solve via GMRES (warm-start: solve_vector holds previous solution)
-    system = SaddlePointSystem{T, typeof(ws), typeof(mobility)}(
-        ws, mobility, N3 + ws.n_unknown_dofs
-    )
     gmres!(
-        ws.solve_vector, system, ws.rhs;
+        ws.solve_vector, saddle, ws.rhs;
         reltol=reltol, abstol=abstol, maxiter=maxiter, restart=restart
     )
 
@@ -92,7 +93,7 @@ function advance_timestep!(
         # Zero the full buffer first — prevents stale tail entries
         # when n_phase < max_phase_dof.
         fill!(ws.local_phase_velocity, zero(T))
-        pv = prescribed_phase_values(body)
+        pv = prescribed_phase_vel_values(body, t)
         for j in 1:n_phase
             if mask[j]
                 ws.local_phase_velocity[j] = pv[j]
@@ -106,6 +107,9 @@ function advance_timestep!(
 
         step!(integrator, body, ws.local_phase_velocity, dt)
     end
+
+    # Step 6: advance simulation time
+    sim.time[] = t + dt
 
     return nothing
 end

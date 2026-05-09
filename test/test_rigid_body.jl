@@ -105,7 +105,9 @@ using ConstrainedMultiblob
         blob_velocities_adj = zeros(T, 6)
         generalised_force = zeros(T, 6)
         apply_kinematics!(blob_velocities_adj, body, phase_velocity_adj, 1:2)
-        apply_adjoint_kinematics!(generalised_force, body, blob_forces, 1:2)
+        apply_adjoint_kinematics!(
+            generalised_force, body, blob_forces, 1:2, [1, 2, 3, 4, 5, 6]
+        )
         @test isapprox(
             dot(blob_forces, blob_velocities_adj),
             dot(generalised_force, phase_velocity_adj);
@@ -126,8 +128,70 @@ using ConstrainedMultiblob
         )
 
         @test prescribed_phase_mask(body) == mask
-        @test prescribed_phase_values(body) == vel_values
-        @test prescribed_generalised_forces(body) == force_values
+        @test prescribed_phase_vel_values(body, zero(T)) == vel_values
+        @test prescribed_generalised_forces(body, zero(T)) == force_values
+    end
+
+    @testset "Selective adjoint kinematics" begin
+        # apply_adjoint_kinematics! takes the unknown-DOF index set so that only
+        # the entries the solver consumes are computed — specs/bodies/body.md
+        # §Adjoint kinematics.
+        T = Float32
+        mask = SVector{6,Bool}(false, false, false, false, false, false)
+        vel_values = SVector{6,T}(0, 0, 0, 0, 0, 0)
+        force_values = SVector{6,T}(0, 0, 0, 0, 0, 0)
+
+        # Two blobs on the x- and y-axes with non-trivial blob forces:
+        # net force = (0.9, 0.4, 0.8); net torque about origin = (0, 0, ?).
+        reference_blobs = [SVector{3,T}(1, 0, 0), SVector{3,T}(0, 1, 0)]
+        body = RigidBody(
+            SVector{3,T}(0, 0, 0), Orientation{T}(), reference_blobs,
+            mask, Returns(vel_values), Returns(force_values)
+        )
+        blob_forces = T[0.5, 0.3, 0.2, 0.4, 0.1, 0.6]
+
+        # Reference: full 5-arg call computes both force (1:3) and torque (4:6).
+        full = zeros(T, 6)
+        apply_adjoint_kinematics!(full, body, blob_forces, 1:2, [1, 2, 3, 4, 5, 6])
+
+        # Selective: only torque DOFs requested. Entries 1:3 must remain zero;
+        # entries 4:6 must equal the full-call torque.
+        torque_only = zeros(T, 6)
+        apply_adjoint_kinematics!(torque_only, body, blob_forces, 1:2, [4, 5, 6])
+        @test isapprox(torque_only[1:3], zeros(T, 3); atol=T(1e-6))
+        @test isapprox(torque_only[4:6], full[4:6]; atol=T(1e-6))
+
+        # Selective: only force DOFs requested. Entries 4:6 must remain zero.
+        force_only = zeros(T, 6)
+        apply_adjoint_kinematics!(force_only, body, blob_forces, 1:2, [1, 2, 3])
+        @test isapprox(force_only[1:3], full[1:3]; atol=T(1e-6))
+        @test isapprox(force_only[4:6], zeros(T, 3); atol=T(1e-6))
+
+        # Empty unknown set: early return; output untouched.
+        empty_call = zeros(T, 6)
+        apply_adjoint_kinematics!(empty_call, body, blob_forces, 1:2, Int[])
+        @test isapprox(empty_call, zeros(T, 6); atol=T(1e-6))
+    end
+
+    @testset "Time-dependent prescribed data" begin
+        T = Float32
+        mask = SVector{6,Bool}(false, false, false, false, false, false)
+
+        # Time-dependent prescriptions: callable receives (body, t) and may use
+        # both arguments. specs/bodies/rigid_body.md §Prescribed Data.
+        velocity_fn = (body, t) -> SVector{6,T}(t, 0, 0, 0, 0, 0)
+        force_fn    = (body, t) -> SVector{6,T}(0, 2 * t, 0, 0, 0, 0)
+
+        body = RigidBody(
+            SVector{3,T}(0, 0, 0), Orientation{T}(),
+            [SVector{3,T}(1, 0, 0)],
+            mask, velocity_fn, force_fn
+        )
+
+        @test prescribed_phase_vel_values(body, T(2.5)) ==
+            SVector{6,T}(2.5, 0, 0, 0, 0, 0)
+        @test prescribed_generalised_forces(body, T(1.5)) ==
+            SVector{6,T}(0, 3.0, 0, 0, 0, 0)
     end
 
     @testset "State update" begin

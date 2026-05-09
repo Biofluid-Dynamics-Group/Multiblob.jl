@@ -42,10 +42,9 @@ end
         for num_blobs in refinement_levels
             prescribed_force_values = SVector{6,T}(1, 0, 0, 0, 0, 0)
             _, workspace, sphere_radius = build_sphere_workspace(T, num_blobs, prescribed_force_values)
-            mobility   = RPYMobility{T}()
-            integrator = ExplicitEulerIntegrator()
+            sim = Simulation(workspace, RPYMobility{T}(), ExplicitEulerIntegrator())
 
-            advance_timestep!(workspace, mobility, integrator, zero(T); reltol=T(1e-6), maxiter=500, restart=50)
+            advance_timestep!(sim, zero(T); reltol=T(1e-6), maxiter=500, restart=50)
 
             measured_velocity_x   = workspace.phase_velocity_u[1]
             theory_translational  = T(1) / (T(6π) * sphere_radius)
@@ -65,10 +64,9 @@ end
         for num_blobs in refinement_levels
             prescribed_force_values = SVector{6,T}(0, 0, 0, 0, 0, 1)
             _, workspace, sphere_radius = build_sphere_workspace(T, num_blobs, prescribed_force_values)
-            mobility   = RPYMobility{T}()
-            integrator = ExplicitEulerIntegrator()
+            sim = Simulation(workspace, RPYMobility{T}(), ExplicitEulerIntegrator())
 
-            advance_timestep!(workspace, mobility, integrator, zero(T); reltol=T(1e-6), maxiter=500, restart=50)
+            advance_timestep!(sim, zero(T); reltol=T(1e-6), maxiter=500, restart=50)
 
             measured_angular_velocity_z = workspace.phase_velocity_u[6]
             theory_rotational           = T(1) / (T(8π) * sphere_radius^3)

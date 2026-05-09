@@ -50,12 +50,17 @@ function apply_kinematics! end
         generalised_force::AbstractVector,
         body::AbstractBody,
         blob_forces::AbstractVector,
-        assigned_blob_range
+        assigned_blob_range,
+        unknown_local_dofs::AbstractVector{Int}
     ) -> Nothing
 
-Accumulate local adjoint-kinematic action into `generalised_force` from `blob_forces`.
+Accumulate the local adjoint-kinematic action into `generalised_force` from `blob_forces`,
+but only for the local-DOF indices listed in `unknown_local_dofs`.
 
-The accumulate (`+=`) semantics allow multi-body superposition — specs/bodies/body.md.
+The accumulate (`+=`) semantics allow multi-body superposition — specs/bodies/body.md
+§Adjoint kinematics. The selective-DOF contract lets the solver skip any computation
+that would be discarded for prescribed-velocity (k-type) DOFs in mixed-DOF problems;
+implementations may return early if `unknown_local_dofs` is empty.
 """
 function apply_adjoint_kinematics! end
 
@@ -67,16 +72,24 @@ Return mask for prescribed phase velocities.
 function prescribed_phase_mask end
 
 """
-    prescribed_phase_values(body::AbstractBody) -> AbstractVector
+    prescribed_phase_vel_values(body::AbstractBody, t) -> AbstractVector
 
-Return values for prescribed phase velocities.
+Return prescribed phase velocities at simulation time `t`.
+
+The signature admits time- and body-state-dependent prescriptions: implementations may
+read both `t` and any persistent body state (e.g. `body.center_position`,
+`body.orientation`) when forming the returned values — specs/bodies/body.md
+§Boundary-condition data.
 """
-function prescribed_phase_values end
+function prescribed_phase_vel_values end
 
 """
-    prescribed_generalised_forces(body::AbstractBody) -> AbstractVector
+    prescribed_generalised_forces(body::AbstractBody, t) -> AbstractVector
 
-Return prescribed generalised forces for unknown phase velocities.
+Return prescribed generalised forces at simulation time `t` for unknown phase velocities.
+
+The signature admits time- and body-state-dependent prescriptions, by the same rationale
+as `prescribed_phase_vel_values` — specs/bodies/body.md §Boundary-condition data.
 """
 function prescribed_generalised_forces end
 

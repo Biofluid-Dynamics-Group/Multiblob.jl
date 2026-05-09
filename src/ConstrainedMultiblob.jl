@@ -15,6 +15,7 @@ include("mobility/rpy_mobility.jl")
 include("solver/system_workspace.jl")
 include("solver/saddle_point_system.jl")
 include("time/explicit_euler.jl")
+include("solver/simulation.jl")
 include("solver/advance_timestep.jl")
 
 export Orientation,
@@ -28,6 +29,7 @@ export Orientation,
     RPYMobility,
     SystemWorkspace,
     SaddlePointSystem,
+    Simulation,
     AbstractTimeIntegrator,
     ExplicitEulerIntegrator,
     blob_count,
@@ -36,7 +38,7 @@ export Orientation,
     apply_kinematics!,
     apply_adjoint_kinematics!,
     prescribed_phase_mask,
-    prescribed_phase_values,
+    prescribed_phase_vel_values,
     prescribed_generalised_forces,
     update_state!,
     apply_mobility!,

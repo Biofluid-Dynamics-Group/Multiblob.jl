@@ -13,6 +13,22 @@ struct SaddlePointSystem{T<:AbstractFloat, WS<:SystemWorkspace, M<:AbstractMobil
     total_size::Int  # = 3N + d_u
 end
 
+"""
+    SaddlePointSystem(workspace::SystemWorkspace{T}, mobility::AbstractMobility)
+
+Convenience constructor: derive `total_size = 3 * n_blobs + n_unknown_dofs` from the
+workspace metadata. Used at simulation setup so the operator is built once and reused
+across all timesteps — specs/solver/saddle_point_operator.md §Structural Metadata.
+"""
+function SaddlePointSystem(
+    workspace::SystemWorkspace{T}, mobility::AbstractMobility
+) where {T<:AbstractFloat}
+    total_size = 3 * workspace.n_blobs + workspace.n_unknown_dofs
+    return SaddlePointSystem{T, typeof(workspace), typeof(mobility)}(
+        workspace, mobility, total_size
+    )
+end
+
 Base.size(A::SaddlePointSystem) = (A.total_size, A.total_size)
 Base.size(A::SaddlePointSystem, ::Integer) = A.total_size
 Base.eltype(::Type{SaddlePointSystem{T,WS,M}}) where {T,WS,M} = T
@@ -68,14 +84,17 @@ function apply_saddle_point!(
 
     copyto!(@view(y[packed_blob_range(ws)]), ws.blob_velocities)
 
-    # Lower block: -K_u^T·Λ
+    # Lower block: -K_u^T·Λ. The selective adjoint computes only the entries
+    # indexed by `unknown_local`, so no per-blob work is wasted on prescribed-DOF
+    # rows that are about to be discarded.
     for i in eachindex(ws.bodies)
         body = ws.bodies[i]
+        unknown_local = ws.body_unknown_local_dof_indices[i]
         fill!(ws.local_generalised_force, zero(T))
         apply_adjoint_kinematics!(
-            ws.local_generalised_force, body, ws.blob_forces, ws.body_blob_ranges[i]
+            ws.local_generalised_force, body, ws.blob_forces,
+            ws.body_blob_ranges[i], unknown_local
         )
-        unknown_local = ws.body_unknown_local_dof_indices[i]
         packed_start = ws.body_unknown_packed_start[i]
         for (k, local_dof) in enumerate(unknown_local)
             y[N3 + packed_start + k - 1] -= ws.local_generalised_force[local_dof]

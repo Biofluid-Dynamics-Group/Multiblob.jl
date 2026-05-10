@@ -34,7 +34,7 @@ end
 
 @testset "Stokes drag" begin
     T = Float32
-    refinement_levels = (12, 42, 162)
+    refinement_levels = (12, 42, 162, 642)
     convergence_dir = joinpath(@__DIR__, "convergence")
     isdir(convergence_dir) || mkdir(convergence_dir)
 
@@ -63,8 +63,9 @@ end
             @test error_translational < T(0.25)
         end
         # Convergence: error must not increase as num_blobs grows.
-        @test translational_errors[2] <= translational_errors[1]
-        @test translational_errors[3] <= translational_errors[2]
+        for i in 2:length(refinement_levels)
+            @test translational_errors[i] <= translational_errors[i - 1]
+        end
     end
 
     @testset "Benchmark B: rotational drag" begin
@@ -89,8 +90,9 @@ end
             # acceptance is monotone convergence; the absolute bound here is loose.
             @test error_rotational < T(0.5)
         end
-        @test rotational_errors[2] <= rotational_errors[1]
-        @test rotational_errors[3] <= rotational_errors[2]
+        for i in 2:length(refinement_levels)
+            @test rotational_errors[i] <= rotational_errors[i - 1]
+        end
     end
 
     # Write convergence data for inspection / plotting (not a test artefact).
@@ -101,6 +103,23 @@ end
                 io,
                 "$num_blobs,$(radii[i]),$(translational_errors[i]),$(rotational_errors[i])"
             )
+        end
+    end
+
+    @testset "Multi-step quaternion norm preservation" begin
+        # Float64 here — Float32 cannot resolve a 1e-10 norm-residual budget.
+        T_long = Float64
+        for n_steps in (10, 100)
+            prescribed_force_values = SVector{6,T_long}(0, 0, 0, 0, 0, 1)
+            _, workspace, _ = build_sphere_workspace(T_long, 42, prescribed_force_values)
+            sim = Simulation(
+                workspace, RPYMobility{T_long}(), ExplicitEulerIntegrator()
+            )
+            dt = T_long(1e-3)
+            for _ in 1:n_steps
+                advance_timestep!(sim, dt; reltol=T_long(1e-8), maxiter=500, restart=50)
+            end
+            @test is_unit_quaternion(workspace.bodies[1].orientation, T_long(1e-10))
         end
     end
 end

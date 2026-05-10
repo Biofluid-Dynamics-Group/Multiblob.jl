@@ -10,9 +10,10 @@ This repository hosts code that uses the multiblob method to discretise objects 
 5. Select the type of simulation
 6. Select the number of blobs per solid
 7. Select the mobility solver
-8. Select the time integration scheme
-9. Set time-step size, data output stride and data output extent
-10. Run
+8. Select the type of preconditioner for the saddle-point system iterative solver
+9. Select the time integration scheme
+10. Set time-step size, data output stride and data output fields
+11. Run
 
 ## Repository structure
 

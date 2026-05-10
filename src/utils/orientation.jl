@@ -94,6 +94,20 @@ function inv(orientation::Orientation{T}) where {T<:AbstractFloat}
 end
 
 """
+    is_unit_quaternion(q::Orientation{T}, tol::T = T(10) * eps(T)) -> Bool
+
+Check whether `q` satisfies `|q0² + ‖qv‖² − 1| < tol`. The struct invariant
+declares unit norm; this utility verifies it after long-running integrations
+where Lie-algebra updates accumulate numerical drift —
+specs/foundations/orientation.md §State Validity.
+"""
+function is_unit_quaternion(
+    q::Orientation{T}, tol::T = T(10) * eps(T)
+) where {T<:AbstractFloat}
+    return abs(q.q0 * q.q0 + dot(q.qv, q.qv) - one(T)) < tol
+end
+
+"""
     orientation_exp(u::SVector{3,T}) -> Orientation{T}
 
 Quaternion exponential map for rotation increment `u`.

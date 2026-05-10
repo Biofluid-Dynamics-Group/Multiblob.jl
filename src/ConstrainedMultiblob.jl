@@ -21,6 +21,7 @@ include("solver/advance_timestep.jl")
 export Orientation,
     orientation_exp,
     orientation_dexp_inv,
+    is_unit_quaternion,
     rotate,
     AbstractBody,
     RigidBody,

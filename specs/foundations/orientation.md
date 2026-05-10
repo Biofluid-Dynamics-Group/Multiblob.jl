@@ -208,6 +208,14 @@ $$
 
 `Orientation` is persistent body-owned state, so numerical validity matters across many timesteps. Quaternion updates must preserve unit norm to numerical tolerance. The time-integration must be defined so that this happens automatically, according to `theory/quaternions/quaternion_time_integration.md`. This should be tested.
 
+A `is_unit_quaternion(q, tol)` utility must be available to check the invariant after long-running integrations. It returns `true` when
+
+$$
+\left| q_0^2 + \boldsymbol{q}_v \cdot \boldsymbol{q}_v - 1 \right| < \mathrm{tol},
+$$
+
+with the default tolerance scaled to the floating-point type. This utility is the operational form of the invariant in tests and runtime checks.
+
 ## Performance Notes
 
 `Orientation` is a small local numerical object and is performance-critical.

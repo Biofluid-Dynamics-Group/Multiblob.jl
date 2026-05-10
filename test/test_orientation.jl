@@ -88,4 +88,94 @@ using ConstrainedMultiblob
         ]
         @test isapprox(dexp_inv, identity_3; atol=T(1e-6))
     end
+
+    @testset "Large-angle exponential map" begin
+        T = Float64
+        axis = SVector{3,T}(1, 0, 0)
+        large_angles = (T(π) / 4, T(π) / 2, T(π), 2 * T(π) - T(1e-4))
+        for angle in large_angles
+            u = angle * axis
+            q_exp = orientation_exp(u)
+            q_axis_angle = Orientation(axis, angle)
+            @test is_unit_quaternion(q_exp)
+            @test isapprox(q_exp.q0, q_axis_angle.q0; atol=T(1e-12))
+            @test isapprox(q_exp.qv, q_axis_angle.qv; atol=T(1e-12))
+        end
+
+        # Compose vs reuse axis: exp along a non-aligned axis must still match the
+        # axis-angle constructor.
+        oblique_axis = normalize(SVector{3,T}(1, 1, 1))
+        for angle in large_angles
+            u = angle * oblique_axis
+            q_exp = orientation_exp(u)
+            q_axis_angle = Orientation(oblique_axis, angle)
+            @test is_unit_quaternion(q_exp)
+            @test isapprox(q_exp.q0, q_axis_angle.q0; atol=T(1e-12))
+            @test isapprox(q_exp.qv, q_axis_angle.qv; atol=T(1e-12))
+        end
+    end
+
+    @testset "dexp_inv round-trip identity" begin
+        T = Float64
+        identity_3 = SMatrix{3,3,T}(1.0I)
+        # Analytic left-trivialized dexp on SO(3) — convention matches
+        # `q_new = exp(dt ω) * q_old` used in update_state!.
+        function dexp_analytic(u::SVector{3,T}) where {T<:AbstractFloat}
+            angle_sq = dot(u, u)
+            angle_sq == zero(T) && return SMatrix{3,3,T}(1.0I)
+            angle = sqrt(angle_sq)
+            coeff_1 = (1 - cos(angle)) / angle_sq
+            coeff_2 = (angle - sin(angle)) / (angle * angle_sq)
+            skew_u = @SMatrix [
+                zero(T) -u[3] u[2];
+                u[3] zero(T) -u[1];
+                -u[2] u[1] zero(T)
+            ]
+            return SMatrix{3,3,T}(1.0I) + coeff_1 * skew_u + coeff_2 * (skew_u * skew_u)
+        end
+
+        large_angles = (T(π) / 4, T(π) / 2, T(π), 2 * T(π) - T(1e-3))
+        oblique_axis = normalize(SVector{3,T}(1, 2, -1))
+        for angle in large_angles
+            u = angle * oblique_axis
+            product = orientation_dexp_inv(u) * dexp_analytic(u)
+            @test isapprox(product, identity_3; atol=T(1e-12))
+        end
+    end
+
+    @testset "Long-run norm preservation" begin
+        T = Float64
+        # 10⁴ explicit-Euler-style updates with random angular velocity must
+        # preserve the unit-norm invariant by construction
+        # (specs/foundations/orientation.md §State Validity).
+        rng_axis = normalize(SVector{3,T}(0.3, -0.7, 0.5))
+        angular_velocity = T(1.7) * rng_axis
+        dt = T(1e-3)
+        q = Orientation{T}()
+        n_steps = 10_000
+        for _ in 1:n_steps
+            q = orientation_exp(dt * angular_velocity) * q
+        end
+        norm_residual = abs(q.q0^2 + dot(q.qv, q.qv) - one(T))
+        @test norm_residual < T(1e-12)
+        @test is_unit_quaternion(q, T(1e-12))
+    end
+
+    @testset "is_unit_quaternion" begin
+        T = Float64
+        @test is_unit_quaternion(Orientation{T}())
+        @test is_unit_quaternion(orientation_exp(SVector{3,T}(0.7, -0.2, 1.3)))
+        # Non-unit quaternion via the no-normalize backdoor.
+        non_unit = ConstrainedMultiblob.orientation_from_unit_quaternion(
+            T(1.1), SVector{3,T}(0, 0, 0)
+        )
+        @test !is_unit_quaternion(non_unit)
+        # Tolerance behaviour: a quaternion with norm error 1e-6 passes a
+        # 1e-4 tolerance and fails a 1e-9 one.
+        slightly_off = ConstrainedMultiblob.orientation_from_unit_quaternion(
+            sqrt(one(T) + T(1e-6)), SVector{3,T}(0, 0, 0)
+        )
+        @test is_unit_quaternion(slightly_off, T(1e-4))
+        @test !is_unit_quaternion(slightly_off, T(1e-9))
+    end
 end

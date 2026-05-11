@@ -1,13 +1,15 @@
 """
-    Simulation{T<:AbstractFloat, WS, Mob, Saddle, Integ}
+    Simulation{T<:AbstractFloat, WS, Mob, Saddle, Integ, IO_T, LoggerT, SolverT}
 
-Top-level simulation bundle: owns the workspace, mobility operator, saddle-point
-operator, time integrator, and current simulation time.
+Top-level simulation bundle: owns the workspace, mobility operator,
+saddle-point operator, time integrator, optional I/O writer, optional step
+logger, planned timestep size, optional solver config, and current
+simulation time.
 
 This struct is the deep-module interface to the per-timestep cycle —
 specs/solver/simulation_loop.md. Callers construct it once at setup; the
 saddle-point operator is built once and reused. Per-step API:
-`advance_timestep!(sim, dt; ...)`.
+`advance_timestep!(sim, dt; ...)`. Top-level driver: `run!(sim, t_end; ...)`.
 
 Type parameters
 - `T<:AbstractFloat` element type for global arrays and time.
@@ -15,46 +17,117 @@ Type parameters
 - `Mob<:AbstractMobility` concrete mobility type.
 - `Saddle<:SaddlePointSystem` concrete saddle-point operator type.
 - `Integ<:AbstractTimeIntegrator` concrete integrator type.
+- `IO_T` concrete I/O writer type (`Nothing` if no I/O is attached).
+- `LoggerT` concrete logger type (`Nothing` if no logger is attached).
+- `SolverT` concrete `SolverConfig`-or-`Nothing` type.
 
-All five parameters are required for type-stable dispatch through every per-step
-call site.
+All eight parameters are required for type-stable dispatch through every
+per-step call site.
 """
 struct Simulation{
     T<:AbstractFloat,
     WS<:SystemWorkspace,
     Mob<:AbstractMobility,
     Saddle<:SaddlePointSystem,
-    Integ<:AbstractTimeIntegrator
+    Integ<:AbstractTimeIntegrator,
+    IO_T,
+    LoggerT,
+    SolverT
 }
     workspace::WS
     mobility::Mob
     saddle::Saddle
     integrator::Integ
+    io::IO_T
+    logger::LoggerT
+    solver_config::SolverT
+    dt::T
     time::Base.RefValue{T}
+    step_counter::Base.RefValue{Int}
 end
 
 """
     Simulation(
         workspace::SystemWorkspace{T}, mobility::AbstractMobility,
         integrator::AbstractTimeIntegrator;
-        initial_time::T = zero(T)
+        initial_time::T = zero(T),
+        io = nothing,
+        logger = nothing,
+        solver_config = nothing,
+        dt::T = zero(T)
     ) -> Simulation
 
 Construct a simulation around an already-built workspace.
 
 Builds the saddle-point operator once via `SaddlePointSystem(workspace, mobility)`
 and stores the simulation time as a `RefValue` so it can be advanced in place.
+The optional `io` and `logger` callbacks default to `nothing` (no-op step
+hooks). `dt = 0` and `solver_config = nothing` are the legacy defaults used
+by tests that drive `advance_timestep!` directly with explicit kwargs; the
+grouped keyword constructor below populates both for `run!`.
 """
 function Simulation(
     workspace::SystemWorkspace{T},
     mobility::AbstractMobility,
     integrator::AbstractTimeIntegrator;
-    initial_time::T = zero(T)
+    initial_time::T = zero(T),
+    io = nothing,
+    logger = nothing,
+    solver_config = nothing,
+    dt::T = zero(T)
 ) where {T<:AbstractFloat}
     saddle = SaddlePointSystem(workspace, mobility)
     return Simulation{
-        T, typeof(workspace), typeof(mobility), typeof(saddle), typeof(integrator)
+        T,
+        typeof(workspace), typeof(mobility), typeof(saddle), typeof(integrator),
+        typeof(io), typeof(logger), typeof(solver_config)
     }(
-        workspace, mobility, saddle, integrator, Base.RefValue{T}(initial_time)
+        workspace, mobility, saddle, integrator, io, logger, solver_config, dt,
+        Base.RefValue{T}(initial_time),
+        Base.RefValue{Int}(0)
+    )
+end
+
+"""
+    Simulation(
+        physics::PhysicsConfig,
+        solver::SolverConfig{T},
+        time_config::TimeConfig{<:AbstractTimeIntegrator,T},
+        io_config::Union{Nothing,IOConfig} = nothing;
+        log::Bool = io_config !== nothing
+    ) -> Simulation
+
+Grouped-config constructor — specs/interface/simulation_builder.md.
+
+Builds the workspace from `physics.bodies`, opens the I/O writer if
+`io_config` is supplied, instantiates a `StepLogger` if `log == true`, and
+caches `solver` and `time_config.dt` on the simulation so `run!` does not
+need to re-thread them. Names a logger from the integrator and mobility
+type names automatically.
+"""
+function Simulation(
+    physics::PhysicsConfig,
+    solver::SolverConfig{T},
+    time_config::TimeConfig{<:AbstractTimeIntegrator, T},
+    io_config::Union{Nothing,IOConfig} = nothing;
+    log::Bool = io_config !== nothing
+) where {T<:AbstractFloat}
+    workspace = SystemWorkspace(physics.bodies, T)
+    writer = io_config === nothing ? nothing : HDFXDMFWriter(io_config, workspace)
+    logger = if log
+        StepLogger{T}(
+            integrator_name = string(typeof(time_config.integrator).name.name),
+            mobility_name = string(typeof(physics.mobility).name.name)
+        )
+    else
+        nothing
+    end
+    return Simulation(
+        workspace, physics.mobility, time_config.integrator;
+        initial_time = time_config.initial_time,
+        io = writer,
+        logger = logger,
+        solver_config = solver,
+        dt = time_config.dt
     )
 end

@@ -4,6 +4,10 @@ using LinearAlgebra
 using StaticArrays
 using StructArrays
 using IterativeSolvers
+using HDF5
+using ProgressMeter
+using Dates
+using TOML
 
 include("utils/orientation.jl")
 include("utils/array_layout.jl")
@@ -12,11 +16,20 @@ include("bodies/rigid_body.jl")
 include("bodies/rigid_sphere.jl")
 include("mobility/abstract_mobility.jl")
 include("mobility/rpy_mobility.jl")
+include("io/io_config.jl")
 include("solver/system_workspace.jl")
+include("io/io_writer.jl")
 include("solver/saddle_point_system.jl")
+include("solver/step_logger.jl")
 include("time/explicit_euler.jl")
+include("time/adams_bashforth_2.jl")
+include("interface/physics_config.jl")
+include("interface/solver_config.jl")
+include("interface/time_config.jl")
 include("solver/simulation.jl")
+include("io/metadata.jl")
 include("solver/advance_timestep.jl")
+include("solver/run.jl")
 
 export Orientation,
     orientation_exp,
@@ -30,9 +43,23 @@ export Orientation,
     RPYMobility,
     SystemWorkspace,
     SaddlePointSystem,
+    IOConfig,
+    HDFXDMFWriter,
+    write_frame!,
+    on_step!,
+    StepRecord,
+    StepLogger,
+    RunSummary,
+    summarise,
     Simulation,
+    PhysicsConfig,
+    SolverConfig,
+    TimeConfig,
+    run!,
     AbstractTimeIntegrator,
     ExplicitEulerIntegrator,
+    AdamsBashforth2Integrator,
+    restart_history!,
     blob_count,
     phase_dof_count,
     write_blob_positions!,

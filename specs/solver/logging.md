@@ -1,0 +1,110 @@
+# Step Logging and Run Summary
+
+This specification defines the per-step observability layer attached to the
+simulation as an optional callback.
+
+## Purpose
+
+Each call to `advance_timestep!` exposes a small set of solver and timing
+quantities that are interesting to record over a run: the GMRES iteration
+count, the GMRES final residual, mobility call counts and timings, and the
+elapsed wall-clock seconds. The logging layer turns these into structured
+records the user can inspect after the run, append to a CSV, or roll up
+into a summary.
+
+The logger is optional. When absent, the per-step path emits no records and
+incurs no extra work beyond a single dispatch on `Nothing`.
+
+## Core Idea
+
+`advance_timestep!` assembles a metrics namedtuple at the end of each step
+and broadcasts it to the simulation's `io` and `logger` fields via
+`on_step!`. A no-op `on_step!(::Nothing, _, _)` is dispatched when the field
+is `Nothing`, keeping the call site shape-stable.
+
+## Per-Step Record
+
+The record schema (`StepRecord{T}`) carries:
+
+- `step` — 1-indexed step counter,
+- `time` — simulation time *after* the step,
+- `dt` — timestep size,
+- `gmres_iterations` — total GMRES iterations consumed,
+- `gmres_residual` — final residual reported by GMRES,
+- `mobility_wall_clock_seconds` — accumulated wall-clock time spent inside
+  `apply_mobility!`,
+- `total_wall_clock_seconds` — wall-clock time spent in the entire
+  `advance_timestep!`.
+
+Recording mobility timing separately matters because `apply_mobility!` is
+the dominant cost inside GMRES; the pair
+(`gmres_iterations`, `mobility_wall_clock_seconds`) splits "slow because
+the solver took more iterations" from "slow because each apply got more
+expensive". A separate operator-application counter would be redundant —
+under `apply_saddle_point!` each iteration corresponds to exactly one
+`apply_mobility!` invocation up to a constant offset (warm-start initial
+residual, restart re-evaluations).
+
+## Mobility Instrumentation
+
+A single `Base.RefValue{UInt64}` accumulator on the workspace —
+`mobility_wall_clock_ns` — is reset to zero at the start of each
+`advance_timestep!`. The saddle-point operator's `apply_saddle_point!`
+wraps its single `apply_mobility!` call with `time_ns()` measurements
+that update the accumulator on every operator application.
+
+The instrumentation runs unconditionally (always-on `time_ns()` calls) so
+the solve path remains single-shape; the cost is negligible relative to
+even the cheapest `apply_mobility!`.
+
+## Logger
+
+`StepLogger{T}` holds:
+
+- `records::Vector{StepRecord{T}}` — append-only history,
+- `integrator_name`, `mobility_name` — short type names for the run summary,
+- `log_csv_path` — optional path; if set, each record is also tail-written
+  as a CSV row,
+- `progress` — optional `ProgressMeter.Progress`; if set, each record
+  advances the bar with current-time and rolling averages in `showvalues`.
+
+`on_step!(logger, sim, metrics)` constructs a `StepRecord` from the metrics
+namedtuple and pushes it.
+
+## Run Summary
+
+`summarise(logger)` returns a `RunSummary{T}` with totals (steps, total
+wall-clock, total mobility wall-clock), averages (per-step GMRES iterations,
+mobility apply count, mobility seconds), the final time, and the
+integrator/mobility names. `RunSummary` defines a `Base.show` method so
+`println(summary)` produces a human-readable table.
+
+## Terminal Progress Display
+
+The progress meter is independent of file-based logging. It is driven by
+the same `on_step!` path: when `logger.progress` is non-nothing,
+`ProgressMeter.next!` is called with rolling averages of GMRES iterations
+and mobility wall-clock seconds, plus the current simulation time and last
+`dt`.
+
+The `Progress` instance is constructed by `run!` (specs/interface/simulation_builder.md)
+when `show_progress = true`, sized to the planned step count
+`ceil(Int, (t_end - sim.time[]) / dt)`.
+
+## Performance Notes
+
+`on_step!` for the no-op (`Nothing`) overload is a single dispatch with no
+allocation. For the active overload, a single push and an optional CSV
+append are the only per-step costs; the rolling averages used by the
+progress meter run linearly over `logger.records` once per step, which is
+acceptable at typical run lengths.
+
+The mobility accumulators are scalar Refs — no allocation per accumulation.
+
+## References
+
+- [simulation_loop.md](simulation_loop.md) — where the metrics tuple is
+  assembled and broadcast.
+- [adams_bashforth_2.md](../time/adams_bashforth_2.md) — `step!` indexing
+  convention used by the integrator dispatch in `advance_timestep!`.
+- [io.md](../data-handling/io.md) — sibling callback target.

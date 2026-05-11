@@ -116,7 +116,6 @@ function _write_summary_toml(run_directory::AbstractString, summary::RunSummary)
             "total_mobility_wall_clock_seconds" =>
                 summary.total_mobility_wall_clock_seconds,
             "average_gmres_iterations" => summary.average_gmres_iterations,
-            "average_mobility_call_count" => summary.average_mobility_call_count,
             "average_mobility_wall_clock_seconds" =>
                 summary.average_mobility_wall_clock_seconds,
             "integrator" => summary.integrator_name,

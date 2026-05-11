@@ -64,8 +64,11 @@ function apply_saddle_point!(
     copyto!(ws.blob_forces, @view x[packed_blob_range(ws)])
     fill!(@view(y[packed_unknown_range(ws)]), zero(T))
 
-    # Upper block step 1: M·Λ → blob_velocities (overwrites)
+    # Upper block step 1: M·Λ → blob_velocities (overwrites). Instrumented for
+    # logging — specs/solver/logging.md §Mobility instrumentation.
+    mobility_start_ns = time_ns()
     apply_mobility!(ws.blob_velocities, A.mobility, ws.blob_positions, ws.blob_forces)
+    ws.mobility_wall_clock_ns[] += time_ns() - mobility_start_ns
 
     # Upper block step 2: accumulate -K_u·ψ̇_u into blob_velocities
     # (apply_kinematics! accumulates, so passing negated ψ̇_u_local gives M·Λ - K_u·ψ̇_u)

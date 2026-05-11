@@ -30,6 +30,11 @@ struct SystemWorkspace{T<:AbstractFloat, Bodies}
     body_unknown_packed_start::Vector{Int}
     n_blobs::Int
     n_unknown_dofs::Int          # d_u
+    # Per-step accumulator — reset by `advance_timestep!` at the start of
+    # each step, incremented inside the saddle-point operator's
+    # `apply_mobility!` call site. Logged by `StepLogger` —
+    # specs/solver/logging.md.
+    mobility_wall_clock_ns::Base.RefValue{UInt64}
 end
 
 """
@@ -108,6 +113,7 @@ function SystemWorkspace(bodies::Tuple, ::Type{T}=Float64) where {T<:AbstractFlo
         body_unknown_local_dof_indices,
         body_unknown_packed_start,
         n_blobs,
-        n_unknown_dofs
+        n_unknown_dofs,
+        Base.RefValue{UInt64}(0)
     )
 end

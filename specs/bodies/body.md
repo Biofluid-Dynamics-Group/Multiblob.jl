@@ -10,9 +10,21 @@ A body knows:
 - what its own state means (its motion function),
 - how its blobs are positioned in the material configuration,
 - how its phase velocities induce blob velocities (kinematic tensor),
-- how blob forces induce generalised forces (adjoint kinematic tensor).
+- how blob forces induce generalised forces (adjoint kinematic tensor),
+- which DOFs carry a prescribed phase velocity and which carry a prescribed generalised force, together with the value sources for each
+  ([prescriptions.md](../data-handling/prescriptions.md)).
 
 The solver does not need to know the internal details of a body. It only needs the body to provide the required local actions.
+
+## Naming Discipline
+
+"Phase" and "phase velocity" are never used interchangeably:
+
+- "phase state" or "phase coordinate" or $\boldsymbol{\psi}$ — the state.
+- "phase velocity" or $\dot{\boldsymbol{\psi}}$ — its time derivative.
+- "generalised force" or $\mathbf{Q}$ — its conjugate.
+
+Any identifier referring to phase velocities must say so explicitly. Bare "phase" always means state.
 
 ## Core Idea
 
@@ -81,24 +93,34 @@ The selective contract lets the body skip blob-level computations whose results
 target only the discarded rows. An empty unknown set is permitted: the body must
 return without modifying the output buffer.
 
-### Boundary-condition data
-The body must expose which local phase DOFs are:
-- unknown phase velocities with prescribed generalised force,
-- prescribed phase velocities.
+### Prescriptions
+The body must expose a per-DOF tuple of prescriptions:
 
-It must also expose the corresponding local prescribed values, evaluated at a given
-simulation time $t$. The prescribed-value queries take the form
+```
+prescriptions(body) -> NTuple{d, AbstractPrescription}
+```
 
-$$
-    \dot{\boldsymbol{\psi}}_k(\text{body}, t),
-    \qquad
-    \mathbf{Q}_u(\text{body}, t),
-$$
+Each tuple element is either `PrescribedPhaseVelocity(source)` (k-type: phase velocity prescribed, generalised force solved) or `PrescribedGeneralisedForce(source)` (u-type: generalised force prescribed, phase velocity solved). The tuple position is the local DOF index; the tag type carries the partition. The derived view `prescribed_phase_velocity_mask(body) -> SVector{d, Bool}` is computed from the tag types — nothing is stored twice.
 
-so prescribed data may depend on simulation time, on the body's persistent phase
-state, or both. Constant prescriptions are a degenerate case: they ignore both
-arguments. The simulation evaluates these queries once per timestep, at the time
-$t$ at the start of the step (explicit-Euler convention — `simulation_loop.md`).
+The body also exposes which phase-state scalars are exposable as prescription axes:
+
+```
+prescription_axis_state_vector(body) -> SVector{P, T}     # hot path
+prescription_axis_bounds(body)       -> NTuple{P, NTuple{2, T}}  # setup
+```
+
+The first returns the body's *current* phase-state values for those axes. The second returns physical bounds, used at run start when sampling analytic sources onto a default grid. For a body whose prescriptions are time-only or constant, both default to the zero-axis case (`SVector{0, T}()` and `()`).
+
+The simulation evaluates each prescription's value once per timestep, at $t = \mathtt{sim.time[]}$ (start-of-step value, explicit-Euler convention — `simulation_loop.md`). Implementations of value sources may depend on simulation time, on the body's exposed phase-state axis values, or on both — but not on cross-body state. The full prescription contract is defined in [prescriptions.md](../data-handling/prescriptions.md).
+
+### Body parameters
+Every body type exposes its **physical, constructive** inputs:
+
+```
+body_parameters(body) -> Dict{String, Any}
+```
+
+The dictionary lists the parameters the user supplied at construction (e.g. for `RigidSphere`: `kind`, `num_blobs`, `radius`, `seeding`). It is the load-time gatekeeper between a recorded prescription database and a new run that might or might not be geometrically applicable, and it feeds `metadata.toml` at run start. Floating-point geometry hashes are excluded: parameters are physical inputs, not their realisation.
 
 ### Time stepping support
 The body must support updating its persistent state from local phase-velocity information during time integration.
@@ -135,3 +157,4 @@ At the same time, this specification does not require one exact concrete represe
 - `array_layout.md`
 - `rigid_body.md`
 - `simulation_loop.md`
+- [`prescriptions.md`](../data-handling/prescriptions.md)

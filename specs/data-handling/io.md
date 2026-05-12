@@ -43,7 +43,8 @@ At minimum, the design should allow selective saving of:
 - phase state,
 - blob positions,
 - blob velocities,
-- blob forces.
+- blob forces,
+- generalised forces.
 
 This keeps output policy flexible without complicating the simulation core.
 
@@ -56,10 +57,25 @@ The output layer may export datasets such as:
 - blob positions,
 - blob velocities,
 - blob forces,
+- generalised forces (one row per local DOF; one column per output frame),
 - body IDs,
 - component IDs.
 
 The exact internal path names may be chosen by implementation, but the exported structure should remain stable once adopted.
+
+### Generalised forces
+
+The `:generalised_forces` field exports the full generalised-force vector $\mathbf{Q}$ at every output frame, with shape $(d, n_{\text{frames}})$ where $d$ is the total number of local phase DOFs across all bodies (matching the global ordering in [indexing_and_state.md](../array-layout/indexing_and_state.md)). The u-type rows reproduce the prescribed force values supplied by the user; the k-type rows deliver the reaction generalised forces $\mathbf{Q}_k = -\mathbf{K}_k^\top \mathbf{\Lambda}$ derived from the solve. This is the workflow primitive that lets a calibration run hand off forces to an emergent run — see [prescriptions.md](prescriptions.md) §Reaction-Force Recovery.
+
+## Prescription Files
+
+Every run also writes per-body prescription files at startup:
+
+```
+{output_directory}/{simulation_name}/prescriptions/body_<i>.h5
+```
+
+One file per body, capturing the full per-DOF prescription tuple (sources, axes, kinds, body parameters). The file is written before the first timestep regardless of source kind, so the run's I/O surface is uniform: any simulation produces a portable, self-describing prescription record. Layout, loading rules, and the run-start sampling defaults for analytic sources are specified in [prescriptions.md](prescriptions.md).
 
 ## Relation to Internal Arrays
 
@@ -87,3 +103,4 @@ The choice of HDF5 plus XDMF is retained as the project standard.
 
 - `array_layout.md`
 - `simulation_loop.md`
+- [`prescriptions.md`](prescriptions.md)

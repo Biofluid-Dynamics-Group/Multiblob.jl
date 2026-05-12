@@ -23,7 +23,7 @@ configs plus one call to `run!`.
 | 2. Domain size | *deferred* (only relevant once domains are introduced) |
 | 3. Number and type of solids | `PhysicsConfig.bodies` |
 | 4. Initial conditions | folded into body construction (`RigidSphere`/`RigidBody` ctor args) |
-| 5. Per-DOF prescription ($\dot{\boldsymbol{\psi}}$ for k-type, $\boldsymbol{Q}$ for u-type) | folded into body construction via `prescribed_mask` + `prescribed_velocity_fn` + `prescribed_forces_fn` ([src/bodies/body.jl](../../src/bodies/body.jl)) |
+| 5. Per-DOF prescription ($\dot{\boldsymbol{\psi}}$ for k-type, $\boldsymbol{Q}$ for u-type) | explicit `prescriptions::NTuple{d, AbstractPrescription}` constructor argument on each body — see [prescriptions.md](../data-handling/prescriptions.md) |
 | 6. Number of blobs per solid | folded into body construction |
 | 7. Mobility solver | `PhysicsConfig.mobility` |
 | 8. Preconditioner | *deferred* — saddle-point operator has no concrete need yet |
@@ -31,14 +31,21 @@ configs plus one call to `run!`.
 | 10. Timestep size, output stride, output fields | `TimeConfig.dt`, `IOConfig.stride`, `IOConfig.fields` |
 | 11. Run | `run!(sim, t_end)` |
 
-Step 5 — the per-DOF prescription choice that decides which DOFs are
-k-type (velocity prescribed, force solved) versus u-type (force
-prescribed, velocity solved) — is intentionally kept on the body
-constructor today: each body holds a `prescribed_mask` plus two
-callables that supply $\dot{\boldsymbol{\psi}}$ for masked DOFs and
-$\boldsymbol{Q}$ for the rest. The minimal surface is deliberate; a
-dedicated, validated prescription interface is tracked under §Out of
-Scope and lifted out to the project backlog.
+Step 5 is the per-DOF prescription choice — for each phase DOF, the user picks either a `PrescribedPhaseVelocity(source)` (k-type) or a `PrescribedGeneralisedForce(source)` (u-type). The choice is surfaced on the body constructor as an `NTuple{d, AbstractPrescription}` argument, with the tuple position indicating the local DOF index and the tag type carrying the partition. Three user paths cover the common cases:
+
+- **Explicit per-DOF construction** — the user assembles the tuple by hand:
+  ```julia
+  prescriptions = (
+      PrescribedPhaseVelocity(ConstantSource(2π)),
+      PrescribedGeneralisedForce(ConstantSource(0.0)),
+      ...
+  )
+  body = RigidSphere(num_blobs, radius, x0, q0, prescriptions)
+  ```
+- **`default_prescriptions(body; phase_velocity = v)` / `default_prescriptions(body; generalised_force = q)`** — produce a uniform tuple. Convenient for calibration runs (all-velocity-prescribed) and passive emergent runs (all-force-prescribed at zero).
+- **`load_prescriptions(path, body_parameters_dict)`** — read a prior run's `prescriptions/body_<i>.h5` file, validate body parameters, return the full reconstructed tuple. Combine with `Base.setindex` on the tuple to override selected DOFs before construction.
+
+The full prescription API — value sources (`ConstantSource`, `AnalyticSource`, `TabulatedSource`), the per-DOF axis interface, on-disk layout, and load-time validation — lives in [prescriptions.md](../data-handling/prescriptions.md).
 
 Domain and preconditioner remain in the backlog.
 
@@ -158,17 +165,11 @@ The following are tracked in the backlog and are not part of this builder:
 - Composite bodies (theory in
   [theory/composite-bodies/composite_bodies.md](../../theory/composite-bodies/composite_bodies.md)
   is currently a TODO stub).
-- Dedicated **prescription interface** — replace the
-  `prescribed_mask` + `prescribed_velocity_fn` + `prescribed_forces_fn`
-  triple ([src/bodies/body.jl](../../src/bodies/body.jl)) with a per-DOF
-  tagged construct that makes the
-  ($\dot{\boldsymbol{\psi}}$ versus $\boldsymbol{Q}$) choice explicit
-  and validated at construction, and surface step 5 as a real builder
-  step rather than buried inside each body constructor.
 
 ## References
 
 - [data-handling/io.md](../data-handling/io.md) — I/O contract.
+- [data-handling/prescriptions.md](../data-handling/prescriptions.md) — per-DOF prescription system.
 - [solver/logging.md](../solver/logging.md) — observability layer.
 - [solver/simulation_loop.md](../solver/simulation_loop.md) — per-step
   contract.

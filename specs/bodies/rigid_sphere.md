@@ -35,6 +35,21 @@ This helper is a convenience constructor for a particular geometry, not a separa
 
 Because of this, its geometry generation must be deterministic for fixed input parameters.
 
+## Body Parameters
+
+`RigidSphere` implements `body_parameters` ([body.md](body.md) §Body parameters, [prescriptions.md](../data-handling/prescriptions.md) §Body Parameters and Validation) as:
+
+```
+body_parameters(body::RigidSphere) -> Dict(
+    "kind"      => "RigidSphere",
+    "num_blobs" => N,
+    "radius"    => R,
+    "seeding"   => "fibonacci",
+)
+```
+
+These are the physical, constructive inputs to the sphere. Two `RigidSphere` instances with identical parameter dictionaries are geometrically equivalent and may exchange prescription databases; a mismatch on any key is grounds for `load_prescriptions` to reject the file with `ArgumentError`. The reference blob positions themselves are not part of the parameter set: they are derived from `(num_blobs, radius, seeding)` and recording their floating-point realisation would add fragility without adding information.
+
 ## Performance Notes
 
 Sphere construction is setup-time work, not hot-path work. The generated reference blob geometry should be stored once as body-owned material data and reused throughout the simulation. No runtime regeneration of sphere geometry should occur during stepping or solving.
@@ -43,3 +58,4 @@ Sphere construction is setup-time work, not hot-path work. The generated referen
 
 - `rigid_body.md`
 - `stokes_drag_benchmarks.md`
+- [`prescriptions.md`](../data-handling/prescriptions.md)

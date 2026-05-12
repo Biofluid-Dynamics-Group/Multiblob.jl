@@ -83,7 +83,12 @@ $$
 \end{pmatrix}.
 $$
 
-Its assembly is driven by body-local prescribed data together with the global indexing metadata.
+Assembly walks each body's prescription tuple ([prescriptions.md](../data-handling/prescriptions.md)) once and dispatches on the per-DOF tag:
+
+- A `PrescribedPhaseVelocity(source)` evaluates `evaluate(source, prescription_axis_state_vector(body), simulation_time)` and writes the result into the body's local phase-velocity buffer at the corresponding DOF index. The body's local kinematic action then accumulates $\mathbf{K}_k \dot{\boldsymbol{\psi}}_k$ into the RHS upper block.
+- A `PrescribedGeneralisedForce(source)` evaluates the same way and writes the negated result into the RHS lower block at the body's packed u-type offset.
+
+Tuple traversal is intended to unroll for small DOF counts (atomic bodies); k-vs-u tag dispatch is a compile-time `isa` check inside the unrolled body and produces no runtime branch on the source kind.
 
 ### 3. Solve the matrix-free constrained system
 
@@ -98,9 +103,13 @@ The solve acts only on contiguous global arrays.
 
 For each body, the solved unknown phase velocities are combined with prescribed known phase velocities to recover the local phase-velocity data required for time integration.
 
-### 5. Recover reaction generalised forces if needed
+### 5. Recover reaction generalised forces
 
-Using the solved blob forces and local adjoint maps, the simulation may recover generalised-force quantities associated with prescribed kinematic DOFs.
+After the solve, the simulation recovers the full generalised-force vector $\mathbf{Q}$ on each body. The k-type rows are the reaction generalised forces $\mathbf{Q}_k = -\mathbf{K}_k^\top \mathbf{\Lambda}$ — the forces that drove the prescribed kinematics — and are computed by calling the local adjoint map on the **k-type subset** of the body's local DOFs (the complement of the u-type subset already consumed by the saddle-point operator). The u-type rows of $\mathbf{Q}$ are *not* recomputed: the saddle-point lower block enforces $-\mathbf{K}_u^\top \mathbf{\Lambda} = -\mathbf{Q}_u$ at convergence, so they equal the prescribed force values evaluated at RHS-assembly time. The full output vector is assembled by merging the freshly computed k-type entries with the u-type entries already evaluated for the RHS.
+
+These reaction forces are the workflow primitive of the prescription system: a calibration run prescribes velocities and records the generalised forces the solve produced; a downstream emergent run loads those forces and runs the same body force-free in the prescribed directions ([prescriptions.md](../data-handling/prescriptions.md) §Reaction-Force Recovery).
+
+The recovered vector is exported to HDF5 when the I/O config requests `:generalised_forces` ([io.md](../data-handling/io.md)). The post-run helper `extract_prescriptions` converts the recorded trajectory into a `prescriptions.h5` file consumable by a later run.
 
 ### 6. Advance body-owned state
 
@@ -140,3 +149,4 @@ Hot paths inside operator application and mobility action must remain allocation
 - `body.md`
 - `abstract_mobility.md`
 - `saddle_point_operator.md`
+- [`prescriptions.md`](../data-handling/prescriptions.md)

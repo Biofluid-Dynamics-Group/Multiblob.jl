@@ -90,35 +90,30 @@ The torque is taken about the body position $\boldsymbol{x}_0$.
 
 ## Prescribed Data
 
-A rigid body must expose, for its 6 local DOFs:
+A rigid body holds a length-6 prescription tuple:
 
-- which phase velocities are unknown,
-- which phase velocities are prescribed,
-- the prescribed phase-velocity values, as a function of $(\text{body}, t)$,
-- the prescribed generalised-force values, as a function of $(\text{body}, t)$.
+```
+prescriptions(body::RigidBody) -> NTuple{6, AbstractPrescription}
+```
 
-This is local body data and belongs to the material/constraint description of the body, not to the global solver workspace.
+Each tuple element is either `PrescribedPhaseVelocity(source)` or `PrescribedGeneralisedForce(source)`, tagging the corresponding DOF as k-type or u-type respectively. The full prescription contract — value-source kinds (`ConstantSource`, `AnalyticSource`, `TabulatedSource`), hot-path evaluation, on-disk persistence, and load-time validation — is defined in [prescriptions.md](../data-handling/prescriptions.md).
+
+A rigid body exposes no nontrivial phase-state axes:
+
+```
+prescription_axis_state_vector(body::RigidBody) -> SVector{0, T}()
+prescription_axis_bounds(body::RigidBody)       -> ()
+```
+
+Rigid-body prescriptions in current usage are functions of time alone (or constants). Spatial coordinates and quaternion components are not natural prescription axes: their physical meaning is location and orientation, not a parameter on which a force law is naturally tabulated. Bodies with intrinsic phase coordinates (e.g. a future oscillator with internal phase and elastic-deviation scalars) override these methods.
 
 ### Initial phase state versus prescribed phase velocities
 
-For a rigid body, the persistent phase state is captured by `center_position` and
-`orientation`, both initialised at construction. The "prescribed phase data" is therefore
-the *velocity* of the prescribed DOFs over time, supplied as a callable
-`(body, t) -> SVector{6, T}`. Position-type initial conditions for prescribed DOFs are
-not stored separately — they are simply the constructor arguments for `center_position`
-and `orientation`. This split (initial state at construction; velocity-as-function during
-the simulation) generalises directly to bodies with internal shape DOFs, where additional
-initial-state fields would join `center_position` and `orientation`.
+For a rigid body, the persistent phase state is captured by `center_position` and `orientation`, both initialised at construction. The prescription data is the *velocity* (k-type) or *generalised force* (u-type) over time, supplied through the per-DOF tuple. Position-type initial conditions for prescribed DOFs are not stored separately — they are simply the constructor arguments for `center_position` and `orientation`. This split (initial state at construction; prescription-as-source during the simulation) generalises directly to bodies with internal shape DOFs, where additional initial-state fields join `center_position` and `orientation`.
 
-### Type stability of callable fields
+### Type stability of the prescription tuple
 
-The two callables are stored in struct fields whose concrete types appear as type
-parameters `PrescribedVelocityFn` and `PrescribedForcesFn`. Storing them under a
-non-parametric annotation (`::Function`, `::Any`) would either be abstract or defeat
-inference; type-parameterising specialises every dispatch site through the callable.
-Constant prescriptions wrap a value in `Base.Returns(v)`, which accepts arbitrary
-trailing arguments and returns `v` — so the constant case incurs no extra wrapping
-work and remains type-stable.
+The tuple is stored as a struct field whose concrete `NTuple` type appears in the body's type parameters. Each tuple slot's source carries its own concrete type parameter as well (matching the existing pattern for prescribed-callable fields). This yields full specialisation through the call chain: evaluating any prescription source from a typed `RigidBody` is allocation-free and statically resolved, with no runtime dispatch on either the tag (k vs u) or the source kind (constant / analytic / tabulated).
 
 ## State Update
 
@@ -139,3 +134,4 @@ Rigid bodies have small fixed local dimension, and future CPU implementations sh
 - `orientation.md`
 - `explicit_euler.md`
 - `array_layout.md`
+- [`prescriptions.md`](../data-handling/prescriptions.md)

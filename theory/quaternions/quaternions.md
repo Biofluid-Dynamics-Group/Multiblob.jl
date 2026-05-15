@@ -142,7 +142,7 @@ $$
 \bullet\, \boldsymbol{q}_0,
 $$
 
-which is a unit quaternion for all $t$. Since the Lie algebra is closed under addition, standard additive numerical integration schemes can be formulated for the $\boldsymbol{u}$ equation; for multistep methods, this requires the re-centering procedure described in `quaternion_time_integration.md`.
+which is a unit quaternion for all $t$. Since the Lie algebra is closed under addition, standard additive numerical integration schemes can be formulated for the $\boldsymbol{u}$ equation; for multistep methods, this requires the re-centreing procedure described in `quaternion_time_integration.md`.
 
 ## 7. Summary of Conventions
 

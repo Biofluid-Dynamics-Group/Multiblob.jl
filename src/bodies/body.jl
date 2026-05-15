@@ -65,33 +65,46 @@ implementations may return early if `unknown_local_dofs` is empty.
 function apply_adjoint_kinematics! end
 
 """
-    prescribed_phase_mask(body::AbstractBody) -> AbstractVector{Bool}
+    prescriptions(body::AbstractBody) -> Tuple{Vararg{AbstractPrescription}}
 
-Return mask for prescribed phase velocities.
+Return the per-DOF prescription tuple — specs/data-handling/prescriptions.md
+§Core Idea. Tuple length equals `phase_dof_count(body)`; position is the
+local DOF index; element type is the k/u tag plus its concrete
+`AbstractPrescriptionSource`.
 """
-function prescribed_phase_mask end
-
-"""
-    prescribed_phase_vel_values(body::AbstractBody, t) -> AbstractVector
-
-Return prescribed phase velocities at simulation time `t`.
-
-The signature admits time- and body-state-dependent prescriptions: implementations may
-read both `t` and any persistent body state (e.g. `body.center_position`,
-`body.orientation`) when forming the returned values — specs/bodies/body.md
-§Boundary-condition data.
-"""
-function prescribed_phase_vel_values end
+function prescriptions end
 
 """
-    prescribed_generalised_forces(body::AbstractBody, t) -> AbstractVector
+    prescription_axis_state_vector(body::AbstractBody) -> SVector{T}
 
-Return prescribed generalised forces at simulation time `t` for unknown phase velocities.
-
-The signature admits time- and body-state-dependent prescriptions, by the same rationale
-as `prescribed_phase_vel_values` — specs/bodies/body.md §Boundary-condition data.
+Return the body's current phase-state values on the axes it exposes for
+prescription evaluation — specs/data-handling/prescriptions.md §Body-Side Axis
+Declarations. The `SVector`'s length is body-defined: zero for rigid bodies
+(no body-state axis exposed; rigid-body prescriptions are functions of time
+alone), positive for bodies with intrinsic phase coordinates (e.g. an
+oscillator's phase angle). Hot-path query feeding
+`evaluate(source, axis_state, simulation_time)`.
 """
-function prescribed_generalised_forces end
+function prescription_axis_state_vector end
+
+"""
+    prescription_axis_bounds(body::AbstractBody) -> Tuple{Vararg{Tuple{T, T}}}
+
+Return the physical bounds `(lower, upper)` for each exposed prescription axis.
+Tuple length matches `length(prescription_axis_state_vector(body))` — empty for
+rigid bodies. Used only at run-start when sampling an analytic source onto a
+default grid (Pass 2 territory; unused on the hot path).
+"""
+function prescription_axis_bounds end
+
+"""
+    body_parameters(body::AbstractBody) -> Dict{String, Any}
+
+Return the body's physical, constructive inputs as a TOML-compatible dictionary
+— specs/data-handling/prescriptions.md §Body Parameters and Validation.
+Used at run-start to gate prescription reuse and to feed `metadata.toml`.
+"""
+function body_parameters end
 
 """
     update_state!(body::AbstractBody, phase_velocity::AbstractVector, dt::Real) -> Nothing

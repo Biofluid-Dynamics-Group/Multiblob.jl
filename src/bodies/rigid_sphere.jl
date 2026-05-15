@@ -24,14 +24,13 @@ end
 
 """
     RigidSphere(
-        num_blobs, sphere_radius, center_position, orientation,
-        prescribed_mask, prescribed_velocity_values, prescribed_force_values
+        num_blobs, sphere_radius, centre_position, orientation, prescriptions
     ) -> RigidBody
 
-Construct a rigid body with Fibonacci-sphere reference blobs.
-
-Wraps constant prescription vectors in `Base.Returns` for type-stable callable storage;
-see the `RigidBody` docstring for the type-parameter rationale.
+Construct a rigid body with Fibonacci-sphere reference blobs and a populated
+`body_parameters` dictionary — specs/data-handling/prescriptions.md §Body Parameters
+and Validation. The `prescriptions` argument is the per-DOF prescription tuple
+(length 6).
 
 ## Refinement and blob density
 
@@ -47,18 +46,21 @@ sit just at non-overlap as `num_blobs` grows.
 function RigidSphere(
     num_blobs::Int,
     sphere_radius::T,
-    center_position::SVector{3,T},
+    centre_position::SVector{3,T},
     orientation::Orientation{T},
-    prescribed_mask::SVector{6,Bool},
-    prescribed_velocity_values::SVector{6,T},
-    prescribed_force_values::SVector{6,T}
+    prescriptions::NTuple{6,AbstractPrescription}
 ) where {T<:AbstractFloat}
+    parameters = Dict{String,Any}(
+        "kind" => "RigidSphere",
+        "num_blobs" => num_blobs,
+        "radius" => sphere_radius,
+        "seeding" => "fibonacci",
+    )
     return RigidBody(
-        center_position,
+        centre_position,
         orientation,
         _fibonacci_sphere(num_blobs, sphere_radius),
-        prescribed_mask,
-        Returns(prescribed_velocity_values),
-        Returns(prescribed_force_values)
+        prescriptions,
+        parameters
     )
 end

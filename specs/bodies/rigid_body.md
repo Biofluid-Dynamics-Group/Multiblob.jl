@@ -109,7 +109,7 @@ Rigid-body prescriptions in current usage are functions of time alone (or consta
 
 ### Initial phase state versus prescribed phase velocities
 
-For a rigid body, the persistent phase state is captured by `center_position` and `orientation`, both initialised at construction. The prescription data is the *velocity* (k-type) or *generalised force* (u-type) over time, supplied through the per-DOF tuple. Position-type initial conditions for prescribed DOFs are not stored separately — they are simply the constructor arguments for `center_position` and `orientation`. This split (initial state at construction; prescription-as-source during the simulation) generalises directly to bodies with internal shape DOFs, where additional initial-state fields join `center_position` and `orientation`.
+For a rigid body, the persistent phase state is captured by `centre_position` and `orientation`, both initialised at construction. The prescription data is the *velocity* (k-type) or *generalised force* (u-type) over time, supplied through the per-DOF tuple. Position-type initial conditions for prescribed DOFs are not stored separately — they are simply the constructor arguments for `centre_position` and `orientation`. This split (initial state at construction; prescription-as-source during the simulation) generalises directly to bodies with internal shape DOFs, where additional initial-state fields join `centre_position` and `orientation`.
 
 ### Type stability of the prescription tuple
 

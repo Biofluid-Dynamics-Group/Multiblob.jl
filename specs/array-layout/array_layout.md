@@ -6,8 +6,8 @@ This specification defines the runtime array model used by the solver. It comple
 
 The code must support two views of the same system:
 
-- a body-centered physical view,
-- a solver-centered global array view.
+- a body-centred physical view,
+- a solver-centred global array view.
 
 This file defines the global array view. These are spatial configuration variables.
 

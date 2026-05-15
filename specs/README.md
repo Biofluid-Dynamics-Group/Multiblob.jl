@@ -7,7 +7,7 @@ This directory contains implementation-oriented specifications for the constrain
 The repository solves hydrodynamic interaction problems in which bodies are represented by blobs and coupled through a saddle-point system. The implementation must support:
 
 - efficient global iterative solves,
-- body-centered physical modeling,
+- body-centred physical modeling,
 - deterministic indexing,
 - future extension to additional body types and mobility backends.
 

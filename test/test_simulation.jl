@@ -13,12 +13,20 @@ using ConstrainedMultiblob
         T = Float32
         num_blobs = 12
         sphere_radius = T(0.6) * sqrt(T(num_blobs))
+        zero_source = ConstantSource(zero(T))
+        applied_force_x = ConstantSource(one(T))
+        prescriptions_tuple = (
+            PrescribedGeneralisedForce(applied_force_x),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+        )
         body = RigidSphere(
             num_blobs, sphere_radius,
             SVector{3,T}(0, 0, 0), Orientation{T}(),
-            SVector{6,Bool}(false, false, false, false, false, false),
-            SVector{6,T}(0, 0, 0, 0, 0, 0),
-            SVector{6,T}(1, 0, 0, 0, 0, 0)
+            prescriptions_tuple
         )
         workspace = SystemWorkspace((body,), T)
         sim = Simulation(workspace, RPYMobility{T}(), ExplicitEulerIntegrator())
@@ -36,12 +44,14 @@ using ConstrainedMultiblob
         T = Float32
         num_blobs = 12
         sphere_radius = T(0.6) * sqrt(T(num_blobs))
+        zero_source = ConstantSource(zero(T))
+        prescriptions_tuple = ntuple(
+            _ -> PrescribedGeneralisedForce(zero_source), Val(6)
+        )
         body = RigidSphere(
             num_blobs, sphere_radius,
             SVector{3,T}(0, 0, 0), Orientation{T}(),
-            SVector{6,Bool}(false, false, false, false, false, false),
-            SVector{6,T}(0, 0, 0, 0, 0, 0),
-            SVector{6,T}(0, 0, 0, 0, 0, 0)
+            prescriptions_tuple
         )
         workspace = SystemWorkspace((body,), T)
         sim = Simulation(
@@ -58,14 +68,21 @@ using ConstrainedMultiblob
         T = Float32
         num_blobs = 12
         sphere_radius = T(0.6) * sqrt(T(num_blobs))
-        velocity_fn = (body, t) -> SVector{6,T}(0, 0, 0, 0, 0, 0)
-        force_fn = (body, t) -> SVector{6,T}(t, 0, 0, 0, 0, 0)
+        zero_source = ConstantSource(zero(T))
+        force_x_source = AnalyticSource((axes, time) -> time)
+        prescriptions_tuple = (
+            PrescribedGeneralisedForce(force_x_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+        )
 
         body = RigidBody(
             SVector{3,T}(0, 0, 0), Orientation{T}(),
             ConstrainedMultiblob._fibonacci_sphere(num_blobs, sphere_radius),
-            SVector{6,Bool}(false, false, false, false, false, false),
-            velocity_fn, force_fn
+            prescriptions_tuple
         )
         workspace = SystemWorkspace((body,), T)
 

@@ -17,12 +17,14 @@ function _make_sphere(
     centre::SVector{3,T},
     prescribed_force_values::SVector{6,T}
 ) where {T<:AbstractFloat}
+    prescriptions_tuple = ntuple(
+        j -> PrescribedGeneralisedForce(ConstantSource(prescribed_force_values[j])),
+        Val(6)
+    )
     return RigidSphere(
         num_blobs, sphere_radius,
         centre, Orientation{T}(),
-        SVector{6,Bool}(false, false, false, false, false, false),
-        SVector{6,T}(0, 0, 0, 0, 0, 0),
-        prescribed_force_values
+        prescriptions_tuple
     )
 end
 

@@ -29,12 +29,20 @@ using ConstrainedMultiblob
     sphere_radius = T(0.6) * sqrt(T(num_blobs))
     v_x = T(1)
 
+    zero_source = ConstantSource(zero(T))
+    prescriptions_tuple = (
+        PrescribedPhaseVelocity(ConstantSource(v_x)),  # prescribed v_x
+        PrescribedPhaseVelocity(zero_source),  # prescribed v_y = 0
+        PrescribedPhaseVelocity(zero_source),  # prescribed v_z = 0
+        PrescribedGeneralisedForce(zero_source),  # free rotation, no torque
+        PrescribedGeneralisedForce(zero_source),
+        PrescribedGeneralisedForce(zero_source),
+    )
+
     body = RigidSphere(
         num_blobs, sphere_radius,
         SVector{3,T}(0, 0, 0), Orientation{T}(),
-        SVector{6,Bool}(true, true, true, false, false, false),
-        SVector{6,T}(v_x, 0, 0, 0, 0, 0),  # prescribed translation
-        SVector{6,T}(0, 0, 0, 0, 0, 0)     # zero applied torque on free rotation
+        prescriptions_tuple
     )
     workspace = SystemWorkspace((body,), T)
     sim = Simulation(workspace, RPYMobility{T}(), ExplicitEulerIntegrator())

@@ -10,12 +10,19 @@ using ConstrainedMultiblob
 function _builder_test_bodies(::Type{T}) where {T<:AbstractFloat}
     num_blobs = 12
     sphere_radius = T(0.6) * sqrt(T(num_blobs))
+    zero_source = ConstantSource(zero(T))
+    prescriptions_tuple = (
+        PrescribedGeneralisedForce(ConstantSource(one(T))),
+        PrescribedGeneralisedForce(zero_source),
+        PrescribedGeneralisedForce(zero_source),
+        PrescribedGeneralisedForce(zero_source),
+        PrescribedGeneralisedForce(zero_source),
+        PrescribedGeneralisedForce(zero_source),
+    )
     body = RigidSphere(
         num_blobs, sphere_radius,
         SVector{3,T}(0, 0, 0), Orientation{T}(),
-        SVector{6,Bool}(false, false, false, false, false, false),
-        SVector{6,T}(0, 0, 0, 0, 0, 0),
-        SVector{6,T}(1, 0, 0, 0, 0, 0)
+        prescriptions_tuple
     )
     return (body,)
 end

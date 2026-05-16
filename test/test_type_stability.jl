@@ -13,8 +13,9 @@ using ConstrainedMultiblob
 # This test covers, in one shot:
 #   - SystemWorkspace tuple parameter (Bodies::Tuple) — specs/solver/simulation_loop.md
 #     §Setup §Type stability of the bundle.
-#   - RigidBody callable type parameters (PrescribedVelocityFn, PrescribedForcesFn) —
-#     specs/bodies/rigid_body.md §Prescribed Data §Type stability of callable fields.
+#   - RigidBody prescription tuple type parameter — specs/bodies/rigid_body.md
+#     §Type Stability; ensures the per-DOF prescription dispatch in
+#     advance_timestep! fully specialises.
 #   - SaddlePointSystem mobility parameter — specs/solver/saddle_point_operator.md.
 
 @testset "Type stability of apply_saddle_point!" begin
@@ -22,12 +23,19 @@ using ConstrainedMultiblob
         @testset "Element type $T" begin
             num_blobs = 12
             sphere_radius = T(0.6) * sqrt(T(num_blobs))
+            zero_source = ConstantSource(zero(T))
+            prescriptions_tuple = (
+                PrescribedGeneralisedForce(ConstantSource(one(T))),
+                PrescribedGeneralisedForce(zero_source),
+                PrescribedGeneralisedForce(zero_source),
+                PrescribedGeneralisedForce(zero_source),
+                PrescribedGeneralisedForce(zero_source),
+                PrescribedGeneralisedForce(zero_source),
+            )
             body = RigidSphere(
                 num_blobs, sphere_radius,
                 SVector{3,T}(0, 0, 0), Orientation{T}(),
-                SVector{6,Bool}(false, false, false, false, false, false),
-                SVector{6,T}(0, 0, 0, 0, 0, 0),
-                SVector{6,T}(1, 0, 0, 0, 0, 0)
+                prescriptions_tuple
             )
             workspace = SystemWorkspace((body,), T)
             sim = Simulation(workspace, RPYMobility{T}(), ExplicitEulerIntegrator())

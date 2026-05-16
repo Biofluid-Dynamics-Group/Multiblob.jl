@@ -15,14 +15,16 @@ function build_sphere_workspace(
     ::Type{T}, num_blobs::Int, prescribed_force_values::SVector{6,T}
 ) where {T<:AbstractFloat}
     sphere_radius = T(r_factor) * sqrt(T(num_blobs))
+    prescriptions_tuple = ntuple(
+        j -> PrescribedGeneralisedForce(ConstantSource(prescribed_force_values[j])),
+        Val(6)
+    )
     body = RigidSphere(
         num_blobs,
         sphere_radius,
         SVector{3,T}(0, 0, 0),
         Orientation{T}(),
-        SVector{6,Bool}(false, false, false, false, false, false),
-        SVector{6,T}(0, 0, 0, 0, 0, 0),
-        prescribed_force_values
+        prescriptions_tuple
     )
     workspace = SystemWorkspace((body,), T)
     return body, workspace, sphere_radius

@@ -10,14 +10,15 @@ using StaticArrays
 
 function _make_rigid_body(::Type{T}) where {T<:AbstractFloat}
     # A trivial single-blob body: geometry is irrelevant for `update_state!`.
-    return RigidBody{T,typeof(Base.Returns(SVector{6,T}(0, 0, 0, 0, 0, 0))),
-                     typeof(Base.Returns(SVector{6,T}(0, 0, 0, 0, 0, 0)))}(
+    zero_source = ConstantSource(zero(T))
+    prescriptions_tuple = ntuple(
+        _ -> PrescribedGeneralisedForce(zero_source), Val(6)
+    )
+    return RigidBody(
         SVector{3,T}(0, 0, 0),
         Orientation{T}(),
         [SVector{3,T}(1, 0, 0)],
-        SVector{6,Bool}(false, false, false, false, false, false),
-        Base.Returns(SVector{6,T}(0, 0, 0, 0, 0, 0)),
-        Base.Returns(SVector{6,T}(0, 0, 0, 0, 0, 0))
+        prescriptions_tuple
     )
 end
 
@@ -37,7 +38,7 @@ end
         step!(integrator_euler, body_euler, 1, phase_velocity, dt)
         step!(integrator_ab2, body_ab2, 1, phase_velocity, dt)
 
-        @test body_euler.center_position ≈ body_ab2.center_position
+        @test body_euler.centre_position ≈ body_ab2.centre_position
         @test body_euler.orientation.q0 ≈ body_ab2.orientation.q0
         @test body_euler.orientation.qv ≈ body_ab2.orientation.qv
     end
@@ -64,7 +65,7 @@ end
         blended = T(3//2) .* phase_velocity_step_1 .- T(1//2) .* phase_velocity_step_0
         update_state!(body_reference, blended, dt)
 
-        @test body_ab2.center_position ≈ body_reference.center_position
+        @test body_ab2.centre_position ≈ body_reference.centre_position
         @test body_ab2.orientation.q0 ≈ body_reference.orientation.q0
         @test body_ab2.orientation.qv ≈ body_reference.orientation.qv
     end
@@ -81,17 +82,23 @@ end
         num_blobs = 162
         sphere_radius = T_long(0.6) * sqrt(T_long(num_blobs))
 
-        velocity_fn = (body, t) -> SVector{6,T_long}(0, 0, 0, 0, 0, 0)
-        force_fn = (body, t) -> SVector{6,T_long}(t, 0, 0, 0, 0, 0)
+        zero_source = ConstantSource(zero(T_long))
+        force_x_source = AnalyticSource((axes, time) -> time)
+        prescriptions_tuple_x = (
+            PrescribedGeneralisedForce(force_x_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+        )
 
         function build_body()
             return RigidBody(
                 SVector{3,T_long}(0, 0, 0),
                 Orientation{T_long}(),
                 ConstrainedMultiblob._fibonacci_sphere(num_blobs, sphere_radius),
-                SVector{6,Bool}(false, false, false, false, false, false),
-                velocity_fn,
-                force_fn
+                prescriptions_tuple_x
             )
         end
 
@@ -123,7 +130,7 @@ end
                     sim, dt; reltol=T_long(1e-10), maxiter=500, restart=50
                 )
             end
-            return body.center_position[1]
+            return body.centre_position[1]
         end
 
         T_end = T_long(0.1)
@@ -154,17 +161,23 @@ end
         num_blobs = 162
         sphere_radius = T_long(0.6) * sqrt(T_long(num_blobs))
 
-        velocity_fn = (body, t) -> SVector{6,T_long}(0, 0, 0, 0, 0, 0)
-        force_fn    = (body, t) -> SVector{6,T_long}(0, 0, 0, 0, 0, t)
+        zero_source = ConstantSource(zero(T_long))
+        torque_z_source = AnalyticSource((axes, time) -> time)
+        prescriptions_tuple_z = (
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(torque_z_source),
+        )
 
         function build_body()
             return RigidBody(
                 SVector{3,T_long}(0, 0, 0),
                 Orientation{T_long}(),
                 ConstrainedMultiblob._fibonacci_sphere(num_blobs, sphere_radius),
-                SVector{6,Bool}(false, false, false, false, false, false),
-                velocity_fn,
-                force_fn
+                prescriptions_tuple_z
             )
         end
 

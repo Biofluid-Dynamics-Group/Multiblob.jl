@@ -1,29 +1,131 @@
 """
-    _write_prescribed_into_local_buffer!(
-        buffer::AbstractVector{T},
+    _write_prescribed_velocities!(
+        local_phase_velocity::AbstractVector{T},
         body,
-        simulation_time
+        simulation_time::T
     ) -> Nothing
 
-Zero `buffer` and copy the body's prescribed phase-velocity entries into the
-slots flagged by `prescribed_phase_mask(body)`. Used by `advance_timestep!`
-at both RHS assembly (k-type contribution) and post-solve state advance
-(prescribed-DOF merge before `step!`).
+Zero `local_phase_velocity` and write each k-type (`PrescribedPhaseVelocity`)
+DOF's evaluated source value into its local slot. u-type slots are left at zero
+so stale tail entries from a larger `max_phase_dof` scratch buffer cannot leak
+in. Used by `advance_timestep!` at both RHS assembly (k-type contribution to
+K_k ψ̇_k) and post-solve state advance (k-type reseed before merging with
+solved ψ̇_u) — specs/solver/simulation_loop.md.
 """
-function _write_prescribed_into_local_buffer!(
-    buffer::AbstractVector{T},
+@inline function _write_prescribed_velocities!(
+    local_phase_velocity::AbstractVector{T},
     body,
-    simulation_time
+    simulation_time::T
 ) where {T<:AbstractFloat}
-    fill!(buffer, zero(T))
-    mask = prescribed_phase_mask(body)
-    prescribed_values = prescribed_phase_vel_values(body, simulation_time)
-    for j in 1:phase_dof_count(body)
-        if mask[j]
-            buffer[j] = prescribed_values[j]
-        end
-    end
+    fill!(local_phase_velocity, zero(T))
+    axis_state = prescription_axis_state_vector(body)
+    _write_prescribed_velocities_unrolled!(
+        local_phase_velocity, prescriptions(body), axis_state, simulation_time
+    )
     return nothing
+end
+
+"""
+    _write_prescribed_velocities_unrolled!(
+        local_phase_velocity, prescriptions_tuple, axis_state, simulation_time
+    ) -> Nothing
+
+Hand-unrolled walk over the prescription tuple. The recursion on `Val{j}`
+fully unrolls under `@inline` (the StaticArrays.jl idiom) — emits a flat
+straight-line sequence with no `do`-block closure to heap-allocate, and each
+`isa` dispatch on the concrete tuple element resolves at compile time —
+specs/data-handling/prescriptions.md §Hot-Path Contract.
+"""
+@inline function _write_prescribed_velocities_unrolled!(
+    local_phase_velocity::AbstractVector,
+    prescriptions_tuple::Tuple,
+    axis_state,
+    simulation_time
+)
+    return _write_prescribed_velocity_step!(
+        local_phase_velocity, prescriptions_tuple, axis_state, simulation_time,
+        Val(length(prescriptions_tuple))
+    )
+end
+
+@inline function _write_prescribed_velocity_step!(
+    ::AbstractVector, ::Tuple, _, _, ::Val{0}
+)
+    return nothing
+end
+
+@inline function _write_prescribed_velocity_step!(
+    local_phase_velocity::AbstractVector,
+    prescriptions_tuple::Tuple,
+    axis_state,
+    simulation_time,
+    ::Val{j}
+) where {j}
+    prescription = prescriptions_tuple[j]
+    if prescription isa PrescribedPhaseVelocity
+        local_phase_velocity[j] =
+            evaluate(prescription.source, axis_state, simulation_time)
+    end
+    return _write_prescribed_velocity_step!(
+        local_phase_velocity, prescriptions_tuple, axis_state, simulation_time,
+        Val(j - 1)
+    )
+end
+
+"""
+    _write_prescribed_generalised_forces!(
+        rhs, body, simulation_time, rhs_index_by_local_dof
+    ) -> Nothing
+
+Walk the prescription tuple in compile-time-unrolled order; for each u-type
+DOF write `-Q_j` into `rhs` at the precomputed absolute index supplied by
+`rhs_index_by_local_dof` (populated at workspace construction; sentinel 0
+for k-type slots which the walker skips).
+
+Unrolling is via the same Val-recursive idiom as
+`_write_prescribed_velocities_unrolled!` so the runtime tuple lookup
+`prescriptions_tuple[j]` is replaced by compile-time access on each
+unrolled iteration — eliminates the union-typed dispatch that would
+otherwise force boxed allocations for heterogeneous source kinds.
+"""
+@inline function _write_prescribed_generalised_forces!(
+    rhs::AbstractVector{T},
+    body,
+    simulation_time::T,
+    rhs_index_by_local_dof::AbstractVector{Int}
+) where {T<:AbstractFloat}
+    axis_state = prescription_axis_state_vector(body)
+    prescriptions_tuple = prescriptions(body)
+    _write_prescribed_force_step!(
+        rhs, prescriptions_tuple, axis_state, simulation_time,
+        rhs_index_by_local_dof, Val(length(prescriptions_tuple))
+    )
+    return nothing
+end
+
+@inline function _write_prescribed_force_step!(
+    ::AbstractVector, ::Tuple, _, _, ::AbstractVector{Int}, ::Val{0}
+)
+    return nothing
+end
+
+@inline function _write_prescribed_force_step!(
+    rhs::AbstractVector,
+    prescriptions_tuple::Tuple,
+    axis_state,
+    simulation_time,
+    rhs_index_by_local_dof::AbstractVector{Int},
+    ::Val{j}
+) where {j}
+    prescription = prescriptions_tuple[j]
+    if prescription isa PrescribedGeneralisedForce
+        rhs[rhs_index_by_local_dof[j]] =
+            -evaluate(prescription.source, axis_state, simulation_time)
+    end
+    return _write_prescribed_force_step!(
+        rhs, prescriptions_tuple, axis_state, simulation_time,
+        rhs_index_by_local_dof, Val(j - 1)
+    )
 end
 
 """
@@ -61,7 +163,6 @@ function advance_timestep!(
     ws = sim.workspace
     saddle = sim.saddle
     integrator = sim.integrator
-    N3 = 3 * ws.n_blobs
 
     # Time at the start of the step — prescribed data is evaluated here, then
     # held constant across the solve under the explicit-Euler convention.
@@ -82,7 +183,7 @@ function advance_timestep!(
         body = ws.bodies[i]
 
         # k-type contribution to upper block: K_k·ψ̇_k
-        _write_prescribed_into_local_buffer!(
+        _write_prescribed_velocities!(
             ws.local_phase_velocity, body, simulation_time
         )
         apply_kinematics!(
@@ -93,12 +194,9 @@ function advance_timestep!(
         )
 
         # u-type contribution to lower block: -Q_u
-        generalised_forces = prescribed_generalised_forces(body, simulation_time)
-        unknown_local = ws.body_unknown_local_dof_indices[i]
-        packed_start = ws.body_unknown_packed_start[i]
-        for (k, local_dof) in enumerate(unknown_local)
-            ws.rhs[N3 + packed_start + k - 1] = -generalised_forces[local_dof]
-        end
+        _write_prescribed_generalised_forces!(
+            ws.rhs, body, simulation_time, ws.body_force_rhs_indices[i]
+        )
     end
 
     # Step 3: solve via GMRES with convergence history (warm-start: solve_vector
@@ -118,11 +216,11 @@ function advance_timestep!(
 
     # Step 5: advance each body's state. Reconstruct the full local phase
     # velocity by merging the k-type (prescribed) entries with the u-type
-    # (solved) entries; the prescribed-write also zeros the buffer, so stale
-    # tail entries from a larger `max_phase_dof` cannot leak in.
+    # (solved) entries; `_write_prescribed_velocities!` also zeros the buffer,
+    # so stale tail entries from a larger `max_phase_dof` cannot leak in.
     for i in eachindex(ws.bodies)
         body = ws.bodies[i]
-        _write_prescribed_into_local_buffer!(
+        _write_prescribed_velocities!(
             ws.local_phase_velocity, body, simulation_time
         )
         unknown_local = ws.body_unknown_local_dof_indices[i]

@@ -26,6 +26,17 @@ struct SystemWorkspace{T<:AbstractFloat, Bodies}
     body_phase_ranges::Vector{UnitRange{Int}}
     # Per body: local DOF indices that are u-type (force prescribed, velocity unknown)
     body_unknown_local_dof_indices::Vector{Vector{Int}}
+    # Per body: local DOF indices that are k-type (velocity prescribed, force solved).
+    # Populated alongside `body_unknown_local_dof_indices`; Pass 2 reaction recovery
+    # will consume this list when calling `apply_adjoint_kinematics!` on the k-type
+    # subset to compute Q_k = -K_k^T Λ.
+    body_known_local_dof_indices::Vector{Vector{Int}}
+    # Per body: length-d vector where entry j is the absolute index into `rhs` at
+    # which the body's local DOF j's u-type prescription writes its value (or 0
+    # for k-type slots, which are never read). Precomputed so the unrolled forces
+    # helper can look up the slot in O(1) at compile-time-known j —
+    # advance_timestep.jl §_write_prescribed_generalised_forces!.
+    body_force_rhs_indices::Vector{Vector{Int}}
     # Per body: start offset in the packed ψ̇_u vector
     body_unknown_packed_start::Vector{Int}
     n_blobs::Int
@@ -79,22 +90,50 @@ function SystemWorkspace(bodies::Tuple, ::Type{T}=Float64) where {T<:AbstractFlo
     end
     n_blobs = blob_offset
 
-    # Identify u-type DOFs (prescribed force, unknown velocity) per body
+    # Identify u-type (force prescribed) and k-type (velocity prescribed) DOFs
+    # per body by inspecting the prescription tuple's tag types.
     body_unknown_local_dof_indices = Vector{Vector{Int}}(undef, n_bodies)
+    body_known_local_dof_indices = Vector{Vector{Int}}(undef, n_bodies)
     body_unknown_packed_start = Vector{Int}(undef, n_bodies)
     packed_offset = 0
     max_phase_dof = 0
     for i in 1:n_bodies
         body = bodies[i]
-        mask = prescribed_phase_mask(body)
+        prescriptions_tuple = prescriptions(body)
         n_phase = phase_dof_count(body)
-        unknown_local = [j for j in 1:n_phase if !mask[j]]
+        unknown_local = [
+            j for j in 1:n_phase
+            if prescriptions_tuple[j] isa PrescribedGeneralisedForce
+        ]
+        known_local = [
+            j for j in 1:n_phase
+            if prescriptions_tuple[j] isa PrescribedPhaseVelocity
+        ]
         body_unknown_local_dof_indices[i] = unknown_local
+        body_known_local_dof_indices[i] = known_local
         body_unknown_packed_start[i] = packed_offset + 1
         packed_offset += length(unknown_local)
         max_phase_dof = max(max_phase_dof, n_phase)
     end
     n_unknown_dofs = packed_offset
+
+    # rhs index for each body's u-type DOFs, in local-DOF order. Computed once
+    # `n_blobs` and `body_unknown_packed_start` are known so the unrolled walker
+    # in `_write_prescribed_generalised_forces!` reads a precomputed offset
+    # rather than recomputing per call.
+    n3 = 3 * n_blobs
+    body_force_rhs_indices = Vector{Vector{Int}}(undef, n_bodies)
+    for i in 1:n_bodies
+        body = bodies[i]
+        n_phase = phase_dof_count(body)
+        index_table = zeros(Int, n_phase)
+        unknown_local = body_unknown_local_dof_indices[i]
+        packed_start = body_unknown_packed_start[i]
+        for (k, j) in enumerate(unknown_local)
+            index_table[j] = n3 + packed_start + k - 1
+        end
+        body_force_rhs_indices[i] = index_table
+    end
 
     n_solve = 3 * n_blobs + n_unknown_dofs
 
@@ -111,6 +150,8 @@ function SystemWorkspace(bodies::Tuple, ::Type{T}=Float64) where {T<:AbstractFlo
         body_blob_ranges,
         body_phase_ranges,
         body_unknown_local_dof_indices,
+        body_known_local_dof_indices,
+        body_force_rhs_indices,
         body_unknown_packed_start,
         n_blobs,
         n_unknown_dofs,

@@ -8,10 +8,12 @@ using HDF5
 using ProgressMeter
 using Dates
 using TOML
+using Interpolations
 
 include("utils/orientation.jl")
 include("utils/array_layout.jl")
 include("bodies/body.jl")
+include("prescriptions/prescription.jl")
 include("bodies/rigid_body.jl")
 include("bodies/rigid_sphere.jl")
 include("mobility/abstract_mobility.jl")
@@ -65,9 +67,21 @@ export Orientation,
     write_blob_positions!,
     apply_kinematics!,
     apply_adjoint_kinematics!,
-    prescribed_phase_mask,
-    prescribed_phase_vel_values,
-    prescribed_generalised_forces,
+    AbstractPrescription,
+    PrescribedPhaseVelocity,
+    PrescribedGeneralisedForce,
+    AbstractPrescriptionSource,
+    ConstantSource,
+    AnalyticSource,
+    TabulatedSource,
+    TimeAxis,
+    PhaseStateAxis,
+    evaluate,
+    default_prescriptions,
+    prescriptions,
+    prescription_axis_state_vector,
+    prescription_axis_bounds,
+    body_parameters,
     update_state!,
     apply_mobility!,
     apply_saddle_point!,

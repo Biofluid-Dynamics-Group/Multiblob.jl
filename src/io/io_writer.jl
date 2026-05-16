@@ -95,7 +95,7 @@ function HDFXDMFWriter(
         _create_extendable_dataset(h5_file, "blob_forces", T, blob_field_size) :
         nothing
     phase_state_selected = :phase_state in config.fields
-    # Phase state per body: pack center_position (3) + orientation (4) per
+    # Phase state per body: pack centre_position (3) + orientation (4) per
     # rigid body. For now we cover RigidBody/RigidSphere only — the field
     # is sized 7 * n_bodies. Extension to heterogeneous bodies follows the
     # phase-DOF generalisation in the body interface.
@@ -131,9 +131,9 @@ function _append_phase_state!(
 )
     for (i, body) in enumerate(workspace.bodies)
         offset = 7 * (i - 1)
-        buffer[offset + 1] = body.center_position[1]
-        buffer[offset + 2] = body.center_position[2]
-        buffer[offset + 3] = body.center_position[3]
+        buffer[offset + 1] = body.centre_position[1]
+        buffer[offset + 2] = body.centre_position[2]
+        buffer[offset + 3] = body.centre_position[3]
         buffer[offset + 4] = body.orientation.q0
         buffer[offset + 5] = body.orientation.qv[1]
         buffer[offset + 6] = body.orientation.qv[2]
@@ -236,7 +236,7 @@ function write_xdmf!(writer::HDFXDMFWriter{T}) where {T<:AbstractFloat}
             println(io, "        </Geometry>")
             if writer.blob_velocities_dataset !== nothing
                 println(io,
-                    "        <Attribute Name=\"blob_velocities\" AttributeType=\"Vector\" Center=\"Node\">"
+                    "        <Attribute Name=\"blob_velocities\" AttributeType=\"Vector\" centre=\"Node\">"
                 )
                 println(io,
                     "          <DataItem Dimensions=\"$n_blobs 3\" NumberType=\"Float\" " *
@@ -250,7 +250,7 @@ function write_xdmf!(writer::HDFXDMFWriter{T}) where {T<:AbstractFloat}
             end
             if writer.blob_forces_dataset !== nothing
                 println(io,
-                    "        <Attribute Name=\"blob_forces\" AttributeType=\"Vector\" Center=\"Node\">"
+                    "        <Attribute Name=\"blob_forces\" AttributeType=\"Vector\" centre=\"Node\">"
                 )
                 println(io,
                     "          <DataItem Dimensions=\"$n_blobs 3\" NumberType=\"Float\" " *

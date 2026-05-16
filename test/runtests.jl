@@ -13,4 +13,5 @@ using Test
     include("test_logging.jl")
     include("test_simulation_builder.jl")
     include("test_multi_body.jl")
+    include("test_prescriptions.jl")
 end

@@ -112,3 +112,109 @@ function _write_source!(
         "and AnalyticSource{_, Tuple{TimeAxis}} are serialisable."
     ))
 end
+
+"""
+    load_prescriptions(path, body_parameters_dict) -> Tuple
+
+Reconstruct a body's per-DOF prescription tuple from the HDF5 file written
+by `save_prescriptions`, after validating the recorded `body_parameters`
+against `body_parameters_dict`. Mirrors the layout in
+specs/data-handling/prescriptions.md §Storage Format.
+
+Throws `ArgumentError` if the recorded and supplied parameter dictionaries
+differ (key-level diff in the message), or if a DOF record uses a
+non-`["time"]` live-axes set (1D-in-time only this pass —
+specs/data-handling/prescriptions.md §Out of Scope).
+
+Records flagged `source_type = "analytic_sampled"` reload as
+`TabulatedSource`: the analytic callable is gone by design.
+"""
+function load_prescriptions(
+    path::AbstractString, body_parameters_dict::AbstractDict,
+)
+    HDF5.h5open(path, "r") do file
+        body_group = file["body"]
+        stored_parameters = TOML.parse(
+            read(HDF5.attributes(body_group)["parameters"]),
+        )
+        _verify_body_parameters(stored_parameters, body_parameters_dict)
+        phase_dof_count = read(HDF5.attributes(body_group)["phase_dof_count"])
+        return tuple(
+            (_read_prescription(file["dof_$(j)"]) for j in 1:phase_dof_count)...,
+        )
+    end
+end
+
+function _verify_body_parameters(
+    stored::AbstractDict, supplied::AbstractDict,
+)
+    stored == supplied && return nothing
+    missing_in_supplied = setdiff(keys(stored), keys(supplied))
+    extra_in_supplied = setdiff(keys(supplied), keys(stored))
+    differing = [
+        key for key in intersect(keys(stored), keys(supplied))
+        if stored[key] != supplied[key]
+    ]
+    sections = String[]
+    if !isempty(missing_in_supplied)
+        push!(sections,
+            "missing in supplied: " *
+            join(sort!(collect(missing_in_supplied)), ", "),
+        )
+    end
+    if !isempty(extra_in_supplied)
+        push!(sections,
+            "extra in supplied: " *
+            join(sort!(collect(extra_in_supplied)), ", "),
+        )
+    end
+    if !isempty(differing)
+        diff_lines = [
+            "$(key): stored=$(repr(stored[key])) supplied=$(repr(supplied[key]))"
+            for key in sort!(differing)
+        ]
+        push!(sections, "differing: " * join(diff_lines, "; "))
+    end
+    throw(ArgumentError(
+        "load_prescriptions: body_parameters mismatch — " *
+        join(sections, " | "),
+    ))
+end
+
+function _read_prescription(group::HDF5.Group)
+    kind = read(HDF5.attributes(group)["kind"])
+    source = _read_source(group)
+    if kind == "phase_velocity"
+        return PrescribedPhaseVelocity(source)
+    elseif kind == "generalised_force"
+        return PrescribedGeneralisedForce(source)
+    else
+        throw(ArgumentError(
+            "load_prescriptions: unknown DOF kind $(repr(kind)); expected " *
+            "\"phase_velocity\" or \"generalised_force\".",
+        ))
+    end
+end
+
+function _read_source(group::HDF5.Group)
+    source_type = read(HDF5.attributes(group)["source_type"])
+    if source_type == "constant"
+        return ConstantSource(read(HDF5.attributes(group)["value"]))
+    elseif source_type == "tabulated" || source_type == "analytic_sampled"
+        live_axes = read(HDF5.attributes(group)["live_axes"])
+        live_axes == ["time"] || throw(ArgumentError(
+            "load_prescriptions: unsupported live_axes $(live_axes); only " *
+            "[\"time\"] is supported in this pass " *
+            "(specs/data-handling/prescriptions.md §Out of Scope).",
+        ))
+        grid = read(group["axes"]["1"])
+        values = read(group["values"])
+        time_axis = range(first(grid), last(grid); length = length(grid))
+        return TabulatedSource(values, time_axis)
+    else
+        throw(ArgumentError(
+            "load_prescriptions: unknown source_type $(repr(source_type)); " *
+            "expected \"constant\", \"tabulated\", or \"analytic_sampled\".",
+        ))
+    end
+end

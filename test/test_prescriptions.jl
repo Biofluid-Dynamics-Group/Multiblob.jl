@@ -208,4 +208,95 @@ using ConstrainedMultiblob
             @test stored_values ≈ [cos(t) for t in time_axis]
         end
     end
+
+    @testset "load_prescriptions round-trips ConstantSource entries" begin
+        T = Float64
+        prescriptions_tuple = (
+            PrescribedPhaseVelocity(ConstantSource(T(2.5))),
+            PrescribedGeneralisedForce(ConstantSource(T(-1.0))),
+            PrescribedGeneralisedForce(ConstantSource(T(0.25))),
+            PrescribedGeneralisedForce(ConstantSource(zero(T))),
+            PrescribedPhaseVelocity(ConstantSource(T(-3.0))),
+            PrescribedGeneralisedForce(ConstantSource(zero(T))),
+        )
+        body = RigidSphere(
+            8, T(2),
+            SVector{3,T}(0, 0, 0), Orientation{T}(),
+            prescriptions_tuple
+        )
+        time_axis = range(zero(T), T(1); step = T(0.1))
+        path = joinpath(mktempdir(), "constant.h5")
+        save_prescriptions(path, body, time_axis)
+
+        loaded = load_prescriptions(path, body_parameters(body))
+
+        @test length(loaded) == 6
+        @test loaded[1] isa PrescribedPhaseVelocity{ConstantSource{T}}
+        @test loaded[2] isa PrescribedGeneralisedForce{ConstantSource{T}}
+        @test loaded[5] isa PrescribedPhaseVelocity{ConstantSource{T}}
+        for j in 1:6
+            @test loaded[j].source.value == prescriptions_tuple[j].source.value
+        end
+    end
+
+    @testset "load_prescriptions round-trips TabulatedSource entries" begin
+        T = Float64
+        sample_axis = range(zero(T), T(2π); length = 33)
+        sample_values = [sin(t) for t in sample_axis]
+        tabulated_source = TabulatedSource(sample_values, sample_axis)
+        zero_source = ConstantSource(zero(T))
+        prescriptions_tuple = (
+            PrescribedPhaseVelocity(tabulated_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+        )
+        body = RigidSphere(
+            6, T(1.5),
+            SVector{3,T}(0, 0, 0), Orientation{T}(),
+            prescriptions_tuple
+        )
+        time_axis = range(zero(T), T(1); step = T(0.1))
+        path = joinpath(mktempdir(), "tabulated.h5")
+        save_prescriptions(path, body, time_axis)
+
+        loaded = load_prescriptions(path, body_parameters(body))
+
+        @test length(loaded) == 6
+        @test loaded[1] isa PrescribedPhaseVelocity{
+            <:TabulatedSource{1, Tuple{TimeAxis}}
+        }
+        @test loaded[2] isa PrescribedGeneralisedForce{ConstantSource{T}}
+        empty_axes = SVector{0,T}()
+        # In-grid query points; round-trip is identity at Float64 noise floor.
+        for query_time in (T(0.137), T(1.041), T(3.42), T(5.91))
+            @test isapprox(
+                evaluate(loaded[1].source, empty_axes, query_time),
+                evaluate(tabulated_source, empty_axes, query_time);
+                atol = T(1e-14),
+            )
+        end
+    end
+
+    @testset "load_prescriptions raises ArgumentError on parameter mismatch" begin
+        T = Float64
+        zero_source = ConstantSource(zero(T))
+        prescriptions_tuple = ntuple(
+            _ -> PrescribedGeneralisedForce(zero_source), Val(6)
+        )
+        body = RigidSphere(
+            8, T(2),
+            SVector{3,T}(0, 0, 0), Orientation{T}(),
+            prescriptions_tuple
+        )
+        time_axis = range(zero(T), T(1); step = T(0.1))
+        path = joinpath(mktempdir(), "mismatch.h5")
+        save_prescriptions(path, body, time_axis)
+
+        corrupted = copy(body_parameters(body))
+        corrupted["radius"] = T(7)
+        @test_throws ArgumentError load_prescriptions(path, corrupted)
+    end
 end

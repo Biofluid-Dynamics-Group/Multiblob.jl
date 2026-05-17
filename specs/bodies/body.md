@@ -84,14 +84,16 @@ and accumulates across however many components the body has.
 
 This action produces generalised forces associated with the body’s local phase DOFs.
 
-The action is **selective**: callers pass the index set of *unknown* (u-type) local
-DOFs alongside the buffer, and the body must compute only the entries the solver
-will consume. For the saddle-point operator, only u-DOF rows of $\mathbf{K}_u^T
-\mathbf{\Lambda}$ enter the residual; computing the prescribed-DOF (k-type) rows
-would be wasted work in mixed-DOF problems and a hot-path cost in larger systems.
-The selective contract lets the body skip blob-level computations whose results
-target only the discarded rows. An empty unknown set is permitted: the body must
-return without modifying the output buffer.
+The action is **selective**: callers pass the index set of local DOFs they want
+computed (`selected_local_dofs`) alongside the buffer, and the body must compute
+only those entries. The contract is partition-agnostic: the saddle-point operator
+passes u-type indices to build the residual; the post-solve reaction-recovery
+step passes k-type indices to build $\mathbf{Q}_k = -\mathbf{K}_k^T
+\mathbf{\Lambda}$. Computing the unselected rows would be wasted work in mixed-DOF
+problems and a hot-path cost in larger systems. The selective contract lets the
+body skip blob-level computations whose results target only the discarded rows.
+An empty selected set is permitted: the body must return without modifying the
+output buffer.
 
 ### Prescriptions
 The body must expose a per-DOF tuple of prescriptions:
@@ -121,6 +123,26 @@ body_parameters(body) -> Dict{String, Any}
 ```
 
 The dictionary lists the parameters the user supplied at construction (e.g. for `RigidSphere`: `kind`, `num_blobs`, `radius`, `seeding`). It is the load-time gatekeeper between a recorded prescription database and a new run that might or might not be geometrically applicable, and it feeds `metadata.toml` at run start. Floating-point geometry hashes are excluded: parameters are physical inputs, not their realisation.
+
+### Phase State Packing
+The body must support packing its current full phase state into a flat output
+buffer (e.g. for the `:phase_state` I/O field — `simulation.h5` schema in
+[io.md](../data-handling/io.md)):
+
+```
+phase_state_count(body) -> Int
+pack_phase_state!(buffer::AbstractVector, body, offset::Int) -> Int
+```
+
+`phase_state_count` is the number of scalars produced by `pack_phase_state!`;
+it is *distinct from* `phase_dof_count` whenever the body's state has more
+scalars than velocity DOFs (e.g. a rigid body packs a 4-component unit
+quaternion for 3 rotational DOFs, giving `phase_state_count = 7` against
+`phase_dof_count = 6`). `pack_phase_state!` writes the body's scalars starting
+at `buffer[offset + 1]` and returns the new offset `offset +
+phase_state_count(body)`, which the caller threads through the next body's
+call. The body chooses the field order; downstream consumers read the layout
+from the body's own specification.
 
 ### Time stepping support
 The body must support updating its persistent state from local phase-velocity information during time integration.

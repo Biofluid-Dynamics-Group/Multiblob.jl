@@ -74,13 +74,19 @@ end
 
 """
     _write_prescribed_generalised_forces!(
-        rhs, body, simulation_time, rhs_index_by_local_dof
+        rhs, assembled_q, body_phase_offset, body, simulation_time,
+        rhs_index_by_local_dof
     ) -> Nothing
 
 Walk the prescription tuple in compile-time-unrolled order; for each u-type
-DOF write `-Q_j` into `rhs` at the precomputed absolute index supplied by
-`rhs_index_by_local_dof` (populated at workspace construction; sentinel 0
-for k-type slots which the walker skips).
+DOF perform two stores:
+
+1. write `-Q_j` into `rhs` at the precomputed absolute index supplied by
+   `rhs_index_by_local_dof` (populated at workspace construction; sentinel 0
+   for k-type slots which the walker skips),
+2. write `+Q_j` into `assembled_q` at `body_phase_offset + j` so the
+   post-solve assembled-Q vector carries the u-type rows without re-evaluating
+   the source — specs/data-handling/prescriptions.md §Reaction-Force Recovery.
 
 Unrolling is via the same Val-recursive idiom as
 `_write_prescribed_velocities_unrolled!` so the runtime tuple lookup
@@ -90,6 +96,8 @@ otherwise force boxed allocations for heterogeneous source kinds.
 """
 @inline function _write_prescribed_generalised_forces!(
     rhs::AbstractVector{T},
+    assembled_q::AbstractVector{T},
+    body_phase_offset::Int,
     body,
     simulation_time::T,
     rhs_index_by_local_dof::AbstractVector{Int}
@@ -97,20 +105,24 @@ otherwise force boxed allocations for heterogeneous source kinds.
     axis_state = prescription_axis_state_vector(body)
     prescriptions_tuple = prescriptions(body)
     _write_prescribed_force_step!(
-        rhs, prescriptions_tuple, axis_state, simulation_time,
-        rhs_index_by_local_dof, Val(length(prescriptions_tuple))
+        rhs, assembled_q, body_phase_offset, prescriptions_tuple,
+        axis_state, simulation_time, rhs_index_by_local_dof,
+        Val(length(prescriptions_tuple))
     )
     return nothing
 end
 
 @inline function _write_prescribed_force_step!(
-    ::AbstractVector, ::Tuple, _, _, ::AbstractVector{Int}, ::Val{0}
+    ::AbstractVector, ::AbstractVector, ::Int, ::Tuple, _, _,
+    ::AbstractVector{Int}, ::Val{0}
 )
     return nothing
 end
 
 @inline function _write_prescribed_force_step!(
     rhs::AbstractVector,
+    assembled_q::AbstractVector,
+    body_phase_offset::Int,
     prescriptions_tuple::Tuple,
     axis_state,
     simulation_time,
@@ -119,12 +131,13 @@ end
 ) where {j}
     prescription = prescriptions_tuple[j]
     if prescription isa PrescribedGeneralisedForce
-        rhs[rhs_index_by_local_dof[j]] =
-            -evaluate(prescription.source, axis_state, simulation_time)
+        value = evaluate(prescription.source, axis_state, simulation_time)
+        rhs[rhs_index_by_local_dof[j]] = -value
+        assembled_q[body_phase_offset + j] = value
     end
     return _write_prescribed_force_step!(
-        rhs, prescriptions_tuple, axis_state, simulation_time,
-        rhs_index_by_local_dof, Val(j - 1)
+        rhs, assembled_q, body_phase_offset, prescriptions_tuple,
+        axis_state, simulation_time, rhs_index_by_local_dof, Val(j - 1)
     )
 end
 
@@ -177,8 +190,12 @@ function advance_timestep!(
         write_blob_positions!(ws.blob_positions, ws.bodies[i], ws.body_blob_ranges[i])
     end
 
-    # Step 2: assemble RHS b = [K_k·ψ̇_k ; -Q_u]
+    # Step 2: assemble RHS b = [K_k·ψ̇_k ; -Q_u]. Also zero the assembled-Q
+    # buffer so stale k-type entries from the previous step cannot leak; the
+    # u-type slots are overwritten by the force walker, k-type slots are
+    # filled by the post-solve adjoint at step 4½ below.
     fill!(ws.rhs, zero(T))
+    fill!(ws.assembled_generalised_forces, zero(T))
     for i in eachindex(ws.bodies)
         body = ws.bodies[i]
 
@@ -193,9 +210,15 @@ function advance_timestep!(
             ws.body_blob_ranges[i]
         )
 
-        # u-type contribution to lower block: -Q_u
+        # u-type contribution to lower block: -Q_u (cached u-type values land
+        # in `assembled_generalised_forces` at the same time, one walk).
         _write_prescribed_generalised_forces!(
-            ws.rhs, body, simulation_time, ws.body_force_rhs_indices[i]
+            ws.rhs,
+            ws.assembled_generalised_forces,
+            first(ws.body_phase_ranges[i]) - 1,
+            body,
+            simulation_time,
+            ws.body_force_rhs_indices[i]
         )
     end
 
@@ -213,6 +236,31 @@ function advance_timestep!(
     # Step 4: extract Λ and ψ̇_u from solution
     copyto!(ws.blob_forces, @view ws.solve_vector[packed_blob_range(ws)])
     copyto!(ws.phase_velocity_u, @view ws.solve_vector[packed_unknown_range(ws)])
+
+    # Step 4½: reaction-force recovery on k-type DOFs. The body's adjoint
+    # accumulates K_k^T·Λ into a scratch buffer; we then scatter the negated
+    # values into the k-type slots of `assembled_generalised_forces` to get
+    # Q_k = -K_k^T·Λ. The u-type slots already hold the cached prescription
+    # values written at step 2 and are left untouched — specs/data-handling/
+    # prescriptions.md §Reaction-Force Recovery.
+    for i in eachindex(ws.bodies)
+        body = ws.bodies[i]
+        known_local = ws.body_known_local_dof_indices[i]
+        isempty(known_local) && continue
+        fill!(ws.local_generalised_force, zero(T))
+        apply_adjoint_kinematics!(
+            ws.local_generalised_force,
+            body,
+            ws.blob_forces,
+            ws.body_blob_ranges[i],
+            known_local
+        )
+        phase_offset = first(ws.body_phase_ranges[i]) - 1
+        for local_dof in known_local
+            ws.assembled_generalised_forces[phase_offset + local_dof] =
+                -ws.local_generalised_force[local_dof]
+        end
+    end
 
     # Step 5: advance each body's state. Reconstruct the full local phase
     # velocity by merging the k-type (prescribed) entries with the u-type

@@ -41,6 +41,16 @@ struct SystemWorkspace{T<:AbstractFloat, Bodies}
     body_unknown_packed_start::Vector{Int}
     n_blobs::Int
     n_unknown_dofs::Int          # d_u
+    # Total local phase DOF count across bodies — d_total = Σ_i d_i. Sizes the
+    # assembled generalised-force buffer and the `:generalised_forces` I/O dataset.
+    total_phase_dof_count::Int
+    # Assembled generalised-force vector (length `total_phase_dof_count`). Filled
+    # each step: u-type slots written by `_write_prescribed_generalised_forces!`
+    # at RHS assembly (the un-negated prescription value); k-type slots written
+    # by `apply_adjoint_kinematics!` on the k-type subset after the GMRES solve
+    # (Q_k = -K_k^T Λ). Read once per output frame by the I/O writer —
+    # specs/data-handling/prescriptions.md §Reaction-Force Recovery.
+    assembled_generalised_forces::Vector{T}
     # Per-step accumulator — reset by `advance_timestep!` at the start of
     # each step, incremented inside the saddle-point operator's
     # `apply_mobility!` call site. Logged by `StepLogger` —
@@ -136,6 +146,7 @@ function SystemWorkspace(bodies::Tuple, ::Type{T}=Float64) where {T<:AbstractFlo
     end
 
     n_solve = 3 * n_blobs + n_unknown_dofs
+    total_phase_dof_count = phase_offset
 
     return SystemWorkspace{T, typeof(bodies)}(
         bodies,
@@ -155,6 +166,8 @@ function SystemWorkspace(bodies::Tuple, ::Type{T}=Float64) where {T<:AbstractFlo
         body_unknown_packed_start,
         n_blobs,
         n_unknown_dofs,
+        total_phase_dof_count,
+        zeros(T, total_phase_dof_count),  # assembled_generalised_forces
         Base.RefValue{UInt64}(0)
     )
 end

@@ -51,16 +51,18 @@ function apply_kinematics! end
         body::AbstractBody,
         blob_forces::AbstractVector,
         assigned_blob_range,
-        unknown_local_dofs::AbstractVector{Int}
+        selected_local_dofs::AbstractVector{Int}
     ) -> Nothing
 
 Accumulate the local adjoint-kinematic action into `generalised_force` from `blob_forces`,
-but only for the local-DOF indices listed in `unknown_local_dofs`.
+but only for the local-DOF indices listed in `selected_local_dofs`.
 
 The accumulate (`+=`) semantics allow multi-body superposition — specs/bodies/body.md
-§Adjoint kinematics. The selective-DOF contract lets the solver skip any computation
-that would be discarded for prescribed-velocity (k-type) DOFs in mixed-DOF problems;
-implementations may return early if `unknown_local_dofs` is empty.
+§Adjoint kinematics. The body interface is partition-agnostic: the caller decides
+which DOF subset to compute. The saddle-point operator passes u-type indices to
+build the saddle-point lower block; the post-solve reaction-recovery step passes
+k-type indices to build Q_k = -K_k^T Λ. Implementations may return early if
+`selected_local_dofs` is empty.
 """
 function apply_adjoint_kinematics! end
 
@@ -105,6 +107,28 @@ Return the body's physical, constructive inputs as a TOML-compatible dictionary
 Used at run-start to gate prescription reuse and to feed `metadata.toml`.
 """
 function body_parameters end
+
+"""
+    phase_state_count(body::AbstractBody) -> Int
+
+Return the number of scalars that pack the body's full phase state into a flat
+buffer — specs/bodies/body.md §Phase State Packing. Distinct from
+`phase_dof_count`: a rigid body has 6 velocity DOFs (`phase_dof_count`) but 7
+state scalars (`phase_state_count = 3 + 4` for centre position + quaternion).
+Body-specific layout; queried at I/O setup time to size the per-frame buffer.
+"""
+function phase_state_count end
+
+"""
+    pack_phase_state!(buffer::AbstractVector, body::AbstractBody, offset::Int) -> Int
+
+Write `phase_state_count(body)` scalars representing the body's current phase
+state into `buffer[offset + 1 : offset + phase_state_count(body)]`, returning
+the new offset `offset + phase_state_count(body)`. The caller chains the
+returned value into the next body's pack call —
+specs/bodies/body.md §Phase State Packing.
+"""
+function pack_phase_state! end
 
 """
     update_state!(body::AbstractBody, phase_velocity::AbstractVector, dt::Real) -> Nothing

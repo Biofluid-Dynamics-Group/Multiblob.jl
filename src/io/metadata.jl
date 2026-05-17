@@ -14,14 +14,7 @@ function write_metadata!(
     t_end::Real,
     gmres_kwargs::NamedTuple
 )
-    bodies_summary = [
-        Dict(
-            "type" => string(typeof(body).name.name),
-            "blob_count" => blob_count(body),
-            "phase_dof_count" => phase_dof_count(body)
-        )
-        for body in sim.workspace.bodies
-    ]
+    bodies_summary = [body_parameters(body) for body in sim.workspace.bodies]
     metadata = Dict(
         "run" => Dict(
             "simulation_name" => writer.config.simulation_name,

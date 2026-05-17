@@ -1,5 +1,7 @@
+using HDF5
 using StaticArrays
 using Test
+using TOML
 
 using ConstrainedMultiblob
 
@@ -102,5 +104,108 @@ using ConstrainedMultiblob
             phase_velocity=SVector{6,T}(0, 0, 0, 0, 0, 0),
             generalised_force=SVector{6,T}(0, 0, 0, 0, 0, 0)
         )
+    end
+
+    @testset "save_prescriptions round-trips ConstantSource entries" begin
+        T = Float64
+        prescriptions_tuple = (
+            PrescribedPhaseVelocity(ConstantSource(T(2.5))),
+            PrescribedGeneralisedForce(ConstantSource(T(-1.0))),
+            PrescribedGeneralisedForce(ConstantSource(zero(T))),
+            PrescribedGeneralisedForce(ConstantSource(zero(T))),
+            PrescribedGeneralisedForce(ConstantSource(zero(T))),
+            PrescribedGeneralisedForce(ConstantSource(zero(T))),
+        )
+        body = RigidSphere(
+            8, T(2),
+            SVector{3,T}(0, 0, 0), Orientation{T}(),
+            prescriptions_tuple
+        )
+        time_axis = range(zero(T), T(1); step = T(0.1))
+        path = joinpath(mktempdir(), "constant.h5")
+        save_prescriptions(path, body, time_axis)
+
+        HDF5.h5open(path, "r") do file
+            @test read(HDF5.attributes(file["body"])["type"]) == "RigidBody"
+            params = TOML.parse(read(HDF5.attributes(file["body"])["parameters"]))
+            @test params["kind"] == "RigidSphere"
+            @test params["num_blobs"] == 8
+            @test read(HDF5.attributes(file["body"])["phase_dof_count"]) == 6
+            @test read(HDF5.attributes(file["body"])["prescription_axis_count"]) == 0
+
+            @test read(HDF5.attributes(file["dof_1"])["kind"]) == "phase_velocity"
+            @test read(HDF5.attributes(file["dof_1"])["source_type"]) == "constant"
+            @test read(HDF5.attributes(file["dof_1"])["value"]) == T(2.5)
+
+            @test read(HDF5.attributes(file["dof_2"])["kind"]) == "generalised_force"
+            @test read(HDF5.attributes(file["dof_2"])["source_type"]) == "constant"
+            @test read(HDF5.attributes(file["dof_2"])["value"]) == T(-1.0)
+        end
+    end
+
+    @testset "save_prescriptions round-trips TabulatedSource entries" begin
+        T = Float64
+        sample_axis = range(zero(T), T(2π); length = 33)
+        sample_values = [sin(t) for t in sample_axis]
+        tabulated_source = TabulatedSource(sample_values, sample_axis)
+        zero_source = ConstantSource(zero(T))
+        prescriptions_tuple = (
+            PrescribedPhaseVelocity(tabulated_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+        )
+        body = RigidSphere(
+            6, T(1.5),
+            SVector{3,T}(0, 0, 0), Orientation{T}(),
+            prescriptions_tuple
+        )
+        time_axis = range(zero(T), T(1); step = T(0.1))
+        path = joinpath(mktempdir(), "tabulated.h5")
+        save_prescriptions(path, body, time_axis)
+
+        HDF5.h5open(path, "r") do file
+            @test read(HDF5.attributes(file["dof_1"])["source_type"]) == "tabulated"
+            @test read(HDF5.attributes(file["dof_1"])["original"]) == "user_tabulated"
+            @test read(HDF5.attributes(file["dof_1"])["live_axes"]) == ["time"]
+            stored_axis = read(file["dof_1"]["axes"]["1"])
+            stored_values = read(file["dof_1"]["values"])
+            @test stored_axis ≈ collect(sample_axis)
+            @test stored_values ≈ sample_values
+        end
+    end
+
+    @testset "save_prescriptions samples AnalyticSource onto time_axis" begin
+        T = Float64
+        analytic_source = AnalyticSource((axes, t) -> cos(t))
+        zero_source = ConstantSource(zero(T))
+        prescriptions_tuple = (
+            PrescribedPhaseVelocity(analytic_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+        )
+        body = RigidSphere(
+            6, T(1),
+            SVector{3,T}(0, 0, 0), Orientation{T}(),
+            prescriptions_tuple
+        )
+        time_axis = range(zero(T), T(π); length = 17)
+        path = joinpath(mktempdir(), "analytic.h5")
+        save_prescriptions(path, body, time_axis)
+
+        HDF5.h5open(path, "r") do file
+            @test read(HDF5.attributes(file["dof_1"])["source_type"]) == "analytic_sampled"
+            @test read(HDF5.attributes(file["dof_1"])["original"]) == "analytic"
+            @test read(HDF5.attributes(file["dof_1"])["live_axes"]) == ["time"]
+            stored_axis = read(file["dof_1"]["axes"]["1"])
+            stored_values = read(file["dof_1"]["values"])
+            @test stored_axis ≈ collect(time_axis)
+            @test stored_values ≈ [cos(t) for t in time_axis]
+        end
     end
 end

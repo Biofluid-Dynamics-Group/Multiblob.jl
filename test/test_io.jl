@@ -144,6 +144,36 @@ end
         end
     end
 
+    @testset ":generalised_forces field round-trips through HDF5" begin
+        base_directory = mktempdir()
+        _, workspace = _build_io_test_workspace(T)
+        config = IOConfig(
+            "gforces";
+            output_directory = base_directory,
+            stride = 1,
+            fields = (:generalised_forces,)
+        )
+        writer = HDFXDMFWriter(config, workspace)
+        d_total = workspace.total_phase_dof_count
+
+        # Frame 0 — write a known pattern into the assembled buffer.
+        workspace.assembled_generalised_forces .= T.(1:d_total)
+        write_frame!(writer, T(0))
+
+        # Frame 1 — different pattern.
+        workspace.assembled_generalised_forces .= T.((1:d_total) .* 10)
+        write_frame!(writer, T(0.05))
+
+        close(writer)
+
+        HDF5.h5open(joinpath(base_directory, "gforces", "simulation.h5"), "r") do file
+            @test "generalised_forces" in keys(file)
+            @test size(file["generalised_forces"]) == (d_total, 2)
+            @test file["generalised_forces"][:, 1] ≈ T.(1:d_total)
+            @test file["generalised_forces"][:, 2] ≈ T.((1:d_total) .* 10)
+        end
+    end
+
     @testset "XDMF emits numeric Time values matching simulation times" begin
         base_directory = mktempdir()
         config = IOConfig(

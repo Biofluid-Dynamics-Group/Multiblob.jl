@@ -28,6 +28,7 @@ mutable struct HDFXDMFWriter{
     blob_velocities_dataset::Union{Nothing, HDF5.Dataset}
     blob_forces_dataset::Union{Nothing, HDF5.Dataset}
     phase_state_dataset::Union{Nothing, HDF5.Dataset}
+    generalised_forces_dataset::Union{Nothing, HDF5.Dataset}
 
     # Per-frame simulation times, appended in `write_frame!`. Used by
     # `write_xdmf!` to emit numeric `<Time Value="…" />` entries that
@@ -95,16 +96,21 @@ function HDFXDMFWriter(
         _create_extendable_dataset(h5_file, "blob_forces", T, blob_field_size) :
         nothing
     phase_state_selected = :phase_state in config.fields
-    # Phase state per body: pack centre_position (3) + orientation (4) per
-    # rigid body. For now we cover RigidBody/RigidSphere only — the field
-    # is sized 7 * n_bodies. Extension to heterogeneous bodies follows the
-    # phase-DOF generalisation in the body interface.
-    phase_state_size = 7 * length(workspace.bodies)
+    # Phase state per body: each body declares its packed-state size via
+    # `phase_state_count`. The writer sums them to size the per-frame buffer;
+    # `_append_phase_state!` dispatches into each body's `pack_phase_state!`.
+    phase_state_size = sum(phase_state_count(body) for body in workspace.bodies)
     phase_state_dataset = phase_state_selected ?
         _create_extendable_dataset(h5_file, "phase_state", T, phase_state_size) :
         nothing
     phase_state_buffer = phase_state_selected ?
         Vector{T}(undef, phase_state_size) :
+        nothing
+
+    generalised_forces_dataset = :generalised_forces in config.fields ?
+        _create_extendable_dataset(
+            h5_file, "generalised_forces", T, workspace.total_phase_dof_count
+        ) :
         nothing
 
     return HDFXDMFWriter{T,N,typeof(workspace)}(
@@ -114,6 +120,7 @@ function HDFXDMFWriter(
         blob_velocities_dataset,
         blob_forces_dataset,
         phase_state_dataset,
+        generalised_forces_dataset,
         T[],
         phase_state_buffer,
         0, 0
@@ -129,15 +136,9 @@ end
 function _append_phase_state!(
     dataset::HDF5.Dataset, buffer::Vector, workspace, frame::Int
 )
-    for (i, body) in enumerate(workspace.bodies)
-        offset = 7 * (i - 1)
-        buffer[offset + 1] = body.centre_position[1]
-        buffer[offset + 2] = body.centre_position[2]
-        buffer[offset + 3] = body.centre_position[3]
-        buffer[offset + 4] = body.orientation.q0
-        buffer[offset + 5] = body.orientation.qv[1]
-        buffer[offset + 6] = body.orientation.qv[2]
-        buffer[offset + 7] = body.orientation.qv[3]
+    offset = 0
+    for body in workspace.bodies
+        offset = pack_phase_state!(buffer, body, offset)
     end
     HDF5.set_extent_dims(dataset, (length(buffer), frame))
     dataset[:, frame] = buffer
@@ -175,6 +176,13 @@ function write_frame!(
     if writer.phase_state_dataset !== nothing
         _append_phase_state!(
             writer.phase_state_dataset, writer.phase_state_buffer, workspace, frame
+        )
+    end
+    if writer.generalised_forces_dataset !== nothing
+        _append_blob_field!(
+            writer.generalised_forces_dataset,
+            workspace.assembled_generalised_forces,
+            frame
         )
     end
     return nothing

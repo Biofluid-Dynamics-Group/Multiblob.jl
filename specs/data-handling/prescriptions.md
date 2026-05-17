@@ -381,7 +381,14 @@ first timestep regardless of source kinds. The file lives at
 {output_directory}/{simulation_name}/prescriptions/body_<i>.h5
 ```
 
-alongside `simulation.h5`. Per-source strategy:
+alongside `simulation.h5`. The serialisation verb is
+
+```
+save_prescriptions(path::AbstractString, body, time_axis::AbstractRange) -> Nothing
+```
+
+The caller (typically `run!`) builds `time_axis` from its own scheduler state;
+the body owns its phase-axis bounds. Per-source strategy:
 
 - `ConstantSource` writes its scalar attribute. No grid.
 - `TabulatedSource` is copied verbatim. The `original` attribute is
@@ -389,9 +396,10 @@ alongside `simulation.h5`. Per-source strategy:
   origin record).
 - `AnalyticSource` is sampled on a default grid and written as a
   tabulated record with `original = "analytic"`. Default grid:
-  - time axis (when `TimeAxis() ∈ LiveAxes`):
-    `range(sim.time[], t_end, step = dt)` derived from
-    `TimeConfig.dt`, the run's `t_end`, and the initial simulation time,
+  - time axis (when `TimeAxis() ∈ LiveAxes`): the `time_axis` argument
+    passed to `save_prescriptions`. `run!` builds this as
+    `range(sim.time[], t_end; step = dt)` derived from
+    `TimeConfig.dt`, the run's `t_end`, and the initial simulation time.
   - phase-state axis $j$ (when `PhaseStateAxis{j}() ∈ LiveAxes`): 256
     samples on `prescription_axis_bounds(body)[j]`.
 
@@ -421,9 +429,16 @@ This yields the reaction rows $\mathbf{Q}_k = -\mathbf{K}_k^\top
 via the adjoint: the saddle-point lower block enforces $-\mathbf{K}_u^\top
 \mathbf{\Lambda} = -\mathbf{Q}_u$ at convergence, so the values are
 already known from the prescription evaluated at RHS-assembly time.
-Assembly of the full output vector merges the freshly computed k-type
-entries with the u-type entries cached during RHS assembly. The output
-is an HDF5 dataset of shape $(d, n_{\text{frames}})$ in the same
+
+Storage: the workspace carries an `assembled_generalised_forces` buffer of
+length $\sum_i d_i$. Each step, the buffer is zeroed at RHS-assembly time;
+`_write_prescribed_generalised_forces!` writes u-type values into their slots
+during the same tuple walk that writes `-Q_u` into the saddle-point RHS;
+post-solve, `apply_adjoint_kinematics!` on each body's k-type subset
+accumulates $K_k^\top \Lambda$ into a per-body scratch buffer which is then
+scattered (negated) into the assembled buffer's k-type slots. The per-body
+offset into the assembled buffer is `first(body_phase_ranges[i]) - 1`. The
+output is an HDF5 dataset of shape $(d, n_{\text{frames}})$ in the same
 `simulation.h5` as the rest of the spatial fields ([io.md](io.md)).
 
 The post-run helper `extract_prescriptions(simulation_h5_path,

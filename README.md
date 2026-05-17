@@ -23,3 +23,7 @@ This repository follows specifications that are documented in Markdown because o
 - `specs/`: Computational specifications for the code.
 - `src/`: Source code
 - `test/`: Tests
+
+## LLM assistance
+
+This repository was written with assistance of `claude-4.7-opus` and `claude-4.6-sonnet` using spec-driven agentic development. [CLAUDE.md](CLAUDE.md) serves as agentic guidance for this project.

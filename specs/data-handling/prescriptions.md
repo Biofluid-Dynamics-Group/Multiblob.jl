@@ -464,6 +464,13 @@ internal phase-state coordinate rather than of wall-clock time.
 - A binary replacement for `metadata.toml`. TOML stays;
   `body_parameters` populates it.
 - Efficient runtime loop for large $d$ expected in composite bodies: take advantage of fast Julia looping for this.
+- Non-uniform sample grids on `TabulatedSource`. Save and load both assume a
+  uniform-stride sample grid: the on-disk representation is a collected
+  `AbstractRange`, and `load_prescriptions` reconstructs the axis as
+  `range(first, last; length)`. A stored axis with non-uniform spacing
+  would silently lose stride information on reload. Support for irregular
+  grids would require an `Interpolations.Gridded` variant and is deferred
+  until a body whose phase-state grid is naturally non-uniform appears.
 
 ## References
 

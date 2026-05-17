@@ -14,6 +14,7 @@ include("utils/orientation.jl")
 include("utils/array_layout.jl")
 include("bodies/body.jl")
 include("prescriptions/prescription.jl")
+include("prescriptions/io.jl")
 include("bodies/rigid_body.jl")
 include("bodies/rigid_sphere.jl")
 include("mobility/abstract_mobility.jl")
@@ -64,9 +65,12 @@ export Orientation,
     restart_history!,
     blob_count,
     phase_dof_count,
+    phase_state_count,
+    pack_phase_state!,
     write_blob_positions!,
     apply_kinematics!,
     apply_adjoint_kinematics!,
+    save_prescriptions,
     AbstractPrescription,
     PrescribedPhaseVelocity,
     PrescribedGeneralisedForce,

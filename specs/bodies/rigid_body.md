@@ -115,6 +115,23 @@ For a rigid body, the persistent phase state is captured by `centre_position` an
 
 The tuple is stored as a struct field whose concrete `NTuple` type appears in the body's type parameters. Each tuple slot's source carries its own concrete type parameter as well (matching the existing pattern for prescribed-callable fields). This yields full specialisation through the call chain: evaluating any prescription source from a typed `RigidBody` is allocation-free and statically resolved, with no runtime dispatch on either the tag (k vs u) or the source kind (constant / analytic / tabulated).
 
+## Phase State Packing
+
+A rigid body packs 7 scalars per call: the 3 components of `centre_position`,
+followed by `orientation.q0` (the quaternion scalar part), followed by the 3
+components of `orientation.qv` (the quaternion vector part):
+
+```
+phase_state_count(::RigidBody) = 7
+pack_phase_state!(buffer, body, offset) -> offset + 7
+```
+
+The 7 ≠ 6 = `phase_dof_count(body)` because the rotational state is carried as a
+unit quaternion (4 components) rather than as a 3-vector. The I/O layer uses
+this method to size and fill the per-frame phase-state buffer
+([io.md](../data-handling/io.md)) without reaching into the body's fields
+directly.
+
 ## State Update
 
 A rigid body owns its persistent state, including:

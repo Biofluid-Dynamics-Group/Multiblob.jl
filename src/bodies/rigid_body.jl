@@ -119,27 +119,27 @@ end
 """
     apply_adjoint_kinematics!(
         generalised_force, body::RigidBody, blob_forces,
-        assigned_blob_range, unknown_local_dofs
+        assigned_blob_range, selected_local_dofs
     ) -> Nothing
 
 Accumulate the adjoint-kinematic action into `generalised_force` from the flat array
-`blob_forces`, restricted to the local-DOF indices listed in `unknown_local_dofs`.
+`blob_forces`, restricted to the local-DOF indices listed in `selected_local_dofs`.
 
 Adjoint map: F = Σλ^α (DOFs 1:3), T = Σ(x^α-x₀)×λ^α (DOFs 4:6) —
 specs/bodies/rigid_body.md §Adjoint Map. The two 3-vector blocks are computed
-independently: the function skips the force sum when no unknown DOF lies in 1:3
-and skips the torque sum when no unknown DOF lies in 4:6, so mixed-DOF problems
-do not pay for entries the solver would discard.
+independently: the function skips the force sum when no selected DOF lies in 1:3
+and skips the torque sum when no selected DOF lies in 4:6, so mixed-DOF problems
+do not pay for entries the caller would discard.
 """
 function apply_adjoint_kinematics!(
     generalised_force::AbstractVector,
     body::RigidBody{T},
     blob_forces::AbstractVector,
     assigned_blob_range,
-    unknown_local_dofs::AbstractVector{Int}
+    selected_local_dofs::AbstractVector{Int}
 ) where {T <: AbstractFloat}
-    compute_force = any(d -> 1 <= d <= 3, unknown_local_dofs)
-    compute_torque = any(d -> 4 <= d <= 6, unknown_local_dofs)
+    compute_force = any(d -> 1 <= d <= 3, selected_local_dofs)
+    compute_torque = any(d -> 4 <= d <= 6, selected_local_dofs)
     (compute_force || compute_torque) || return nothing
     for (α, global_blob_index) in enumerate(assigned_blob_range)
         blob_force = SVector{3,T}(@view(blob_forces[blob_range(global_blob_index)]))
@@ -185,6 +185,36 @@ Return the body's stored physical-parameter dictionary —
 specs/data-handling/prescriptions.md §Body Parameters and Validation.
 """
 body_parameters(body::RigidBody) = body.parameters
+
+"""
+    phase_state_count(::RigidBody) -> Int
+
+Return 7: 3 scalars for `centre_position` + 4 scalars for the unit quaternion
+(`orientation.q0` then `orientation.qv[1:3]`) — specs/bodies/rigid_body.md
+§Phase State Packing.
+"""
+phase_state_count(::RigidBody) = 7
+
+"""
+    pack_phase_state!(buffer, body::RigidBody, offset) -> Int
+
+Pack the rigid body's phase state into a flat buffer starting at `offset + 1`:
+indices 1:3 receive `centre_position`, index 4 receives `orientation.q0`,
+indices 5:7 receive `orientation.qv`. Returns `offset + 7` —
+specs/bodies/rigid_body.md §Phase State Packing.
+"""
+function pack_phase_state!(
+    buffer::AbstractVector, body::RigidBody, offset::Int
+)
+    buffer[offset + 1] = body.centre_position[1]
+    buffer[offset + 2] = body.centre_position[2]
+    buffer[offset + 3] = body.centre_position[3]
+    buffer[offset + 4] = body.orientation.q0
+    buffer[offset + 5] = body.orientation.qv[1]
+    buffer[offset + 6] = body.orientation.qv[2]
+    buffer[offset + 7] = body.orientation.qv[3]
+    return offset + 7
+end
 
 """
     update_state!(body::RigidBody, phase_velocity, dt) -> Nothing

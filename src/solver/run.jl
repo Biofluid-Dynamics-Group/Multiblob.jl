@@ -52,6 +52,7 @@ function run!(
 
     if sim.io !== nothing
         write_metadata!(sim.io, sim, dt, t_target, NamedTuple(gmres_kwargs))
+        _save_run_start_prescriptions(sim, dt, t_target)
         write_frame!(sim.io, sim.time[])
     end
 
@@ -89,6 +90,19 @@ function run!(
             close(sim.logger)
         end
         sim.io !== nothing && close(sim.io)
+    end
+    return nothing
+end
+
+function _save_run_start_prescriptions(
+    sim::Simulation{T}, dt::T, t_target::T
+) where {T<:AbstractFloat}
+    prescriptions_dir = joinpath(sim.io.run_directory, "prescriptions")
+    mkpath(prescriptions_dir)
+    time_axis = range(sim.time[], t_target; step = dt)
+    for (i, body) in enumerate(sim.workspace.bodies)
+        path = joinpath(prescriptions_dir, "body_$(i).h5")
+        save_prescriptions(path, body, time_axis)
     end
     return nothing
 end

@@ -14,4 +14,5 @@ using Test
     include("test_simulation_builder.jl")
     include("test_multi_body.jl")
     include("test_prescriptions.jl")
+    include("test_frame_consistency.jl")
 end

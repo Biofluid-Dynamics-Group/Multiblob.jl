@@ -299,4 +299,311 @@ using ConstrainedMultiblob
         corrupted["radius"] = T(7)
         @test_throws ArgumentError load_prescriptions(path, corrupted)
     end
+
+    @testset "extract_prescriptions rejects non-TimeAxis axes" begin
+        T = Float64
+        sim_h5 = joinpath(mktempdir(), "simulation.h5")
+        # File need not exist: the axes guard runs before any I/O.
+        params = Dict{String, Any}("kind" => "RigidSphere")
+        @test_throws ArgumentError extract_prescriptions(
+            sim_h5, 1, params; axes = (PhaseStateAxis{1}(),),
+        )
+    end
+
+    @testset "extract_prescriptions raises on body_parameters mismatch" begin
+        T = Float64
+        run_dir = mktempdir()
+        mkpath(joinpath(run_dir, "prescriptions"))
+        zero_source = ConstantSource(zero(T))
+        body = RigidSphere(
+            8, T(2),
+            SVector{3,T}(0, 0, 0), Orientation{T}(),
+            ntuple(_ -> PrescribedGeneralisedForce(zero_source), Val(6)),
+        )
+        time_axis = range(zero(T), T(1); step = T(0.1))
+        save_prescriptions(
+            joinpath(run_dir, "prescriptions", "body_1.h5"), body, time_axis,
+        )
+
+        corrupted = copy(body_parameters(body))
+        corrupted["radius"] = T(7)
+        @test_throws ArgumentError extract_prescriptions(
+            joinpath(run_dir, "simulation.h5"), 1, corrupted,
+        )
+    end
+
+    # Shared helper for the extraction round-trip tests: configures a one-body
+    # simulation that records :generalised_forces, runs to t_end, and returns
+    # both the run directory and the body so individual tests can replay the
+    # extraction step.
+    function _extract_run_one_body(T::Type, run_name::AbstractString)
+        base_directory = mktempdir()
+        num_blobs = 12
+        sphere_radius = T(0.6) * sqrt(T(num_blobs))
+        zero_source = ConstantSource(zero(T))
+        # DOF 1 prescribed (k-type), rest force-free (u-type). DOF 1's row in
+        # generalised_forces will carry the recovered Q_k; the others carry the
+        # cached u-type values (zero).
+        prescriptions_tuple = (
+            PrescribedPhaseVelocity(ConstantSource(T(0.5))),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+        )
+        body = RigidSphere(
+            num_blobs, sphere_radius,
+            SVector{3,T}(0, 0, 0), Orientation{T}(),
+            prescriptions_tuple,
+        )
+        physics = PhysicsConfig(bodies = (body,), mobility = RPYMobility{T}())
+        solver = SolverConfig{T}(gmres_reltol = T(1e-8), gmres_maxiter = 200)
+        time_config = TimeConfig(ExplicitEulerIntegrator(), T(0.001))
+        io_config = IOConfig(
+            run_name;
+            output_directory = base_directory,
+            stride = 1,
+            fields = (:generalised_forces,),
+        )
+        sim = Simulation(physics, solver, time_config, io_config)
+        run!(sim, T(0.005); show_progress = false)
+        return base_directory, run_name, body
+    end
+
+    @testset "extract_prescriptions reproduces recorded generalised_forces" begin
+        T = Float64
+        base_directory, run_name, body = _extract_run_one_body(T, "extract_one")
+        sim_h5 = joinpath(base_directory, run_name, "simulation.h5")
+        params = body_parameters(body)
+
+        extract_prescriptions(sim_h5, 1, params)
+
+        default_output = joinpath(
+            base_directory, run_name, "prescriptions_measured", "body_1.h5",
+        )
+        @test isfile(default_output)
+
+        loaded = load_prescriptions(default_output, params)
+        @test length(loaded) == phase_dof_count(body)
+        for entry in loaded
+            @test entry isa PrescribedGeneralisedForce
+            @test entry.source isa TabulatedSource{1, Tuple{TimeAxis}}
+        end
+
+        # Bit-for-bit round-trip is on the stored `values` dataset, not on
+        # spline evaluations at knots: cubic-spline coefficient assembly
+        # gives ~1 ULP slack at the knots themselves, even though the
+        # spline definition is interpolating in exact arithmetic. The
+        # contract `extract_prescriptions` promises is that the recorded
+        # Q rows are written verbatim into the output file.
+        recorded_times, recorded_q = HDF5.h5open(sim_h5, "r") do file
+            (read(file["time"]), read(file["generalised_forces"]))
+        end
+        recorded_range = range(
+            T(first(recorded_times)), T(last(recorded_times));
+            length = length(recorded_times),
+        )
+        HDF5.h5open(default_output, "r") do file
+            for j in 1:phase_dof_count(body)
+                stored_values = read(file["dof_$(j)"]["values"])
+                stored_axis = read(file["dof_$(j)"]["axes"]["1"])
+                # `atol = 1e-13` rather than the 1e-14 noise floor: the
+                # writer reconstructs `values` by evaluating the spline at
+                # its own knots (`_write_source!` on `TabulatedSource`),
+                # which adds ~1 ULP of slack per knot on top of the recorded
+                # data — TabulatedSource does not retain the original samples.
+                @test isapprox(stored_values, recorded_q[j, :]; atol = T(1e-13))
+                @test stored_axis ≈ collect(recorded_range)
+            end
+        end
+    end
+
+    @testset "extract_prescriptions slices the second body's rows" begin
+        T = Float64
+        base_directory = mktempdir()
+        num_blobs = 12
+        sphere_radius = T(0.6) * sqrt(T(num_blobs))
+        zero_source = ConstantSource(zero(T))
+        # Body 1: prescribed velocity on DOF 1; rest force-free at zero.
+        b1_prescriptions = (
+            PrescribedPhaseVelocity(ConstantSource(T(0.3))),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+        )
+        # Body 2: prescribed velocity on DOF 2 (different DOF) at different
+        # magnitude — gives a Q signature distinguishable from body 1.
+        b2_prescriptions = (
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedPhaseVelocity(ConstantSource(T(-0.7))),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+            PrescribedGeneralisedForce(zero_source),
+        )
+        body1 = RigidSphere(
+            num_blobs, sphere_radius,
+            SVector{3,T}(-3, 0, 0), Orientation{T}(),
+            b1_prescriptions,
+        )
+        body2 = RigidSphere(
+            num_blobs, sphere_radius,
+            SVector{3,T}(3, 0, 0), Orientation{T}(),
+            b2_prescriptions,
+        )
+        physics = PhysicsConfig(
+            bodies = (body1, body2), mobility = RPYMobility{T}(),
+        )
+        solver = SolverConfig{T}(gmres_reltol = T(1e-8), gmres_maxiter = 200)
+        time_config = TimeConfig(ExplicitEulerIntegrator(), T(0.001))
+        io_config = IOConfig(
+            "extract_two";
+            output_directory = base_directory,
+            stride = 1,
+            fields = (:generalised_forces,),
+        )
+        sim = Simulation(physics, solver, time_config, io_config)
+        run!(sim, T(0.003); show_progress = false)
+
+        sim_h5 = joinpath(base_directory, "extract_two", "simulation.h5")
+        extract_prescriptions(sim_h5, 2, body_parameters(body2))
+
+        default_output = joinpath(
+            base_directory, "extract_two",
+            "prescriptions_measured", "body_2.h5",
+        )
+        @test isfile(default_output)
+
+        # The second body's rows live in indices 7:12 of the global Q vector
+        # (body1 has phase_dof_count = 6). The output file's stored values
+        # must match THAT slice, not the body 1 slice.
+        recorded_q = HDF5.h5open(sim_h5, "r") do file
+            read(file["generalised_forces"])
+        end
+        body2_rows = recorded_q[7:12, :]
+        body1_rows = recorded_q[1:6, :]
+        HDF5.h5open(default_output, "r") do file
+            for j in 1:6
+                stored_values = read(file["dof_$(j)"]["values"])
+                @test isapprox(stored_values, body2_rows[j, :]; atol = T(1e-13))
+            end
+            # Cross-body sanity: body 1's prescribed DOF (1) carries a large
+            # reaction-force signal; body 2's DOF 1 is force-free at zero. If
+            # the helper had read from offset 0 instead of offset 6, the
+            # stored values for DOF 1 would match body 1's row, not body 2's.
+            stored_dof1 = read(file["dof_1"]["values"])
+            @test !isapprox(stored_dof1, body1_rows[1, :]; atol = T(1e-6))
+        end
+    end
+
+    @testset "extract_prescriptions writes original = \"measured\"" begin
+        T = Float64
+        base_directory, run_name, body = _extract_run_one_body(T, "extract_flag")
+        sim_h5 = joinpath(base_directory, run_name, "simulation.h5")
+        params = body_parameters(body)
+
+        extract_prescriptions(sim_h5, 1, params)
+        default_output = joinpath(
+            base_directory, run_name, "prescriptions_measured", "body_1.h5",
+        )
+
+        HDF5.h5open(default_output, "r") do file
+            for j in 1:phase_dof_count(body)
+                @test read(HDF5.attributes(file["dof_$(j)"])["original"]) ==
+                    "measured"
+                @test read(HDF5.attributes(file["dof_$(j)"])["kind"]) ==
+                    "generalised_force"
+            end
+        end
+    end
+
+    @testset "extract_prescriptions honours output_path override" begin
+        T = Float64
+        base_directory, run_name, body = _extract_run_one_body(T, "extract_path")
+        sim_h5 = joinpath(base_directory, run_name, "simulation.h5")
+
+        custom_dir = mktempdir()
+        custom_output = joinpath(custom_dir, "custom_name.h5")
+        extract_prescriptions(
+            sim_h5, 1, body_parameters(body);
+            output_path = custom_output,
+        )
+        @test isfile(custom_output)
+        @test !isfile(joinpath(
+            base_directory, run_name,
+            "prescriptions_measured", "body_1.h5",
+        ))
+        # File at the custom path is still load-roundtripable.
+        loaded = load_prescriptions(custom_output, body_parameters(body))
+        @test length(loaded) == phase_dof_count(body)
+    end
+
+    @testset "extract_prescriptions rejects n_samples above recorded count" begin
+        T = Float64
+        base_directory, run_name, body = _extract_run_one_body(T, "extract_up")
+        sim_h5 = joinpath(base_directory, run_name, "simulation.h5")
+
+        recorded_count = HDF5.h5open(sim_h5, "r") do file
+            length(read(file["time"]))
+        end
+        try
+            extract_prescriptions(
+                sim_h5, 1, body_parameters(body);
+                n_samples = recorded_count + 1,
+            )
+            @test false  # unreachable
+        catch err
+            @test err isa ArgumentError
+            @test occursin("upsampling", err.msg)
+        end
+    end
+
+    @testset "extract_prescriptions downsamples to a coarser grid" begin
+        T = Float64
+        base_directory, run_name, body = _extract_run_one_body(T, "extract_down")
+        sim_h5 = joinpath(base_directory, run_name, "simulation.h5")
+
+        recorded_times, recorded_q = HDF5.h5open(sim_h5, "r") do file
+            (read(file["time"]), read(file["generalised_forces"]))
+        end
+        n_recorded = length(recorded_times)
+        target = max(2, n_recorded ÷ 2)
+        custom_output = joinpath(mktempdir(), "down.h5")
+        extract_prescriptions(
+            sim_h5, 1, body_parameters(body);
+            output_path = custom_output, n_samples = target,
+        )
+
+        recorded_range = range(
+            T(first(recorded_times)), T(last(recorded_times)); length = n_recorded,
+        )
+        output_range = range(
+            T(first(recorded_times)), T(last(recorded_times)); length = target,
+        )
+        empty_axes = SVector{0,T}()
+        HDF5.h5open(custom_output, "r") do file
+            for j in 1:phase_dof_count(body)
+                stored_axis = read(file["dof_$(j)"]["axes"]["1"])
+                stored_values = read(file["dof_$(j)"]["values"])
+                @test length(stored_axis) == target
+                @test length(stored_values) == target
+                @test stored_axis ≈ collect(output_range)
+                # Per the implementation: the resampled values are the
+                # cubic spline through the recorded points evaluated at
+                # the output grid. Reproduce the same spline locally and
+                # compare. This pins the resampling arithmetic, not
+                # spline accuracy.
+                recorded_source = TabulatedSource(
+                    recorded_q[j, :], recorded_range,
+                )
+                expected = [
+                    evaluate(recorded_source, empty_axes, t) for t in output_range
+                ]
+                @test isapprox(stored_values, expected; atol = T(1e-13))
+            end
+        end
+    end
 end

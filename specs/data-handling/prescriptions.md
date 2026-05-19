@@ -441,14 +441,64 @@ offset into the assembled buffer is `first(body_phase_ranges[i]) - 1`. The
 output is an HDF5 dataset of shape $(d, n_{\text{frames}})$ in the same
 `simulation.h5` as the rest of the spatial fields ([io.md](io.md)).
 
-The post-run helper `extract_prescriptions(simulation_h5_path,
-body_index; axes = (TimeAxis(),))` reads $\mathbf{Q}_k(t)$ on the
-k-type DOFs from this dataset and writes a fresh `prescriptions.h5`
-populated with `TabulatedSource` entries flagged `original = "measured"`.
-When called with `axes = (PhaseStateAxis(j),)` the helper reads
-`/phase_state` to build the axis grid before interpolating onto it; the
-resulting file then encodes the reaction-force law as a function of an
-internal phase-state coordinate rather than of wall-clock time.
+The post-run helper
+
+```julia
+extract_prescriptions(
+    simulation_h5_path::AbstractString,
+    body_index::Int,
+    body_parameters_dict::AbstractDict;
+    axes = (TimeAxis(),),
+    output_path::Union{Nothing, AbstractString} = nothing,
+    n_samples::Union{Nothing, Int} = nothing,
+) -> Nothing
+```
+
+reads body `body_index`'s rows of the recorded $\mathbf{Q}$ vector from
+`simulation.h5/generalised_forces` and writes a fresh prescriptions HDF5
+file consumable by `load_prescriptions`. Each output DOF is encoded as
+`PrescribedGeneralisedForce(TabulatedSource(...))` with the `original`
+attribute set to `"measured"` — the helper does not partition rows by
+k-type vs u-type. The recorded vector contains both: k-type rows are the
+on-the-fly reaction forces $\mathbf{Q}_k = -\mathbf{K}_k^\top
+\mathbf{\Lambda}$, u-type rows are the originally-prescribed values
+cached during RHS assembly. The choice of which extracted DOFs to
+actually prescribe in a downstream simulation lives at use-site, in the
+construction of the next body's prescription tuple.
+
+`body_parameters_dict` is validated against the recorded body's
+parameters via the same key-level diff used by `load_prescriptions`
+(symmetric gating; the user is the source of truth on body identity).
+
+The per-body row offset into the global $\mathbf{Q}$ vector is the
+load-time analogue of `workspace.body_phase_ranges`: the helper
+reconstructs it by scanning the sibling files
+`prescriptions/body_<j>.h5` (j = 1 .. body_index − 1) written at
+run-start and summing their `phase_dof_count` attributes. The
+simulation does not record per-body offsets directly in `simulation.h5`
+this pass.
+
+`output_path` defaults to
+`joinpath(dirname(simulation_h5_path), "prescriptions_measured", "body_<body_index>.h5")`,
+sibling to the input run directory. The parent directory is created if
+absent. An explicit `output_path` overrides the default.
+
+`n_samples` controls the output time grid: when `nothing`, the helper
+emits one sample per recorded frame (no resampling — the output spline
+is built directly on the recorded grid). When an explicit `Int` is
+supplied, the recorded data is fit with a cubic spline on its native
+grid and evaluated at `n_samples` uniformly-spaced points spanning the
+recorded window, producing a coarser tabulated record. `n_samples`
+greater than the recorded frame count is rejected with `ArgumentError`:
+upsampling would fabricate values between recorded knots that the
+simulation never produced.
+
+`axes` accepts only `(TimeAxis(),)` in this pass. `PhaseStateAxis{j}()`
+remains deferred; the future variant will read `/phase_state` to build a
+phase-state axis grid before interpolating Q onto it, encoding the
+reaction-force law as a function of an internal coordinate rather than
+of wall-clock time. The current implementation throws `ArgumentError`
+on any other axis set.
 
 ## Out of Scope
 

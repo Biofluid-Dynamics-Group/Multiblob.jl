@@ -1,35 +1,74 @@
 """
     save_prescriptions(path::AbstractString, body, time_axis::AbstractRange) -> Nothing
+    save_prescriptions(
+        path, body_parameters_dict, prescriptions_tuple, time_axis;
+        body_type, prescription_axis_count, original,
+    ) -> Nothing
 
-Serialise a body's per-DOF prescription tuple to `path` as a single HDF5 file
-per the layout in specs/data-handling/prescriptions.md §Storage Format.
+Serialise a per-DOF prescription tuple to `path` as a single HDF5 file per the
+layout in specs/data-handling/prescriptions.md §Storage Format.
+
+The body-form is the user-facing call: it pulls `body_parameters`,
+`prescriptions`, and `prescription_axis_state_vector` off the body and
+forwards to the raw form. The raw form is the lower-level interface used by
+`extract_prescriptions` (where no body object is available), and accepts
+the raw inputs directly. Both share one writer underneath.
 
 The `time_axis` argument is consumed only when an `AnalyticSource` declares
 `TimeAxis` in its `LiveAxes`: the analytic callable is sampled onto
-`time_axis` and the resulting tabulated record is written with
-`original = "analytic"`. `ConstantSource` and `TabulatedSource` ignore
-`time_axis`. Phase-state axes for live-axis sampling are out of scope this
-pass (rigid bodies expose zero phase-state axes); analytic sources whose
-`LiveAxes` include `PhaseStateAxis` throw a clear `ArgumentError`.
+`time_axis` and the resulting tabulated record is written. `ConstantSource`
+and `TabulatedSource` ignore `time_axis`. Phase-state axes for live-axis
+sampling are out of scope this pass (rigid bodies expose zero phase-state
+axes); analytic sources whose `LiveAxes` include `PhaseStateAxis` throw a
+clear `ArgumentError`.
+
+`original` controls the `original` attribute on tabulated records:
+`"user_tabulated"` for user-supplied data, `"analytic"` for analytic
+sources sampled onto the time grid, `"measured"` for reaction forces
+recovered by `extract_prescriptions`. `ConstantSource` records always
+ignore `original` (their value carries no provenance ambiguity).
+`AnalyticSource` records always write `"analytic"` (intrinsic origin).
+The kwarg controls only `TabulatedSource` records.
 """
 function save_prescriptions(
-    path::AbstractString, body, time_axis::AbstractRange
+    path::AbstractString, body, time_axis::AbstractRange;
+    original::AbstractString = "user_tabulated",
+)
+    return save_prescriptions(
+        path,
+        body_parameters(body),
+        prescriptions(body),
+        time_axis;
+        body_type = string(nameof(typeof(body))),
+        prescription_axis_count = length(prescription_axis_state_vector(body)),
+        original = original,
+    )
+end
+
+function save_prescriptions(
+    path::AbstractString,
+    body_parameters_dict::AbstractDict,
+    prescriptions_tuple::Tuple,
+    time_axis::AbstractRange;
+    body_type::AbstractString = "unknown",
+    prescription_axis_count::Int = 0,
+    original::AbstractString = "user_tabulated",
 )
     HDF5.h5open(path, "w") do file
         body_group = HDF5.create_group(file, "body")
-        HDF5.attributes(body_group)["type"] =
-            string(nameof(typeof(body)))
+        HDF5.attributes(body_group)["type"] = body_type
         HDF5.attributes(body_group)["parameters"] =
-            _toml_encode(body_parameters(body))
+            _toml_encode(body_parameters_dict)
         HDF5.attributes(body_group)["phase_dof_count"] =
-            phase_dof_count(body)
+            length(prescriptions_tuple)
         HDF5.attributes(body_group)["prescription_axis_count"] =
-            length(prescription_axis_state_vector(body))
+            prescription_axis_count
 
-        prescriptions_tuple = prescriptions(body)
-        for j in 1:phase_dof_count(body)
+        for j in eachindex(prescriptions_tuple)
             group = HDF5.create_group(file, "dof_$(j)")
-            _write_prescription!(group, prescriptions_tuple[j], time_axis)
+            _write_prescription!(
+                group, prescriptions_tuple[j], time_axis; original = original,
+            )
         end
     end
     return nothing
@@ -44,28 +83,35 @@ end
 function _write_prescription!(
     group::HDF5.Group,
     prescription::PrescribedPhaseVelocity,
-    time_axis::AbstractRange
+    time_axis::AbstractRange;
+    original::AbstractString = "user_tabulated",
 )
     HDF5.attributes(group)["kind"] = "phase_velocity"
-    _write_source!(group, prescription.source, time_axis)
+    _write_source!(group, prescription.source, time_axis; original = original)
     return nothing
 end
 
 function _write_prescription!(
     group::HDF5.Group,
     prescription::PrescribedGeneralisedForce,
-    time_axis::AbstractRange
+    time_axis::AbstractRange;
+    original::AbstractString = "user_tabulated",
 )
     HDF5.attributes(group)["kind"] = "generalised_force"
-    _write_source!(group, prescription.source, time_axis)
+    _write_source!(group, prescription.source, time_axis; original = original)
     return nothing
 end
 
+# `original` is meaningful only for TabulatedSource records. ConstantSource has
+# no provenance ambiguity (the value is the data); AnalyticSource records its
+# intrinsic origin. Both accept and ignore the kwarg so the top-level call
+# signature stays uniform.
 function _write_source!(
-    group::HDF5.Group, source::ConstantSource, _time_axis::AbstractRange
+    group::HDF5.Group, source::ConstantSource, _time_axis::AbstractRange;
+    original::AbstractString = "user_tabulated",
 )
     HDF5.attributes(group)["source_type"] = "constant"
-    HDF5.attributes(group)["original"] = "user_tabulated"
+    HDF5.attributes(group)["original"] = original
     HDF5.attributes(group)["value"] = source.value
     return nothing
 end
@@ -73,10 +119,11 @@ end
 function _write_source!(
     group::HDF5.Group,
     source::TabulatedSource{1, Tuple{TimeAxis}},
-    _time_axis::AbstractRange
+    _time_axis::AbstractRange;
+    original::AbstractString = "user_tabulated",
 )
     HDF5.attributes(group)["source_type"] = "tabulated"
-    HDF5.attributes(group)["original"] = "user_tabulated"
+    HDF5.attributes(group)["original"] = original
     HDF5.attributes(group)["live_axes"] = ["time"]
     knots = collect(Interpolations.knots(source.interpolator))
     values = [source.interpolator(t) for t in knots]
@@ -89,8 +136,12 @@ end
 function _write_source!(
     group::HDF5.Group,
     source::AnalyticSource{Callable, Tuple{TimeAxis}},
-    time_axis::AbstractRange
+    time_axis::AbstractRange;
+    original::AbstractString = "user_tabulated",
 ) where {Callable}
+    # AnalyticSource always records "analytic" regardless of the caller's
+    # `original` — the origin is intrinsic (the callable defined the data),
+    # so the kwarg is accepted for signature uniformity but ignored here.
     HDF5.attributes(group)["source_type"] = "analytic_sampled"
     HDF5.attributes(group)["original"] = "analytic"
     HDF5.attributes(group)["live_axes"] = ["time"]
@@ -104,7 +155,8 @@ function _write_source!(
 end
 
 function _write_source!(
-    ::HDF5.Group, source::AbstractPrescriptionSource, ::AbstractRange
+    ::HDF5.Group, source::AbstractPrescriptionSource, ::AbstractRange;
+    original::AbstractString = "user_tabulated",
 )
     throw(ArgumentError(
         "save_prescriptions: source kind $(typeof(source)) is not supported " *
@@ -194,6 +246,134 @@ function _read_prescription(group::HDF5.Group)
             "\"phase_velocity\" or \"generalised_force\".",
         ))
     end
+end
+
+"""
+    extract_prescriptions(
+        simulation_h5_path, body_index, body_parameters_dict;
+        axes = (TimeAxis(),),
+        output_path = nothing,
+        n_samples = nothing,
+    ) -> Nothing
+
+Read body `body_index`'s recorded generalised forces from
+`simulation.h5/generalised_forces` and write a fresh `prescriptions.h5`
+populated with `PrescribedGeneralisedForce(TabulatedSource(...))` entries
+flagged `original = "measured"` — specs/data-handling/prescriptions.md
+§Reaction-Force Recovery.
+
+Restrictions in this pass: `axes` must be `(TimeAxis(),)`; other axis
+sets are deferred (a future pass will support `PhaseStateAxis{j}()`).
+"""
+function extract_prescriptions(
+    simulation_h5_path::AbstractString,
+    body_index::Int,
+    body_parameters_dict::AbstractDict;
+    axes = (TimeAxis(),),
+    output_path::Union{Nothing, AbstractString} = nothing,
+    n_samples::Union{Nothing, Int} = nothing,
+)
+    axes == (TimeAxis(),) || throw(ArgumentError(
+        "extract_prescriptions: only axes = (TimeAxis(),) is supported in " *
+        "this pass; got $(axes). PhaseStateAxis support is deferred " *
+        "(specs/data-handling/prescriptions.md §Reaction-Force Recovery).",
+    ))
+
+    sibling_path = _sibling_prescription_path(simulation_h5_path, body_index)
+    body_type, phase_dof_count_i = HDF5.h5open(sibling_path, "r") do file
+        stored = TOML.parse(
+            read(HDF5.attributes(file["body"])["parameters"]),
+        )
+        _verify_body_parameters(stored, body_parameters_dict)
+        (
+            read(HDF5.attributes(file["body"])["type"]),
+            read(HDF5.attributes(file["body"])["phase_dof_count"]),
+        )
+    end
+
+    # Body offset in the global Q vector: sum of prior bodies' phase_dof_counts.
+    # The simulation does not record per-body offsets in `simulation.h5`, so
+    # the helper reconstructs them by reading the sibling prescription files
+    # written at run-start.
+    offset = 0
+    for j in 1:(body_index - 1)
+        prior_path = _sibling_prescription_path(simulation_h5_path, j)
+        offset += HDF5.h5open(prior_path, "r") do file
+            read(HDF5.attributes(file["body"])["phase_dof_count"])
+        end
+    end
+
+    recorded_times, body_rows = HDF5.h5open(simulation_h5_path, "r") do file
+        times = read(file["time"])
+        q_all = read(file["generalised_forces"])
+        rows = q_all[(offset + 1):(offset + phase_dof_count_i), :]
+        (times, rows)
+    end
+
+    n_recorded = length(recorded_times)
+    output_count = n_samples === nothing ? n_recorded : n_samples
+    output_count <= n_recorded || throw(ArgumentError(
+        "extract_prescriptions: n_samples = $output_count exceeds recorded " *
+        "$n_recorded; upsampling would fabricate data between recorded knots.",
+    ))
+
+    T = eltype(recorded_times)
+    recorded_range = range(
+        T(first(recorded_times)), T(last(recorded_times)); length = n_recorded,
+    )
+    output_range = output_count == n_recorded ? recorded_range : range(
+        T(first(recorded_times)), T(last(recorded_times)); length = output_count,
+    )
+
+    # When no resampling is requested, build the output spline directly on
+    # the recorded grid: skipping the evaluate-then-rebuild round shaves a
+    # ULP of floating-point slack at each knot. When resampling, the
+    # recorded spline is evaluated at the coarser output grid and a fresh
+    # spline is built through those values.
+    prescriptions_tuple = if output_count == n_recorded
+        ntuple(phase_dof_count_i) do j
+            PrescribedGeneralisedForce(
+                TabulatedSource(body_rows[j, :], recorded_range),
+            )
+        end
+    else
+        empty_axes = SVector{0, T}()
+        ntuple(phase_dof_count_i) do j
+            recorded_source = TabulatedSource(body_rows[j, :], recorded_range)
+            resampled = [evaluate(recorded_source, empty_axes, t) for t in output_range]
+            return PrescribedGeneralisedForce(
+                TabulatedSource(resampled, output_range),
+            )
+        end
+    end
+
+    final_output = output_path === nothing ?
+        joinpath(
+            dirname(simulation_h5_path),
+            "prescriptions_measured",
+            "body_$(body_index).h5",
+        ) :
+        String(output_path)
+    mkpath(dirname(final_output))
+
+    save_prescriptions(
+        final_output,
+        body_parameters_dict,
+        prescriptions_tuple,
+        output_range;
+        body_type = body_type,
+        prescription_axis_count = 0,
+        original = "measured",
+    )
+    return nothing
+end
+
+function _sibling_prescription_path(
+    simulation_h5_path::AbstractString, body_index::Int
+)
+    return joinpath(
+        dirname(simulation_h5_path), "prescriptions", "body_$(body_index).h5",
+    )
 end
 
 function _read_source(group::HDF5.Group)

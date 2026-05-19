@@ -50,6 +50,20 @@ function run!(
         sim.logger.progress = progress
     end
 
+    # Pre-loop priming solve: fills the workspace (phase_velocity_u,
+    # assembled_generalised_forces, blob_forces) at the initial simulation_time
+    # so that (a) the first `advance_timestep!`'s state advance has a valid
+    # phase velocity to consume, and (b) the initial recorded frame is a
+    # consistent (state, Q) snapshot at t = sim.time[] rather than holding
+    # uninitialised buffers — specs/solver/simulation_loop.md §Initial Frame.
+    _solve_saddle!(
+        sim, sim.time[];
+        reltol = gmres_kwargs.reltol,
+        abstol = gmres_kwargs.abstol,
+        maxiter = gmres_kwargs.maxiter,
+        restart = gmres_kwargs.restart,
+    )
+
     if sim.io !== nothing
         write_metadata!(sim.io, sim, dt, t_target, NamedTuple(gmres_kwargs))
         _save_run_start_prescriptions(sim, dt, t_target)

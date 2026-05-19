@@ -142,6 +142,147 @@ end
 end
 
 """
+    _solve_saddle!(sim::Simulation{T}, simulation_time::T;
+        reltol, abstol, maxiter, restart) -> (; gmres_iterations, gmres_residual)
+
+Steps 1–5 of the per-timestep flow at the given `simulation_time` against the
+current body-owned state — specs/solver/simulation_loop.md:
+  1. Build the spatial blob configuration from each body's persistent state.
+  2. Assemble the RHS `b = [K_k·ψ̇_k ; -Q_u]` with prescribed data evaluated
+     at `simulation_time` and write the u-type values into
+     `ws.assembled_generalised_forces`.
+  3. Solve the saddle-point system via GMRES (warm-start from the previous
+     `solve_vector`).
+  4. Extract Λ into `ws.blob_forces` and ψ̇_u into `ws.phase_velocity_u`.
+  5. Recover the reaction forces Q_k = -K_k^T · Λ into the k-type slots of
+     `ws.assembled_generalised_forces` via `apply_adjoint_kinematics!` on each
+     body's `body_known_local_dof_indices` subset.
+
+Does **not** advance body state, and does **not** modify `sim.time[]`. The
+state advance is `_advance_state!`; the two are kept separate so the per-step
+write order in `advance_timestep!` can pair a state advance with the next
+solve and a frame write that reflects a consistent `(state, Q)` snapshot at a
+single `simulation_time`.
+"""
+function _solve_saddle!(
+    sim::Simulation{T}, simulation_time::T;
+    reltol::T = T(1e-6),
+    abstol::T = zero(T),
+    maxiter::Int = 200,
+    restart::Int = 50,
+) where {T<:AbstractFloat}
+    ws = sim.workspace
+    saddle = sim.saddle
+
+    for i in eachindex(ws.bodies)
+        write_blob_positions!(
+            ws.blob_positions, ws.bodies[i], ws.body_blob_ranges[i],
+        )
+    end
+
+    fill!(ws.rhs, zero(T))
+    fill!(ws.assembled_generalised_forces, zero(T))
+    for i in eachindex(ws.bodies)
+        body = ws.bodies[i]
+        _write_prescribed_velocities!(
+            ws.local_phase_velocity, body, simulation_time,
+        )
+        apply_kinematics!(
+            @view(ws.rhs[packed_blob_range(ws)]),
+            body,
+            ws.local_phase_velocity,
+            ws.body_blob_ranges[i],
+        )
+        _write_prescribed_generalised_forces!(
+            ws.rhs,
+            ws.assembled_generalised_forces,
+            first(ws.body_phase_ranges[i]) - 1,
+            body,
+            simulation_time,
+            ws.body_force_rhs_indices[i],
+        )
+    end
+
+    _, history = gmres!(
+        ws.solve_vector, saddle, ws.rhs;
+        reltol = reltol, abstol = abstol, maxiter = maxiter,
+        restart = restart, log = true,
+    )
+    gmres_iterations = history.iters
+    residual_history = history.data[:resnorm]
+    gmres_residual = isempty(residual_history) ? T(NaN) :
+        T(last(residual_history))
+
+    copyto!(ws.blob_forces, @view ws.solve_vector[packed_blob_range(ws)])
+    copyto!(ws.phase_velocity_u, @view ws.solve_vector[packed_unknown_range(ws)])
+
+    for i in eachindex(ws.bodies)
+        body = ws.bodies[i]
+        known_local = ws.body_known_local_dof_indices[i]
+        isempty(known_local) && continue
+        fill!(ws.local_generalised_force, zero(T))
+        apply_adjoint_kinematics!(
+            ws.local_generalised_force,
+            body,
+            ws.blob_forces,
+            ws.body_blob_ranges[i],
+            known_local,
+        )
+        phase_offset = first(ws.body_phase_ranges[i]) - 1
+        for local_dof in known_local
+            ws.assembled_generalised_forces[phase_offset + local_dof] =
+                -ws.local_generalised_force[local_dof]
+        end
+    end
+
+    return (
+        gmres_iterations = gmres_iterations,
+        gmres_residual = gmres_residual,
+    )
+end
+
+"""
+    _advance_state!(sim::Simulation{T}, dt::T) -> Nothing
+
+Advance each body's persistent state by `dt` using the phase velocity left in
+the workspace by the **previous** `_solve_saddle!` call — specs/solver/
+simulation_loop.md. Reconstructs each body's merged local phase velocity by
+re-evaluating its prescribed k-type velocities at `simulation_time = sim.time[]`
+(pre-advance) and merging with the solved u-type entries cached in
+`ws.phase_velocity_u`, then calls the time integrator's `step!`. Finally ticks
+`sim.time[] += dt`.
+
+The pre-advance `simulation_time` is the time at which the previous solve was
+performed, so the velocity used here is `ψ̇` at that time — correct for
+explicit Euler and for the "current step" slot of multistep integrators like
+AB2.
+"""
+function _advance_state!(
+    sim::Simulation{T}, dt::T,
+) where {T<:AbstractFloat}
+    ws = sim.workspace
+    integrator = sim.integrator
+    simulation_time = sim.time[]
+
+    for i in eachindex(ws.bodies)
+        body = ws.bodies[i]
+        _write_prescribed_velocities!(
+            ws.local_phase_velocity, body, simulation_time,
+        )
+        unknown_local = ws.body_unknown_local_dof_indices[i]
+        packed_start = ws.body_unknown_packed_start[i]
+        for (k, local_dof) in enumerate(unknown_local)
+            ws.local_phase_velocity[local_dof] =
+                ws.phase_velocity_u[packed_start + k - 1]
+        end
+        step!(integrator, body, i, ws.local_phase_velocity, dt)
+    end
+
+    sim.time[] = simulation_time + dt
+    return nothing
+end
+
+"""
     advance_timestep!(
         sim::Simulation{T},
         dt::T;
@@ -153,17 +294,20 @@ end
 
 Advance the simulation by one timestep `dt`.
 
-Implements the material→spatial→material cycle — specs/solver/simulation_loop.md:
-  1. Build spatial blob configuration from body-owned state.
-  2. Assemble RHS b = [K_k·ψ̇_k ; -Q_u] (theory/saddle-point/resistance_mobility.md §3).
-     Prescribed data is evaluated at `simulation_time = sim.time[]` (start-of-step
-     value).
-  3. Solve the saddle-point system via GMRES (warm-start from previous solve_vector).
-  4. Extract solution: Λ and ψ̇_u.
-  5. Advance each body's state via the time integrator.
-  6. Broadcast a metrics namedtuple to `sim.io` and `sim.logger` (no-op when
-     these are `Nothing`) — specs/solver/logging.md.
-  7. Advance `sim.time[]` by `dt`.
+Per-step order — specs/solver/simulation_loop.md:
+  1. Advance body-owned state by `dt` using the phase velocity from the
+     previous solve (in `ws.phase_velocity_u` + prescribed k-type values at
+     `simulation_time` = pre-advance). Tick `sim.time[]` by `dt`.
+  2. At the new state and new `sim.time[]`, build the spatial configuration,
+     assemble the RHS, solve the saddle-point system, and recover the full
+     generalised-force vector Q. The workspace then holds `(state, Q)`
+     consistent at the new `simulation_time`.
+  3. Dispatch metrics to logger and I/O. A frame written by I/O at this point
+     reflects a single consistent snapshot at `sim.time[]`.
+
+The pre-loop priming solve in `run!` ensures the workspace's
+`phase_velocity_u` is valid at the first step — without it the initial
+`_advance_state!` would use uninitialised data.
 """
 function advance_timestep!(
     sim::Simulation{T},
@@ -174,130 +318,27 @@ function advance_timestep!(
     restart::Int = 50
 ) where {T<:AbstractFloat}
     ws = sim.workspace
-    saddle = sim.saddle
-    integrator = sim.integrator
 
-    # Time at the start of the step — prescribed data is evaluated here, then
-    # held constant across the solve under the explicit-Euler convention.
-    simulation_time = sim.time[]
-
-    # Reset per-step mobility accumulator (logged at end of step).
     ws.mobility_wall_clock_ns[] = zero(UInt64)
     step_start_ns = time_ns()
 
-    # Step 1: write current spatial blob positions
-    for i in eachindex(ws.bodies)
-        write_blob_positions!(ws.blob_positions, ws.bodies[i], ws.body_blob_ranges[i])
-    end
+    _advance_state!(sim, dt)
 
-    # Step 2: assemble RHS b = [K_k·ψ̇_k ; -Q_u]. Also zero the assembled-Q
-    # buffer so stale k-type entries from the previous step cannot leak; the
-    # u-type slots are overwritten by the force walker, k-type slots are
-    # filled by the post-solve adjoint at step 4½ below.
-    fill!(ws.rhs, zero(T))
-    fill!(ws.assembled_generalised_forces, zero(T))
-    for i in eachindex(ws.bodies)
-        body = ws.bodies[i]
-
-        # k-type contribution to upper block: K_k·ψ̇_k
-        _write_prescribed_velocities!(
-            ws.local_phase_velocity, body, simulation_time
-        )
-        apply_kinematics!(
-            @view(ws.rhs[packed_blob_range(ws)]),
-            body,
-            ws.local_phase_velocity,
-            ws.body_blob_ranges[i]
-        )
-
-        # u-type contribution to lower block: -Q_u (cached u-type values land
-        # in `assembled_generalised_forces` at the same time, one walk).
-        _write_prescribed_generalised_forces!(
-            ws.rhs,
-            ws.assembled_generalised_forces,
-            first(ws.body_phase_ranges[i]) - 1,
-            body,
-            simulation_time,
-            ws.body_force_rhs_indices[i]
-        )
-    end
-
-    # Step 3: solve via GMRES with convergence history (warm-start: solve_vector
-    # holds previous solution). `log=true` returns a history object whose
-    # `iters` and tail residual feed the logger.
-    _, history = gmres!(
-        ws.solve_vector, saddle, ws.rhs;
-        reltol=reltol, abstol=abstol, maxiter=maxiter, restart=restart, log=true
+    solve_metrics = _solve_saddle!(
+        sim, sim.time[];
+        reltol = reltol, abstol = abstol, maxiter = maxiter, restart = restart,
     )
-    gmres_iterations = history.iters
-    residual_history = history.data[:resnorm]
-    gmres_residual = isempty(residual_history) ? T(NaN) : T(last(residual_history))
 
-    # Step 4: extract Λ and ψ̇_u from solution
-    copyto!(ws.blob_forces, @view ws.solve_vector[packed_blob_range(ws)])
-    copyto!(ws.phase_velocity_u, @view ws.solve_vector[packed_unknown_range(ws)])
-
-    # Step 4½: reaction-force recovery on k-type DOFs. The body's adjoint
-    # accumulates K_k^T·Λ into a scratch buffer; we then scatter the negated
-    # values into the k-type slots of `assembled_generalised_forces` to get
-    # Q_k = -K_k^T·Λ. The u-type slots already hold the cached prescription
-    # values written at step 2 and are left untouched — specs/data-handling/
-    # prescriptions.md §Reaction-Force Recovery.
-    for i in eachindex(ws.bodies)
-        body = ws.bodies[i]
-        known_local = ws.body_known_local_dof_indices[i]
-        isempty(known_local) && continue
-        fill!(ws.local_generalised_force, zero(T))
-        apply_adjoint_kinematics!(
-            ws.local_generalised_force,
-            body,
-            ws.blob_forces,
-            ws.body_blob_ranges[i],
-            known_local
-        )
-        phase_offset = first(ws.body_phase_ranges[i]) - 1
-        for local_dof in known_local
-            ws.assembled_generalised_forces[phase_offset + local_dof] =
-                -ws.local_generalised_force[local_dof]
-        end
-    end
-
-    # Step 5: advance each body's state. Reconstruct the full local phase
-    # velocity by merging the k-type (prescribed) entries with the u-type
-    # (solved) entries; `_write_prescribed_velocities!` also zeros the buffer,
-    # so stale tail entries from a larger `max_phase_dof` cannot leak in.
-    for i in eachindex(ws.bodies)
-        body = ws.bodies[i]
-        _write_prescribed_velocities!(
-            ws.local_phase_velocity, body, simulation_time
-        )
-        unknown_local = ws.body_unknown_local_dof_indices[i]
-        packed_start = ws.body_unknown_packed_start[i]
-        for (k, local_dof) in enumerate(unknown_local)
-            ws.local_phase_velocity[local_dof] = ws.phase_velocity_u[packed_start + k - 1]
-        end
-
-        step!(integrator, body, i, ws.local_phase_velocity, dt)
-    end
-
-    # Step 6: broadcast metrics to optional callbacks. The advance happens
-    # *after* the step counter has been bumped, so `metrics.step` is the
-    # 1-indexed step that just completed.
     sim.step_counter[] += 1
     metrics = (;
         step = sim.step_counter[],
-        time = sim.time[] + dt,
+        time = sim.time[],
         dt = dt,
-        gmres_iterations = gmres_iterations,
-        gmres_residual = gmres_residual,
+        gmres_iterations = solve_metrics.gmres_iterations,
+        gmres_residual = solve_metrics.gmres_residual,
         mobility_wall_clock_seconds = ws.mobility_wall_clock_ns[] * 1e-9,
-        total_wall_clock_seconds = (time_ns() - step_start_ns) * 1e-9
+        total_wall_clock_seconds = (time_ns() - step_start_ns) * 1e-9,
     )
-
-    # Step 7: advance simulation time *before* dispatching callbacks so that
-    # `sim.time[]` reflects the post-step value (matches metrics.time and the
-    # frame written by I/O).
-    sim.time[] = simulation_time + dt
 
     on_step!(sim.logger, sim, metrics)
     on_step!(sim.io, sim, metrics)

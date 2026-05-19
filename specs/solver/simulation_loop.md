@@ -57,20 +57,36 @@ step) statically resolved and free of dynamic dispatch.
 ### Per timestep
 At each timestep, the simulation:
 
-- evaluates prescribed data at the current simulation time `t = sim.time[]`,
-- updates current spatial blob positions,
+- advances each body's persistent state by `dt` using the phase velocity computed by the previous solve (in the workspace's `phase_velocity_u` buffer, merged with the prescribed k-type velocities at the pre-advance simulation time),
+- advances the simulation-time clock by `dt`,
+- updates current spatial blob positions to reflect the post-advance state,
+- evaluates prescribed data at the new `sim.time[]`,
 - assembles the packed right-hand side,
 - solves the matrix-free saddle-point system (operator is reused, not rebuilt),
-- recovers full local phase velocities and advances body state,
-- advances the simulation-time clock by `dt`.
+- recovers the full generalised-force vector $\mathbf{Q}$ (u-type rows cached during RHS assembly, k-type rows recovered via the adjoint).
+
+After this sequence the workspace holds a consistent snapshot — body state, blob positions, and $\mathbf{Q}$ — at the new `sim.time[]`. The I/O writer, if attached, then writes one frame at that time. This ordering makes every recorded frame a single-time snapshot.
+
+### Initial Frame
+
+Before the first timestep `run!` performs a **priming solve** at the initial `sim.time[]`: build spatial configuration, assemble RHS, solve, recover $\mathbf{Q}$. This serves two purposes:
+
+- it fills `phase_velocity_u` and `assembled_generalised_forces` with values at the initial time, so the first timestep's state advance consumes a valid phase velocity rather than the workspace's zero-initialised buffers,
+- it makes the initial recorded frame (at $t = 0$) a consistent snapshot at the initial time, matching the per-step frames written thereafter.
+
+The priming solve runs whether or not I/O is attached — the state advance in the first `advance_timestep!` requires it.
 
 ## Timestep Flow
 
-### 1. Build the current spatial configuration
+### 1. Advance body-owned state
 
-Using the current body-owned material state, each body writes its blob positions into its assigned range of the global spatial array.
+Each body updates its own persistent state using the merged local phase velocity (prescribed k-type entries evaluated at the pre-advance `simulation_time`; solved u-type entries copied from the workspace's `phase_velocity_u`, populated by the previous solve). The chosen time integrator is invoked with `dt`; for multistep integrators the integrator's own history mechanism is unchanged. The simulation-time clock then ticks by `dt`.
 
-### 2. Assemble the right-hand side
+### 2. Build the current spatial configuration
+
+Using the post-advance body-owned material state, each body writes its blob positions into its assigned range of the global spatial array.
+
+### 3. Assemble the right-hand side
 
 The right-hand side has the block form
 
@@ -90,7 +106,7 @@ Assembly walks each body's prescription tuple ([prescriptions.md](../data-handli
 
 Tuple traversal is intended to unroll for small DOF counts (atomic bodies); k-vs-u tag dispatch is a compile-time `isa` check inside the unrolled body and produces no runtime branch on the source kind.
 
-### 3. Solve the matrix-free constrained system
+### 4. Solve the matrix-free constrained system
 
 The simulation applies an iterative solver to the saddle-point operator to obtain:
 
@@ -99,11 +115,11 @@ The simulation applies an iterative solver to the saddle-point operator to obtai
 
 The solve acts only on contiguous global arrays.
 
-### 4. Recover complete local phase velocities
+### 5. Extract solved quantities
 
-For each body, the solved unknown phase velocities are combined with prescribed known phase velocities to recover the local phase-velocity data required for time integration.
+The blob force vector $\mathbf{\Lambda}$ is copied into `ws.blob_forces`. The unknown phase velocities $\dot{\boldsymbol{\psi}}_u$ are copied into `ws.phase_velocity_u`, where they remain for the *next* timestep's state advance to consume.
 
-### 5. Recover reaction generalised forces
+### 6. Recover reaction generalised forces
 
 After the solve, the simulation recovers the full generalised-force vector $\mathbf{Q}$ on each body. The k-type rows are the reaction generalised forces $\mathbf{Q}_k = -\mathbf{K}_k^\top \mathbf{\Lambda}$ — the forces that drove the prescribed kinematics — and are computed by calling the local adjoint map on the **k-type subset** of the body's local DOFs (the complement of the u-type subset already consumed by the saddle-point operator). The u-type rows of $\mathbf{Q}$ are *not* recomputed: the saddle-point lower block enforces $-\mathbf{K}_u^\top \mathbf{\Lambda} = -\mathbf{Q}_u$ at convergence, so they equal the prescribed force values evaluated at RHS-assembly time.
 
@@ -113,9 +129,9 @@ These reaction forces are the workflow primitive of the prescription system: a c
 
 The recovered vector is exported to HDF5 when the I/O config requests `:generalised_forces` ([io.md](../data-handling/io.md)). The post-run helper `extract_prescriptions` converts the recorded trajectory into a `prescriptions.h5` file consumable by a later run.
 
-### 6. Advance body-owned state
+### Frame Invariant
 
-Each body updates its own persistent state using the recovered local phase-velocity information and the chosen time integrator.
+Every recorded frame at recorded time `t` reflects the simulation at `t`: body state (and therefore `blob_positions`, `phase_state`), the assembled generalised-force vector $\mathbf{Q}$, and any other exported field are all evaluated at the same `simulation_time` = `t`. This invariant is the load-bearing semantic of the calibration → emergent workflow: a `TabulatedSource` rebuilt from the recorded `(time, generalised_forces)` series, when consumed by an emergent run, returns the correct $\mathbf{Q}$ value at every `simulation_time` the emergent integrator queries.
 
 ## Data and Ownership
 

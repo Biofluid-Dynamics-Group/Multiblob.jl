@@ -15,4 +15,5 @@ using Test
     include("test_multi_body.jl")
     include("test_prescriptions.jl")
     include("test_frame_consistency.jl")
+    include("test_calibration_emergent_loop.jl")
 end

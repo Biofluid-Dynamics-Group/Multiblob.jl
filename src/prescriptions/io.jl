@@ -262,6 +262,26 @@ populated with `PrescribedGeneralisedForce(TabulatedSource(...))` entries
 flagged `original = "measured"` — specs/data-handling/prescriptions.md
 §Reaction-Force Recovery.
 
+Every DOF is emitted as `PrescribedGeneralisedForce`, regardless of how
+it was partitioned during the calibration run: k-type rows carry the
+recovered Q_k = K_k^T Λ, u-type rows carry the originally prescribed Q_u
+cached during RHS assembly. The helper does not preserve the k/u
+tagging — the choice of which DOFs to prescribe in a downstream run is
+a use-site concern.
+
+The output tuple composes naturally with hand-written prescriptions for
+partial-emergent scenarios. After `load_prescriptions(path, params) ->
+NTuple{d, PrescribedGeneralisedForce}`, the caller substitutes
+`PrescribedPhaseVelocity` entries for any DOFs they wish to drive
+explicitly:
+
+    loaded = load_prescriptions(measured_path, params)
+    mixed = (
+        PrescribedPhaseVelocity(ConstantSource(zero(T))),  # clamp DOF 1
+        loaded[2], loaded[3], loaded[4], loaded[5], loaded[6],
+    )
+    body = RigidSphere(num_blobs, radius, centre, orientation, mixed)
+
 Restrictions in this pass: `axes` must be `(TimeAxis(),)`; other axis
 sets are deferred (a future pass will support `PhaseStateAxis{j}()`).
 """

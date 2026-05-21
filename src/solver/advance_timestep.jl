@@ -154,7 +154,7 @@ current body-owned state — specs/solver/simulation_loop.md:
   3. Solve the saddle-point system via GMRES (warm-start from the previous
      `solve_vector`).
   4. Extract Λ into `ws.blob_forces` and ψ̇_u into `ws.phase_velocity_u`.
-  5. Recover the reaction forces Q_k = -K_k^T · Λ into the k-type slots of
+  5. Recover the unknown generalised forces Q_k = K_k^T · Λ into the k-type slots of
      `ws.assembled_generalised_forces` via `apply_adjoint_kinematics!` on each
      body's `body_known_local_dof_indices` subset.
 
@@ -231,7 +231,7 @@ function _solve_saddle!(
         phase_offset = first(ws.body_phase_ranges[i]) - 1
         for local_dof in known_local
             ws.assembled_generalised_forces[phase_offset + local_dof] =
-                -ws.local_generalised_force[local_dof]
+                ws.local_generalised_force[local_dof]
         end
     end
 

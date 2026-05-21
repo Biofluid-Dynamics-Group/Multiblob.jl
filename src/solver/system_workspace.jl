@@ -27,9 +27,10 @@ struct SystemWorkspace{T<:AbstractFloat, Bodies}
     # Per body: local DOF indices that are u-type (force prescribed, velocity unknown)
     body_unknown_local_dof_indices::Vector{Vector{Int}}
     # Per body: local DOF indices that are k-type (velocity prescribed, force solved).
-    # Populated alongside `body_unknown_local_dof_indices`; Pass 2 reaction recovery
-    # will consume this list when calling `apply_adjoint_kinematics!` on the k-type
-    # subset to compute Q_k = -K_k^T Λ.
+    # Populated alongside `body_unknown_local_dof_indices`; consumed during
+    # generalised-force recovery via `apply_adjoint_kinematics!` on the k-type
+    # subset to compute Q_k = K_k^T Λ — theory/saddle-point/resistance_mobility.md
+    # §3 eq. (Q_k).
     body_known_local_dof_indices::Vector{Vector{Int}}
     # Per body: length-d vector where entry j is the absolute index into `rhs` at
     # which the body's local DOF j's u-type prescription writes its value (or 0
@@ -48,7 +49,8 @@ struct SystemWorkspace{T<:AbstractFloat, Bodies}
     # each step: u-type slots written by `_write_prescribed_generalised_forces!`
     # at RHS assembly (the un-negated prescription value); k-type slots written
     # by `apply_adjoint_kinematics!` on the k-type subset after the GMRES solve
-    # (Q_k = -K_k^T Λ). Read once per output frame by the I/O writer —
+    # (Q_k = K_k^T Λ — theory/saddle-point/resistance_mobility.md §3 eq. (Q_k)).
+    # Read once per output frame by the I/O writer —
     # specs/data-handling/prescriptions.md §Reaction-Force Recovery.
     assembled_generalised_forces::Vector{T}
     # Per-step accumulator — reset by `advance_timestep!` at the start of

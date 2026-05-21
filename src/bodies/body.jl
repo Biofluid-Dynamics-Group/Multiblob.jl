@@ -60,8 +60,9 @@ but only for the local-DOF indices listed in `selected_local_dofs`.
 The accumulate (`+=`) semantics allow multi-body superposition — specs/bodies/body.md
 §Adjoint kinematics. The body interface is partition-agnostic: the caller decides
 which DOF subset to compute. The saddle-point operator passes u-type indices to
-build the saddle-point lower block; the post-solve reaction-recovery step passes
-k-type indices to build Q_k = -K_k^T Λ. Implementations may return early if
+build the saddle-point lower block; the post-solve generalised-force recovery
+passes k-type indices to build Q_k = K_k^T Λ — theory/saddle-point/
+resistance_mobility.md §3 eq. (Q_k). Implementations may return early if
 `selected_local_dofs` is empty.
 """
 function apply_adjoint_kinematics! end

@@ -68,15 +68,14 @@ using ConstrainedMultiblob
     @test isapprox(sum_Λ_y, zero(T); atol=T(0.05) * expected_drag_x)
     @test isapprox(sum_Λ_z, zero(T); atol=T(0.05) * expected_drag_x)
 
-    # Reaction-force recovery: Q_k = -K_k^T·Λ for the k-type DOFs (1, 2, 3),
-    # i.e. the *applied* force the prescribed-velocity DOFs would need to feel
-    # to drive the kinematics. By Newton's third law on the body→fluid pair,
-    # this equals -sum(Λ) on each translation axis. Q_u entries (4, 5, 6) come
-    # from the prescription cache and are zero by construction here.
+    # Generalised-force recovery: Q_k = K_k^T·Λ for the k-type DOFs (1, 2, 3) —
+    # theory/saddle-point/resistance_mobility.md §3 eq. (Q_k). For the rigid-body
+    # adjoint, K_k^T·Λ on the translational DOFs is +sum(Λ) per axis. Q_u entries
+    # (4, 5, 6) come from the prescription cache and are zero by construction.
     Q = workspace.assembled_generalised_forces
-    @test isapprox(Q[1], -sum_Λ_x; rtol=T(1e-4))
-    @test isapprox(Q[2], -sum_Λ_y; rtol=T(1e-4), atol=T(1e-6) * expected_drag_x)
-    @test isapprox(Q[3], -sum_Λ_z; rtol=T(1e-4), atol=T(1e-6) * expected_drag_x)
+    @test isapprox(Q[1], sum_Λ_x; rtol=T(1e-4))
+    @test isapprox(Q[2], sum_Λ_y; rtol=T(1e-4), atol=T(1e-6) * expected_drag_x)
+    @test isapprox(Q[3], sum_Λ_z; rtol=T(1e-4), atol=T(1e-6) * expected_drag_x)
     @test Q[4] == zero(T)
     @test Q[5] == zero(T)
     @test Q[6] == zero(T)

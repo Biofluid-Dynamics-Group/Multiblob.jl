@@ -460,8 +460,9 @@ file consumable by `load_prescriptions`. Each output DOF is encoded as
 `PrescribedGeneralisedForce(TabulatedSource(...))` with the `original`
 attribute set to `"measured"` — the helper does not partition rows by
 k-type vs u-type. The recorded vector contains both: k-type rows are the
-on-the-fly reaction forces $\mathbf{Q}_k = -\mathbf{K}_k^\top
-\mathbf{\Lambda}$, u-type rows are the originally-prescribed values
+on-the-fly recovered generalised forces $\mathbf{Q}_k = \mathbf{K}_k^\top
+\mathbf{\Lambda}$ (theory/saddle-point/resistance_mobility.md §3 eq.
+(Q_k)), u-type rows are the originally-prescribed values
 cached during RHS assembly. The choice of which extracted DOFs to
 actually prescribe in a downstream simulation lives at use-site, in the
 construction of the next body's prescription tuple.
@@ -499,6 +500,33 @@ phase-state axis grid before interpolating Q onto it, encoding the
 reaction-force law as a function of an internal coordinate rather than
 of wall-clock time. The current implementation throws `ArgumentError`
 on any other axis set.
+
+The output is uniformly force-typed: every DOF is written as
+`PrescribedGeneralisedForce(TabulatedSource(...))` regardless of whether
+the calibration run prescribed it as k-type or u-type. k-type rows
+carry the recovered $\mathbf{Q}_k = \mathbf{K}_k^\top
+\boldsymbol{\Lambda}$; u-type rows carry the original prescription
+values cached during RHS assembly. The helper deliberately does not
+preserve the partition — the partition is a property of the *use*, not
+of the *force database*. The same measured file therefore feeds an
+all-emergent run (the loaded tuple consumed as-is), a fully-prescribed
+replay (every entry replaced with `PrescribedPhaseVelocity` driving the
+original kinematics), or any partial-emergent composition in between:
+
+```julia
+loaded = load_prescriptions(measured_path, params)
+mixed = (
+    PrescribedPhaseVelocity(ConstantSource(zero(T))),
+    loaded[2], loaded[3], loaded[4], loaded[5], loaded[6],
+)
+```
+
+The caller assembles a fresh prescription tuple by indexing into
+`loaded` and substituting `PrescribedPhaseVelocity` entries where
+external control is wanted. This composition is the canonical mechanism
+for partial-emergent calibration → emergent workflows; the end-to-end
+all-emergent variant is exercised by
+`test/test_calibration_emergent_loop.jl`.
 
 ## Out of Scope
 

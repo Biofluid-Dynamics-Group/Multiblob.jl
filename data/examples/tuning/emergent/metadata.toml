@@ -1,0 +1,32 @@
+[physics]
+n_bodies = 1
+n_blobs = 12
+mobility = "RPYMobility"
+
+    [[physics.bodies]]
+    kind = "RigidSphere"
+    seeding = "fibonacci"
+    radius = 2.0784609690826525
+    num_blobs = 12
+
+[io]
+fields = ["blob_positions", "generalised_forces"]
+stride = 1
+
+[time]
+integrator = "ExplicitEulerIntegrator"
+t_end = 2.0
+dt = 0.01
+initial_time = 0.0
+
+[run]
+julia_version = "1.11.5"
+hostname = "DESKTOP-XXXXXXX"
+simulation_name = "emergent"
+started_at = "2026-05-22T17:59:55.115"
+
+[solver]
+gmres_maxiter = 200
+gmres_abstol = 0.0
+gmres_reltol = 1.4901161193847656e-8
+gmres_restart = 50

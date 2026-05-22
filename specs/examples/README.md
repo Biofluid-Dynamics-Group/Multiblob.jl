@@ -15,10 +15,6 @@ fills that gap: each tutorial is a self-contained, executable, prose-led
 walkthrough that demonstrates one workflow built on the public API in
 [`src/ConstrainedMultiblob.jl`](../../src/ConstrainedMultiblob.jl).
 
-The collection takes its organisational cue from the FEniCSx tutorial: a
-small set of progressively richer worked problems, each its own
-directory, each focused on a single workflow story.
-
 ## Core Idea
 
 A tutorial is a triple:
@@ -35,9 +31,7 @@ A tutorial is a triple:
    every artefact the tutorial generates: HDF5, XDMF, `metadata.toml`,
    `summary.toml`, prescription records, and figures.
 
-Source lives under `examples/`; produced data lives under `data/`. The
-split mirrors the project-wide separation of *physical meaning* from
-*runtime storage* — see [`specs/README.md`](../README.md) §Core Design.
+Source lives under `examples/`; produced data lives under `data/`.
 
 ## Data and Ownership
 
@@ -45,7 +39,7 @@ split mirrors the project-wide separation of *physical meaning* from
 
 ```
 examples/
-├── README.md                  # FEniCSx-style index table
+├── README.md                  # Index table
 └── <name>/
     ├── README.md              # one-paragraph overview, prerequisites,
     │                          #   pointer to specs/examples/<name>.md
@@ -57,29 +51,28 @@ examples/
 
 ```
 data/
-├── README.md                  # naming + sidecar conventions
+├── README.md                # naming + sidecar conventions
 └── examples/
     └── <name>/
-        ├── <simulation_1>/    # one directory per simulation in the tutorial
+        ├── <simulation_1>/  # one directory per simulation in the tutorial
         │   ├── simulation.h5
         │   ├── simulation.xmf
         │   ├── metadata.toml
         │   └── summary.toml
         ├── <simulation_2>/
         │   └── ...
-        ├── prescriptions_measured/   # if extract_prescriptions is used
+        ├── <measurements>/  # if extract_prescriptions is used
         │   └── body_<i>.h5
         └── figures/
             ├── <figure>.png
-            └── paraview/             # ParaView screenshots, if any
+            └── paraview/    # ParaView screenshots, if any
 ```
 
 The per-simulation `simulation.h5` / `simulation.xmf` / `metadata.toml` /
 `summary.toml` layout is the standard output of `run!` — see
 [`data-handling/io.md`](../data-handling/io.md) §Output Configuration and
 [`interface/simulation_builder.md`](../interface/simulation_builder.md)
-§Output Directory Layout. The tutorial does not invent a new sidecar
-format; it adopts the existing one.
+§Output Directory Layout.
 
 ### Commit policy
 
@@ -115,21 +108,33 @@ A new tutorial is accepted into the collection only if it satisfies:
 5. **Plot-led demonstration.** Where a tutorial shows physical
    equivalence or convergence, the demonstration is a committed figure,
    not a `@test`. Test-suite regressions live in `test/`.
-6. **Smoke-tested.** Each tutorial is exercised by the test suite for
-   non-throwing completion at its documented problem size. Physics
-   assertions stay in dedicated `test/test_<topic>.jl` files.
+6. **Build-tested.** Each tutorial is exercised by the example-build
+   pipeline (`scripts/build_examples.jl <name>`) for non-throwing
+   completion at its documented problem size. The build helper IS the
+   smoke test — a non-zero exit fails the tutorial. The regular test
+   suite (`Pkg.test()`) does not run tutorials, keeping heavy
+   tutorial-only deps (e.g. `CairoMakie`) out of the test-time
+   classpath. Physics assertions stay in dedicated `test/test_<topic>.jl`
+   files.
 7. **Output budget respected.** Each `simulation.h5` ≪ 1 MB; the full
    `data/examples/<name>/` tree well under the per-collection budget
    above.
 
 ## Performance Notes
 
-The build helper invoked by the developer is one Julia process per
-tutorial: it activates `examples/<name>/Project.toml`, runs the literate
-source to completion (this also produces the committed output artefacts),
-then runs `Literate.markdown(...)` to emit the rendered tutorial into a
-gitignored `build/examples/<name>/`. Documenter.jl consumption is
-deferred (see the design pass that fixed this taxonomy); the same emitted
+The build helper is [`scripts/build_examples.jl`](../../scripts/build_examples.jl).
+Invocation:
+
+```bash
+julia scripts/build_examples.jl <name>
+```
+
+It activates `examples/<name>/Project.toml`, runs the literate source
+to completion (this also produces the committed output artefacts under
+`data/examples/<name>/`), then runs `Literate.markdown(...)` to emit
+the rendered tutorial into a gitignored `build/examples/<name>/`.
+One Julia process per tutorial. Documenter.jl consumption is deferred
+(see the design pass that fixed this taxonomy); the same emitted
 Markdown will plug into a Documenter build when one lands.
 
 Headless-friendly plotting backends (e.g. `CairoMakie` rather than

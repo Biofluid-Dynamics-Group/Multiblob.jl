@@ -39,7 +39,7 @@ A `RigidSphere` body is set up with prescribed translational velocity on
 DOF 1 (a small sinusoid, mirroring
 [`test/test_calibration_emergent_loop.jl`](../../test/test_calibration_emergent_loop.jl)
 lines 22–32) and zero phase velocity on the remaining five DOFs. The
-**calibration** simulation runs that body, recording the generalised
+**tuning** simulation runs that body, recording the generalised
 force trajectory $\mathbf{Q}(t)$ that the constraint solver needed to
 realise the prescribed kinematics. The tutorial then calls
 `extract_prescriptions` to wrap that trajectory into a per-DOF
@@ -75,19 +75,33 @@ data/examples/tuning/
 │   ├── simulation.h5
 │   ├── simulation.xmf
 │   ├── metadata.toml
-│   └── summary.toml
-├── prescriptions_measured/
-│   └── body_1.h5
+│   ├── summary.toml
+│   └── prescriptions/
+│       └── body_1.h5         # run-start serialised prescriptions
+├── generalised_forces/
+│   └── body_1.h5             # output of extract_prescriptions
 ├── emergent/
 │   ├── simulation.h5
 │   ├── simulation.xmf
 │   ├── metadata.toml
-│   └── summary.toml
+│   ├── summary.toml
+│   └── prescriptions/
+│       └── body_1.h5
 └── figures/
     ├── recovered_force.png   # tuned generalised force per DOF
     ├── equivalence.png       # calibration vs emergent overlay
     └── paraview/             # static screenshots from §8
 ```
+
+The per-run `prescriptions/body_<i>.h5` files are the run-start
+serialisation written automatically by `run!` — see
+[`data-handling/io.md`](../data-handling/io.md) §Output Directory Layout
+and [`data-handling/prescriptions.md`](../data-handling/prescriptions.md)
+§Storage Format. They carry the *original* prescriptions (here, the
+prescribed phase velocities on the calibration side and the loaded
+measured forces on the emergent side); the `generalised_forces/`
+sibling is the *recovered* generalised forces written explicitly by
+`extract_prescriptions`.
 
 The HDF5/XDMF/TOML files come from `run!` unchanged — see
 [`interface/simulation_builder.md`](../interface/simulation_builder.md)
@@ -118,19 +132,19 @@ or more `# ...` prose blocks followed by the code it explains.
    lines 13–18), prescribed translational velocity on DOF 1 (sinusoid),
    zero on the remaining five. Note: placeholder demonstration body;
    reader is invited to substitute their own body.
-3. **Building the calibration simulation.** `PhysicsConfig` →
+3. **Building the tuning simulation.** `PhysicsConfig` →
    `SolverConfig` → `TimeConfig` → `IOConfig` with
    `fields = (:blob_positions, :generalised_forces)`. Output to
    `data/examples/tuning/reference/`. References
    [`interface/simulation_builder.md`](../interface/simulation_builder.md).
 4. **Running and inspecting outputs.** `run!(sim, t_end; show_progress
-   = false)`. Brief peek at the `simulation.h5` group structure using
+   = true)`. Brief peek at the `simulation.h5` group structure using
    `HDF5.h5open`, calling out that `:generalised_forces` was recorded —
    the field that carries the calibration → emergent hand-off (see
    [`data-handling/io.md`](../data-handling/io.md) §Generalised forces).
 5. **Extracting measured prescriptions.**
    `extract_prescriptions(sim_h5, 1, body_parameters(body_cal))` writes
-   `prescriptions_measured/body_1.h5`. Followed by a Makie.jl plot of
+   `generalised_forces/body_1.h5`. Followed by a Makie.jl plot of
    the recovered per-DOF generalised-force function — six subplots, one
    per local DOF, $Q_i(t)$ on the $y$-axis, $t$ on the $x$-axis. Saved
    to `data/examples/tuning/figures/recovered_force.png`. This figure
@@ -149,7 +163,7 @@ or more `# ...` prose blocks followed by the code it explains.
    test-suite-side regression guard remains
    [`test/test_calibration_emergent_loop.jl`](../../test/test_calibration_emergent_loop.jl).
 8. **Visualising in ParaView.** Walkthrough: open
-   `data/examples/tuning/calibration/simulation.xmf`, attach a Glyph
+   `data/examples/tuning/reference/simulation.xmf`, attach a Glyph
    filter for the blob centres, enable time-aware playback, save a
    `.pvsm` state file for one-click reproducibility. Static screenshots
    committed to `data/examples/tuning/figures/paraview/`. The `.pvsm`
@@ -195,8 +209,10 @@ The tutorial is considered shipped when:
    at the documented problem size, with axes, labels, units, and a
    legend distinguishing the two runs.
 5. The tutorial body contains no `@test` calls.
-6. A smoke test (see Sub-pass B below) exercises the script for
-   non-throwing completion as part of the regular test suite.
+6. `julia scripts/build_examples.jl tuning` exits cleanly (the build
+   helper is the smoke test per
+   [`README.md`](README.md) §Required Conventions §6); the regular test
+   suite is unchanged.
 7. The rendered Markdown (`Literate.markdown(...)` output) reads as a
    single coherent narrative without requiring the reader to consult
    the test suite to follow along.
@@ -206,36 +222,6 @@ The existing regression
 is the test-suite-side equivalence guard and is **not** removed or
 modified by tutorial work — the tutorial and the test serve different
 audiences.
-
-## Sub-Passes
-
-The tutorial ships in four sub-passes, each sized 1–3 commits per the
-`PLAN.md` discipline.
-
-- **A — Tooling scaffold.** `examples/tuning/Project.toml` (devs
-  `ConstrainedMultiblob`, plus `Literate` and `CairoMakie`), tutorial
-  build helper `scripts/build_examples.jl` that activates each
-  tutorial's local env and runs Literate into a gitignored
-  `build/examples/`. Spec edit: build-command + per-tutorial-env
-  conventions in [`README.md`](README.md). No tutorial content.
-- **B — Calibration half + recovered-force plot.** Implements outline
-  §§1–5. Commits `data/examples/tuning/calibration/*`,
-  `prescriptions_measured/body_1.h5`,
-  `figures/recovered_force.png`. Adds a smoke test
-  (`test/test_examples.jl` or extension of `runtests.jl`) that runs the
-  script to completion at the documented problem size; non-throwing
-  only — no physics assertions.
-- **C — Emergent half + equivalence plot.** Implements outline §§6–7.
-  Commits `data/examples/tuning/emergent/*` and
-  `figures/equivalence.png`.
-- **D — ParaView appendix + screenshots.** Implements outline §8.
-  Commits `figures/paraview/*` and the written walkthrough. `.pvsm`
-  state file is optional.
-
-Future-body replacements (single cilium, multiple cilia) are their own
-design passes against this spec; they will edit §Core Idea, §Tutorial
-Outline §2, and §Acceptance Criteria as appropriate and replay sub-passes
-B–D with the new body.
 
 ## Out of Scope
 

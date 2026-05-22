@@ -1,21 +1,15 @@
 # Tutorial: Model Tuning
 
-Calibration → emergent round-trip for a single `RigidSphere`. A
-calibration run prescribes phase velocities and records the generalised
-forces $\mathbf{Q}(t)$ the constraint solver needs to realise them. An
-emergent run then prescribes those recorded forces and reproduces the
-same trajectory. The recorded forces are the "tuned" forcing function
-for the body.
+This tutorial shows how one might tune a model. That is, set a reference simulation with
+prescribed dynamics (phase velocities), extract the generalised forces that would drive
+those dynamics, and then use those forces as the data for an emergent simulation.
 
-## Status
-
-Scaffold only. The literate script, output data, and figures land in
-sub-passes B–D against [`specs/examples/tuning.md`](../../specs/examples/tuning.md)
-§Sub-Passes.
+It shows the workflow, plus some validation that the simulations actually match if you
+use the same initial conditions on both.
 
 ## Prerequisites
 
-The tutorial assumes familiarity with the constrained-multiblob method.
+The tutorial assumes familiarity with the constrained multiblob method.
 Recommended reading:
 
 - [`theory/`](../../theory/) — mathematical formulation.
@@ -25,8 +19,6 @@ Recommended reading:
   — the grouped-builder API.
 
 ## Running
-
-Once sub-passes B–D have shipped:
 
 ```bash
 julia --project=examples/tuning -e 'using Pkg; Pkg.instantiate()'

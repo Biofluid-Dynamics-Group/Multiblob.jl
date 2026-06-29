@@ -2,7 +2,7 @@ using Test
 using HDF5
 using StaticArrays
 using TOML
-using ConstrainedMultiblob
+using Multiblob
 
 # Tests for the grouped-config builder API and `run!` —
 # specs/interface/simulation_builder.md.
@@ -25,6 +25,68 @@ function _builder_test_bodies(::Type{T}) where {T<:AbstractFloat}
         prescriptions_tuple
     )
     return (body,)
+end
+
+@testset "PhysicsConfig domain= dispatch" begin
+    # specs/interface/simulation_builder.md §PhysicsConfig.
+    @testset "FreeSpace → RPYMobility{T}" begin
+        T = Float64
+        bodies = _builder_test_bodies(T)
+        physics = PhysicsConfig(bodies = bodies, domain = FreeSpace())
+        @test physics.mobility isa RPYMobility{T}
+    end
+
+    @testset "HalfSpace → RPBMobility{T}" begin
+        T = Float64
+        bodies = _builder_test_bodies(T)
+        physics = PhysicsConfig(bodies = bodies, domain = HalfSpace())
+        @test physics.mobility isa RPBMobility{T}
+    end
+
+    @testset "Default (no kwargs) → FreeSpace → RPYMobility{T}" begin
+        T = Float64
+        bodies = _builder_test_bodies(T)
+        physics = PhysicsConfig(bodies = bodies)
+        @test physics.mobility isa RPYMobility{T}
+    end
+
+    @testset "Float32 bodies → Float32 mobility" begin
+        T = Float32
+        bodies = _builder_test_bodies(T)
+        physics = PhysicsConfig(bodies = bodies, domain = HalfSpace())
+        @test physics.mobility isa RPBMobility{T}
+    end
+
+    @testset "domain and mobility together → error" begin
+        T = Float64
+        bodies = _builder_test_bodies(T)
+        @test_throws ErrorException PhysicsConfig(
+            bodies = bodies,
+            domain = FreeSpace(),
+            mobility = RPYMobility{T}(),
+        )
+    end
+
+    @testset "mobility= still works (escape hatch)" begin
+        T = Float64
+        bodies = _builder_test_bodies(T)
+        physics = PhysicsConfig(bodies = bodies, mobility = RPYMobility{T}())
+        @test physics.mobility isa RPYMobility{T}
+    end
+
+    @testset "Type-stable dispatch (regression guard)" begin
+        # Mobility selection must fold to a concrete type so PhysicsConfig
+        # stays type-stable through the simulation builder. See CLAUDE.md
+        # §Conventions on strict type stability.
+        T = Float64
+        bodies = _builder_test_bodies(T)
+        @test (@inferred PhysicsConfig(
+            bodies = bodies, domain = HalfSpace(),
+        )) isa PhysicsConfig
+        @test (@inferred PhysicsConfig(
+            bodies = bodies, domain = FreeSpace(),
+        )) isa PhysicsConfig
+    end
 end
 
 @testset "Simulation grouped-config constructor" begin
@@ -89,7 +151,12 @@ end
         @test isfile(h5_path)
         HDF5.h5open(h5_path, "r") do file
             @test size(file["time"]) == (3,)
-            @test size(file["blob_positions"], 2) == 3
+            # blob_positions: a group with one `(3, n_blobs)` dataset per
+            # frame — specs/data-handling/io.md. n_frames = 3 (initial + 2
+            # strided); n_blobs = 12 from `_builder_test_bodies`.
+            @test sort(keys(file["blob_positions"])) ==
+                ["frame_00000", "frame_00001", "frame_00002"]
+            @test size(file["blob_positions/frame_00000"]) == (3, 12)
         end
         @test isfile(joinpath(base_directory, "run_e2e", "simulation.xmf"))
         @test isfile(joinpath(base_directory, "run_e2e", "metadata.toml"))

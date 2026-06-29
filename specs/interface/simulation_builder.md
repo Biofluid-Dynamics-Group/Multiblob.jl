@@ -19,13 +19,13 @@ configs plus one call to `run!`.
 
 | README "Future usage" step | Lives on |
 |---|---|
-| 1. Domain (free space / half-space / periodic) | *deferred* — only free-space exists today |
-| 2. Domain size | *deferred* (only relevant once domains are introduced) |
+| 1. Domain (free space / half-space / periodic) | `PhysicsConfig.domain` keyword — selects the Green's function under the hood. Free-space and half-space are implemented; periodic is *deferred* |
+| 2. Domain size | *deferred* (relevant once a parameterised domain such as periodic boxes ships) |
 | 3. Number and type of solids | `PhysicsConfig.bodies` |
 | 4. Initial conditions | folded into body construction (`RigidSphere`/`RigidBody` ctor args) |
 | 5. Per-DOF prescription ($\dot{\boldsymbol{\psi}}$ for k-type, $\boldsymbol{Q}$ for u-type) | explicit `prescriptions::NTuple{d, AbstractPrescription}` constructor argument on each body — see [prescriptions.md](../data-handling/prescriptions.md) |
 | 6. Number of blobs per solid | folded into body construction |
-| 7. Mobility solver | `PhysicsConfig.mobility` |
+| 7. Mobility solver | derived from `PhysicsConfig.domain`; advanced callers may override via `PhysicsConfig.mobility` |
 | 8. Preconditioner | *deferred* — saddle-point operator has no concrete need yet |
 | 9. Time integration scheme | `TimeConfig.integrator` |
 | 10. Timestep size, output stride, output fields | `TimeConfig.dt`, `IOConfig.stride`, `IOConfig.fields` |
@@ -47,7 +47,7 @@ Step 5 is the per-DOF prescription choice — for each phase DOF, the user picks
 
 The full prescription API — value sources (`ConstantSource`, `AnalyticSource`, `TabulatedSource`), the per-DOF axis interface, on-disk layout, and load-time validation — lives in [prescriptions.md](../data-handling/prescriptions.md).
 
-Domain and preconditioner remain in the backlog.
+Periodic domains and preconditioners remain in the backlog.
 
 ## Configuration Structs
 
@@ -60,7 +60,45 @@ input.
 
 - `bodies::Bodies` — `Tuple` of concrete body types. Type parameter
   preserves per-position concreteness for type-stable iteration.
-- `mobility::MobilityT` — concrete `AbstractMobility`.
+- `mobility::MobilityT` — concrete `AbstractMobility`. Populated either
+  by the `domain` constructor keyword (recommended) or by the
+  `mobility` keyword (advanced escape hatch).
+
+#### `domain` keyword (recommended)
+
+The `domain` keyword is the high-level selector for the hydrodynamic
+domain. It accepts an `AbstractDomain` instance:
+
+- `FreeSpace()` — unbounded $\mathbb{R}^3$. Default.
+- `HalfSpace()` — wall-bounded
+  $\mathbb{R} \times \mathbb{R} \times [0, \infty)$ with a no-slip
+  plane at $z = 0$.
+
+Each domain dispatches internally to the appropriate Green's-function
+mobility via `_mobility_for(domain, T)`, where `T` is extracted from the
+bodies' element type:
+
+| `domain` | mobility | spec |
+|---|---|---|
+| `FreeSpace()` | `RPYMobility{T}()` | [mobility/free_space_rpy.md](../mobility/free_space_rpy.md) |
+| `HalfSpace()` | `RPBMobility{T}()` | [mobility/half_space_rpb.md](../mobility/half_space_rpb.md) |
+
+Users never name the mobility type directly under this path. Future
+domains (periodic boxes, FCM-style fast methods) will extend the
+dispatch table without touching the public API.
+
+#### `mobility` keyword (advanced)
+
+For custom kernels, test mocks, or mobility types not yet wired through
+a domain, the `mobility` keyword accepts any `AbstractMobility` and
+bypasses the domain dispatch:
+
+```julia
+PhysicsConfig(bodies = (b,), mobility = MyCustomMobility{Float64}())
+```
+
+`domain` and `mobility` are **mutually exclusive**. Passing both raises
+an `ErrorException` at construction.
 
 ### `SolverConfig{T}`
 
@@ -159,8 +197,13 @@ so the file can be explored without copying data.
 
 The following are tracked in the backlog and are not part of this builder:
 
-- Half-space and periodic domains (would land as a `DomainConfig` that
-  augments `PhysicsConfig`).
+- Periodic domains (would extend the `domain` dispatch with a
+  parameterised `PeriodicBox` and a corresponding mobility).
+- Half-space body-initial-condition validation (rejecting bodies whose
+  blobs lie below the wall at construction time).
+- The analytical Rotne-Prager-Blake kernel: the half-space mobility
+  type and its dispatch surface ship now; `apply_mobility!` on
+  `RPBMobility` is a typed stub pending the formula.
 - Preconditioner selection (would extend `SolverConfig`).
 - Composite bodies (theory in
   [theory/composite-bodies/composite_bodies.md](../../theory/composite-bodies/composite_bodies.md)

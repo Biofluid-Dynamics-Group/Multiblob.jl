@@ -53,9 +53,11 @@ It may own physical parameters associated with the hydrodynamic model, such as d
 This specification separates two concerns:
 
 ### Physical mobility model
-This defines the approximation to the mobility and the domain type, such as:
-- free-space RPY,
-- periodic boundary conditions with FCM.
+A concrete mobility encodes both the kinetic approximation *and* the Green's function for the chosen hydrodynamic domain. Each `AbstractDomain` selected via `PhysicsConfig.domain` (see [simulation_builder.md](../interface/simulation_builder.md) §PhysicsConfig) maps to exactly one concrete mobility:
+
+- free-space RPY for `FreeSpace()` — [free_space_rpy.md](free_space_rpy.md),
+- Rotne-Prager-Blake for `HalfSpace()` — [half_space_rpb.md](half_space_rpb.md),
+- (future) periodic boundary conditions with FCM for a periodic-box domain.
 
 ### Execution backend
 This defines how the action is computed, such as:
@@ -82,3 +84,5 @@ This specification intentionally does not require one exact low-level storage tr
 - `array_layout.md`
 - `saddle_point_operator.md`
 - `free_space_rpy.md`
+- `half_space_rpb.md`
+- [simulation_builder.md](../interface/simulation_builder.md) — `domain` keyword and `_mobility_for` dispatch table.

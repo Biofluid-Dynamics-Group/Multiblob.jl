@@ -10,7 +10,7 @@ mobility = "RPYMobility"
     num_blobs = 12
 
 [io]
-fields = ["blob_positions", "generalised_forces"]
+fields = ["blob_positions", "blob_velocities", "blob_forces", "generalised_forces"]
 stride = 1
 
 [time]
@@ -23,7 +23,7 @@ initial_time = 0.0
 julia_version = "1.11.5"
 hostname = "DESKTOP-XXXXXXX"
 simulation_name = "reference"
-started_at = "2026-05-22T17:59:17.896"
+started_at = "2026-06-01T08:52:54.672"
 
 [solver]
 gmres_maxiter = 200

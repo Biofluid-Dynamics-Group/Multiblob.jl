@@ -2,7 +2,7 @@ using LinearAlgebra
 using StaticArrays
 using Test
 
-using ConstrainedMultiblob
+using Multiblob
 
 # Simulation struct: owns workspace, mobility, saddle-point operator, integrator,
 # and simulation time. specs/solver/simulation_loop.md.
@@ -81,7 +81,7 @@ using ConstrainedMultiblob
 
         body = RigidBody(
             SVector{3,T}(0, 0, 0), Orientation{T}(),
-            ConstrainedMultiblob._fibonacci_sphere(num_blobs, sphere_radius),
+            Multiblob._fibonacci_sphere(num_blobs, sphere_radius),
             prescriptions_tuple
         )
         workspace = SystemWorkspace((body,), T)

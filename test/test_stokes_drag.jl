@@ -1,5 +1,5 @@
 using Test
-using ConstrainedMultiblob
+using Multiblob
 using StaticArrays
 
 # Stokes drag benchmarks for a rigid multiblob

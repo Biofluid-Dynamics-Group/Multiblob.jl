@@ -1,7 +1,7 @@
 using Test
 using StaticArrays
 using LinearAlgebra
-using ConstrainedMultiblob
+using Multiblob
 
 # Tests for the observability layer — specs/solver/logging.md.
 

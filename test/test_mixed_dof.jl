@@ -2,7 +2,7 @@ using LinearAlgebra
 using StaticArrays
 using Test
 
-using ConstrainedMultiblob
+using Multiblob
 
 # Mixed-DOF rigid sphere: translation prescribed, rotation free, zero applied torque.
 #

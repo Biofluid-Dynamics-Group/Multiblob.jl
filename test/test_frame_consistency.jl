@@ -1,7 +1,7 @@
 using Test
 using HDF5
 using StaticArrays
-using ConstrainedMultiblob
+using Multiblob
 
 # Every recorded frame at time t holds a consistent (state,
 # generalised_forces) snapshot at simulation_time = t —

@@ -2,7 +2,7 @@ using LinearAlgebra
 using StaticArrays
 using Test
 
-using ConstrainedMultiblob
+using Multiblob
 
 # Two-blob RPY mobility kernel — theory/mobility/rpy.md §2.
 # Flat-array layout: blob α at indices 1:3, blob β at indices 4:6.

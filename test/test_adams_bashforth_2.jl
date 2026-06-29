@@ -1,5 +1,5 @@
 using Test
-using ConstrainedMultiblob
+using Multiblob
 using StaticArrays
 
 # Tests for AdamsBashforth2Integrator — specs/time/adams_bashforth_2.md.
@@ -97,7 +97,7 @@ end
             return RigidBody(
                 SVector{3,T_long}(0, 0, 0),
                 Orientation{T_long}(),
-                ConstrainedMultiblob._fibonacci_sphere(num_blobs, sphere_radius),
+                Multiblob._fibonacci_sphere(num_blobs, sphere_radius),
                 prescriptions_tuple_x
             )
         end
@@ -176,7 +176,7 @@ end
             return RigidBody(
                 SVector{3,T_long}(0, 0, 0),
                 Orientation{T_long}(),
-                ConstrainedMultiblob._fibonacci_sphere(num_blobs, sphere_radius),
+                Multiblob._fibonacci_sphere(num_blobs, sphere_radius),
                 prescriptions_tuple_z
             )
         end

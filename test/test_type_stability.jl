@@ -1,7 +1,7 @@
 using StaticArrays
 using Test
 
-using ConstrainedMultiblob
+using Multiblob
 
 # Type stability of the matrix-free saddle-point hot path.
 #

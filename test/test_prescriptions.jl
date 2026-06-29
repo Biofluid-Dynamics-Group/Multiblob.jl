@@ -3,7 +3,7 @@ using StaticArrays
 using Test
 using TOML
 
-using ConstrainedMultiblob
+using Multiblob
 
 # Unit tests for the prescription system —
 # specs/data-handling/prescriptions.md.

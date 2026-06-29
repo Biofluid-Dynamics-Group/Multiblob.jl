@@ -1,7 +1,7 @@
 using Test
 using LinearAlgebra
 using StaticArrays
-using ConstrainedMultiblob
+using Multiblob
 
 # Multi-body regression tests — closes the test gap noted in PLAN.md Step 5.
 #

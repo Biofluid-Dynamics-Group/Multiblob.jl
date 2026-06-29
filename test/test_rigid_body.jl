@@ -2,7 +2,7 @@ using LinearAlgebra
 using StaticArrays
 using Test
 
-using ConstrainedMultiblob
+using Multiblob
 
 # Local helper: build a length-6 prescription tuple with a constant
 # `PrescribedGeneralisedForce` on every DOF. Mirrors the pre-refactor

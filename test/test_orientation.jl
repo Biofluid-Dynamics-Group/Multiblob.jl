@@ -2,7 +2,7 @@ using LinearAlgebra
 using StaticArrays
 using Test
 
-using ConstrainedMultiblob
+using Multiblob
 
 @testset "Orientation" begin
     @testset "Constructors" begin
@@ -35,7 +35,7 @@ using ConstrainedMultiblob
 
         q0 = T(0.6)
         qv = @SVector [T(0.8), zero(T), zero(T)]
-        orientation_unit = ConstrainedMultiblob.orientation_from_unit_quaternion(q0, qv)
+        orientation_unit = Multiblob.orientation_from_unit_quaternion(q0, qv)
         @test orientation_unit.q0 == q0
         @test orientation_unit.qv == qv
         @test isapprox(
@@ -166,13 +166,13 @@ using ConstrainedMultiblob
         @test is_unit_quaternion(Orientation{T}())
         @test is_unit_quaternion(orientation_exp(SVector{3,T}(0.7, -0.2, 1.3)))
         # Non-unit quaternion via the no-normalize backdoor.
-        non_unit = ConstrainedMultiblob.orientation_from_unit_quaternion(
+        non_unit = Multiblob.orientation_from_unit_quaternion(
             T(1.1), SVector{3,T}(0, 0, 0)
         )
         @test !is_unit_quaternion(non_unit)
         # Tolerance behaviour: a quaternion with norm error 1e-6 passes a
         # 1e-4 tolerance and fails a 1e-9 one.
-        slightly_off = ConstrainedMultiblob.orientation_from_unit_quaternion(
+        slightly_off = Multiblob.orientation_from_unit_quaternion(
             sqrt(one(T) + T(1e-6)), SVector{3,T}(0, 0, 0)
         )
         @test is_unit_quaternion(slightly_off, T(1e-4))

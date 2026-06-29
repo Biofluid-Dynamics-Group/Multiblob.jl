@@ -3,21 +3,63 @@
 
 Plain-data physics configuration — bodies and the mobility operator.
 
-Maps the README "Future usage" steps 3 (number/type of solids), 4 (initial
-conditions, folded into body construction), and 7 (mobility solver). The
-free-space domain (steps 1-2) and preconditioner (step 8) are deferred to
-the backlog and are not part of this struct.
+Maps the README "Future usage" steps 1 (domain), 3 (number/type of solids),
+4 (initial conditions, folded into body construction), and 7 (mobility
+solver). The preconditioner (step 8) is deferred to the backlog —
+specs/interface/simulation_builder.md.
 """
 struct PhysicsConfig{Bodies<:Tuple, MobilityT<:AbstractMobility}
     bodies::Bodies
     mobility::MobilityT
 end
 
-"""
-    PhysicsConfig(; bodies, mobility) -> PhysicsConfig
+# Extract the floating-point element type from a non-empty tuple of bodies.
+# `RigidBody{T,...}` exposes `T` as its first struct type parameter; the
+# `RigidSphere` constructor returns a `RigidBody` so no separate method
+# is needed.
+_body_eltype(::Tuple{}) = error(
+    "PhysicsConfig requires at least one body; got an empty tuple.",
+)
+_body_eltype(bodies::Tuple) = _body_eltype_from(typeof(first(bodies)))
+_body_eltype_from(::Type{<:RigidBody{T}}) where {T} = T
 
-Keyword-style constructor for clarity at the call site.
+# Dispatch table — `domain` is the high-level knob, mobility is the
+# implementation. New domains extend this table without touching the
+# public API — specs/interface/simulation_builder.md §PhysicsConfig.
+_mobility_for(::FreeSpace, ::Type{T}) where {T<:AbstractFloat} = RPYMobility{T}()
+_mobility_for(::HalfSpace, ::Type{T}) where {T<:AbstractFloat} = RPBMobility{T}()
+
 """
-function PhysicsConfig(; bodies::Tuple, mobility::AbstractMobility)
-    return PhysicsConfig{typeof(bodies), typeof(mobility)}(bodies, mobility)
+    PhysicsConfig(; bodies, domain=FreeSpace(), mobility=nothing) -> PhysicsConfig
+
+Keyword-style constructor. Two paths populate the mobility field:
+
+- **`domain` (recommended)** — high-level selector. `FreeSpace()` →
+  `RPYMobility{T}`; `HalfSpace()` → `RPBMobility{T}`. `T` is extracted
+  from the bodies.
+- **`mobility` (advanced)** — explicit `AbstractMobility` instance for
+  custom kernels, test mocks, or kernels not yet wired through a
+  domain.
+
+`domain` and `mobility` are mutually exclusive; passing both raises an
+`ErrorException`. The default `domain=FreeSpace()` preserves the
+zero-parameter ergonomics of the original API.
+"""
+function PhysicsConfig(;
+    bodies::Tuple,
+    domain::Union{AbstractDomain, Nothing} = nothing,
+    mobility::Union{AbstractMobility, Nothing} = nothing,
+)
+    if domain !== nothing && mobility !== nothing
+        error("Pass either `domain` or `mobility`, not both.")
+    end
+    actual_mobility = if mobility !== nothing
+        mobility
+    else
+        T = _body_eltype(bodies)
+        _mobility_for(something(domain, FreeSpace()), T)
+    end
+    return PhysicsConfig{typeof(bodies), typeof(actual_mobility)}(
+        bodies, actual_mobility,
+    )
 end

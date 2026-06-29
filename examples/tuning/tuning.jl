@@ -10,7 +10,7 @@
 # method. For background see
 # [`theory/`](../../../theory/).
 
-using ConstrainedMultiblob
+using Multiblob
 using StaticArrays
 using HDF5
 using CairoMakie
@@ -84,7 +84,10 @@ time_config = TimeConfig(ExplicitEulerIntegrator(), time_step)
 io_calibration = IOConfig(
     "reference";
     output_directory = output_directory, stride = 1,
-    fields = (:blob_positions, :generalised_forces),
+    fields = (
+        :blob_positions, :blob_velocities, :blob_forces,
+        :generalised_forces,
+    ),
     overwrite = true,
 )
 reference_simulation = Simulation(
@@ -96,8 +99,11 @@ reference_simulation = Simulation(
 # `run!` advances the simulation to `t_end` and follows the IO configuration in writing the
 # data to disk. The run directory is `<output_directory>/reference/`;
 # its `simulation.h5` carries the requested fields under named HDF5
-# groups, alongside a `simulation.xmf` for ParaView, a `metadata.toml`
-# summary, and a `summary.toml` of run statistics.
+# groups, alongside a `metadata.toml` summary and a `summary.toml` of run
+# statistics. For ParaView, open `simulation.pvd` (a native VTK time series
+# under `paraview/`); a `simulation.xmf` descriptor is also written, but
+# ParaView 6.1.0's XDMF reader is unreliable, so prefer the `.pvd`. To see
+# the blobs at their true radius, apply a Glyph (Sphere) filter.
 
 const t_end = T(2 * period)
 run!(reference_simulation, t_end; show_progress = true)
@@ -197,7 +203,10 @@ emergent_physics = PhysicsConfig(
 emergent_io = IOConfig(
     "emergent";
     output_directory = output_directory, stride = 1,
-    fields = (:blob_positions, :generalised_forces),
+    fields = (
+        :blob_positions, :blob_velocities, :blob_forces,
+        :generalised_forces,
+    ),
     overwrite = true,
 )
 emergent_simulation = Simulation(
@@ -213,30 +222,35 @@ const emergent_simulation_path = joinpath(
 # If we plot the trajectories of both spheres, they should match. We will plot the
 # position of the first blob in the body to see this.
 
-reference_times, reference_position_data, reference_forces = HDF5.h5open(
+# `blob_positions` is an HDF5 group with one `(3, n_blobs)` dataset per frame
+# (named `frame_<i>`); we stack the frames into a `(3, n_blobs, n_frames)`
+# array for plotting. See `specs/data-handling/io.md`.
+
+function read_blob_positions(path)
+    HDF5.h5open(path, "r") do file
+        group = file["blob_positions"]
+        frames = sort(keys(group))
+        positions = Array{T,3}(undef, 3, num_blobs, length(frames))
+        for (frame_index, frame_name) in enumerate(frames)
+            positions[:, :, frame_index] = read(group[frame_name])
+        end
+        positions
+    end
+end
+
+reference_times, reference_forces = HDF5.h5open(
     reference_simulation_path, "r",
 ) do file
-    (
-        read(file["time"]),
-        read(file["blob_positions"]),
-        read(file["generalised_forces"]),
-    )
+    (read(file["time"]), read(file["generalised_forces"]))
 end
-emergent_times, emergent_position_data, emergent_forces = HDF5.h5open(
+emergent_times, emergent_forces = HDF5.h5open(
     emergent_simulation_path, "r",
 ) do file
-    (
-        read(file["time"]),
-        read(file["blob_positions"]),
-        read(file["generalised_forces"]),
-    )
+    (read(file["time"]), read(file["generalised_forces"]))
 end
 
-# The extracted datasets for positions are 2D arrays written in (3 * n_blobs, n_steps),
-# so they are reshaped to (3, n_blobs, n_steps) for easier plotting.
-
-const reference_positions = reshape(reference_position_data, 3, num_blobs, :)
-const emergent_positions = reshape(emergent_position_data,  3, num_blobs, :)
+const reference_positions = read_blob_positions(reference_simulation_path)
+const emergent_positions = read_blob_positions(emergent_simulation_path)
 
 const blob_one_index = 1
 const component_labels = (L"x", L"y", L"z")

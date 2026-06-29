@@ -1,10 +1,11 @@
-module ConstrainedMultiblob
+module Multiblob
 
 using LinearAlgebra
 using StaticArrays
 using StructArrays
 using IterativeSolvers
 using HDF5
+using WriteVTK
 using ProgressMeter
 using Dates
 using TOML
@@ -18,9 +19,12 @@ include("prescriptions/io.jl")
 include("bodies/rigid_body.jl")
 include("bodies/rigid_sphere.jl")
 include("mobility/abstract_mobility.jl")
+include("mobility/domain.jl")
 include("mobility/rpy_mobility.jl")
+include("mobility/rpb_mobility.jl")
 include("io/io_config.jl")
 include("solver/system_workspace.jl")
+include("io/vtk_export.jl")
 include("io/io_writer.jl")
 include("solver/saddle_point_system.jl")
 include("solver/step_logger.jl")
@@ -44,6 +48,10 @@ export Orientation,
     RigidSphere,
     AbstractMobility,
     RPYMobility,
+    RPBMobility,
+    AbstractDomain,
+    FreeSpace,
+    HalfSpace,
     SystemWorkspace,
     SaddlePointSystem,
     IOConfig,

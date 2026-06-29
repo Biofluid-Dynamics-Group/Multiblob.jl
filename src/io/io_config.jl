@@ -13,10 +13,16 @@ Fields:
   :generalised_forces)`.
 - overwrite: if `false` (default), constructing a writer over an existing run
   directory is an error; if `true`, the directory is reused.
+- paraview_vtk: if `true` (default) and `:blob_positions` is selected, also
+  emit a ParaView-native VTK time series (`simulation.pvd` + per-frame
+  `paraview/frame_<i>.vtp`) alongside the HDF5+XDMF store. This is the
+  reliably-renderable output (ParaView's XDMF reader is unreliable). Set
+  `false` to skip the per-frame `.vtp` writes — a meaningful cost on long /
+  large-`n_blobs` runs, and the lever the allocation-budget test exercises.
 
 The struct is plain data — no file handles, no allocations. The runtime
-resource (open HDF5 file, dataset handles, XDMF buffer) lives on
-`HDFXDMFWriter`.
+resource (open HDF5 file, dataset handles, XDMF buffer, VTK collection)
+lives on `HDFXDMFWriter`.
 """
 struct IOConfig{N}
     simulation_name::String
@@ -24,6 +30,7 @@ struct IOConfig{N}
     stride::Int
     fields::NTuple{N,Symbol}
     overwrite::Bool
+    paraview_vtk::Bool
 end
 
 const ALLOWED_IO_FIELDS = (
@@ -32,8 +39,8 @@ const ALLOWED_IO_FIELDS = (
 )
 
 """
-    IOConfig(simulation_name; stride, fields, output_directory="./data", overwrite=false)
-        -> IOConfig
+    IOConfig(simulation_name; stride, fields, output_directory="./data",
+             overwrite=false, paraview_vtk=true) -> IOConfig
 
 Keyword constructor with validation. Throws `ArgumentError` for unknown field
 names or non-positive stride.
@@ -43,7 +50,8 @@ function IOConfig(
     stride::Integer,
     fields::Tuple{Vararg{Symbol}},
     output_directory::AbstractString = "./data",
-    overwrite::Bool = false
+    overwrite::Bool = false,
+    paraview_vtk::Bool = true
 )
     stride > 0 || throw(ArgumentError("IOConfig stride must be positive, got $stride."))
     for field in fields
@@ -56,6 +64,7 @@ function IOConfig(
         String(output_directory),
         Int(stride),
         fields,
-        overwrite
+        overwrite,
+        paraview_vtk
     )
 end

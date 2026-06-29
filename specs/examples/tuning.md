@@ -63,7 +63,7 @@ extension. Each replacement is its own design pass against this spec.
 ```
 examples/tuning/
 ├── README.md           # short overview + run instructions
-├── Project.toml        # dev ConstrainedMultiblob + Literate + CairoMakie
+├── Project.toml        # dev Multiblob + Literate + CairoMakie
 └── tuning.jl           # Literate.jl source
 ```
 
@@ -175,7 +175,7 @@ or more `# ...` prose blocks followed by the code it explains.
 ## Required Interface
 
 The tutorial exercises only public exports from
-[`src/ConstrainedMultiblob.jl`](../../src/ConstrainedMultiblob.jl). The
+[`src/Multiblob.jl`](../../src/Multiblob.jl). The
 required surface is:
 
 - Bodies: `RigidSphere`.

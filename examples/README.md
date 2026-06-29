@@ -1,6 +1,6 @@
 # Examples
 
-Worked examples for `ConstrainedMultiblob.jl`. Each example is a
+Worked examples for `Multiblob.jl`. Each example is a
 self-contained Literate.jl tutorial in its own subdirectory, with its own
 `Project.toml`, demonstrating one user-facing workflow built on the
 public API.

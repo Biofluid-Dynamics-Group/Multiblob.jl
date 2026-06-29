@@ -13,7 +13,7 @@ The test suite covers correctness; the spec tree covers contracts. Neither
 shows a user how to drive the package end-to-end. The example collection
 fills that gap: each tutorial is a self-contained, executable, prose-led
 walkthrough that demonstrates one workflow built on the public API in
-[`src/ConstrainedMultiblob.jl`](../../src/ConstrainedMultiblob.jl).
+[`src/Multiblob.jl`](../../src/Multiblob.jl).
 
 ## Core Idea
 
@@ -23,7 +23,7 @@ A tutorial is a triple:
    `#`-prefixed prose, Blue-style 92-col, runs to completion at a
    committed-data-friendly problem size.
 2. A tutorial-local `examples/<name>/Project.toml` pinning
-   [`ConstrainedMultiblob`](../../Project.toml) via `dev` plus the
+   [`Multiblob`](../../Project.toml) via `dev` plus the
    tutorial's own dependencies (Literate.jl, plotting backends, etc.).
    Heavy tutorial-only deps stay out of the top-level `Project.toml`'s
    `[extras]` / `[targets.test]`.
@@ -43,7 +43,7 @@ examples/
 └── <name>/
     ├── README.md              # one-paragraph overview, prerequisites,
     │                          #   pointer to specs/examples/<name>.md
-    ├── Project.toml           # tutorial-local env (dev ConstrainedMultiblob)
+    ├── Project.toml           # tutorial-local env (dev Multiblob)
     └── <name>.jl              # Literate.jl source
 ```
 

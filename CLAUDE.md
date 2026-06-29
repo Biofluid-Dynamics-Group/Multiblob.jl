@@ -4,13 +4,13 @@ Guidance for AI coding agents (Claude Code and others) working in this repositor
 
 ## Project
 
-ConstrainedMultiblob.jl implements a method for simulation of fluid–structure interaction with constrained solids in Stokes flow.
+Multiblob.jl implements a method for simulation of fluid–structure interaction with constrained solids in Stokes flow.
 
 Entry points for orientation:
 
 - [README.md](README.md) — package overview.
 - [theory/constrained_multiblob_method.md](theory/constrained_multiblob_method.md) — core mathematical language.
-- [src/ConstrainedMultiblob.jl](src/ConstrainedMultiblob.jl) — public API surface.
+- [src/Multiblob.jl](src/Multiblob.jl) — public API surface.
 
 ## Development commands
 

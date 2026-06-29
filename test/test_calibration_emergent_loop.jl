@@ -1,7 +1,7 @@
 using Test
 using HDF5
 using StaticArrays
-using ConstrainedMultiblob
+using Multiblob
 
 # End-to-end regression: a calibration run with prescribed phase
 # velocity → extract_prescriptions → load_prescriptions → emergent run
@@ -79,11 +79,23 @@ using ConstrainedMultiblob
         run!(sim_emg, t_end; show_progress = false)
         sim_h5_emg = joinpath(base_directory, "emergent", "simulation.h5")
 
+        # `blob_positions` is a group of per-frame `(3, n_blobs)` datasets;
+        # stack them into `(3, n_blobs, n_frames)` for comparison.
+        function read_blob_positions(f)
+            group = f["blob_positions"]
+            frames = sort(keys(group))
+            first_frame = read(group[frames[1]])
+            stacked = Array{T,3}(undef, size(first_frame)..., length(frames))
+            for (k, name) in enumerate(frames)
+                stacked[:, :, k] = read(group[name])
+            end
+            stacked
+        end
         blob_cal, q_cal = HDF5.h5open(sim_h5_cal, "r") do f
-            (read(f["blob_positions"]), read(f["generalised_forces"]))
+            (read_blob_positions(f), read(f["generalised_forces"]))
         end
         blob_emg, q_emg = HDF5.h5open(sim_h5_emg, "r") do f
-            (read(f["blob_positions"]), read(f["generalised_forces"]))
+            (read_blob_positions(f), read(f["generalised_forces"]))
         end
 
         @test size(blob_cal) == size(blob_emg)

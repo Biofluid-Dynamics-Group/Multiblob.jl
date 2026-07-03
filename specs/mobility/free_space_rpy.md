@@ -87,5 +87,5 @@ However, all such implementations must preserve the same mobility semantics.
 
 - `abstract_mobility.md`
 - `array_layout.md`
-- `nondimensionalisation.md`
+- [../foundations/nondimensionalisation.md](../foundations/nondimensionalisation.md)
 - theory notes for RPY mobility

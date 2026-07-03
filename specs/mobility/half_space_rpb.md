@@ -10,6 +10,50 @@ This mobility model computes hydrodynamic coupling between blobs in a half-space
 
 The RPB tensor is the Blake half-space Green's function regularised for finite-radius spherical blobs, in exact analogy with how RPY regularises the Oseen-Burgers tensor in free space. Its matrix-free action is computed by traversing pairs of blobs in the current spatial configuration and accumulating contributions from (i) the free-space RPY block and (ii) the image system that enforces the no-slip boundary condition at $z = 0$.
 
+## Nondimensionalisation
+
+The kernel works in the same nondimensional units as the free-space RPY kernel: $a = \mu = 1$ — see [specs/foundations/nondimensionalisation.md](../foundations/nondimensionalisation.md) for the scale choices. The analytical formulas in [theory/mobility/rpb.md](../../theory/mobility/rpb.md) are dimensional; this section records their reduced form, which is what the implementation computes.
+
+**Self-mobility** (theory §2.1) for a blob at height $h = z^\alpha$ reduces to a diagonal block with two distinct coefficients:
+
+$$
+\boldsymbol{M}_{\mathrm{RPB}}^{\alpha\alpha}
+= \frac{1}{6\pi} \operatorname{diag}\left( \mu_\parallel, \mu_\parallel, \mu_\perp \right),
+\qquad
+\mu_\parallel = 1 - \frac{9}{16h} + \frac{1}{8h^3},
+\qquad
+\mu_\perp = 1 - \frac{9}{8h} + \frac{1}{2h^3} \text{.}
+$$
+
+**Cross-mobility** (theory §1, §2.2) for a pair $(\alpha, \beta)$:
+
+$$
+\boldsymbol{M}_{\mathrm{RPB}}^{\alpha\beta}
+= \boldsymbol{G}_{\mathrm{RPY}}(\boldsymbol{x}^\beta - \boldsymbol{x}^\alpha)
++ \boldsymbol{T}' + \frac{1}{6} \boldsymbol{T}'' \text{,}
+$$
+
+with $\boldsymbol{T}'$ and $\boldsymbol{T}''$ as in theory §1 evaluated at $a = \mu = 1$: $\boldsymbol{R} = \boldsymbol{x}^\alpha - \boldsymbol{M}\boldsymbol{x}^\beta$ the vector from the image of $\beta$ to $\alpha$, $R_3 = h_\alpha + h_\beta$, $\boldsymbol{R}^* = \boldsymbol{M}\boldsymbol{R}$, and $\boldsymbol{M} = \boldsymbol{I} - 2\boldsymbol{e}_3 \otimes \boldsymbol{e}_3$ the reflection tensor.
+
+## Kernel Structure
+
+The action follows the free-space RPY kernel's traversal exactly (outer blob $\alpha$, inner blob $\beta$, flat-array layout per `array_layout.md`), with two structural differences:
+
+- the self term is the wall-corrected diagonal block above, not $\frac{1}{6\pi}\boldsymbol{I}$;
+- each cross pair accumulates the free-space RPY contribution (both its $r < 2$ and $r \geq 2$ branches, shared with the RPY kernel implementation) **plus** the image contribution $\boldsymbol{T}' + \frac{1}{6}\boldsymbol{T}''$, which needs no piecewise branch — physical blobs cannot penetrate the wall, so the image distance always exceeds $2a$ (theory §1).
+
+The image contribution is applied as an action on the force vector via dot products (e.g. $(\boldsymbol{R} \otimes \boldsymbol{R}^*)\boldsymbol{f} = (\boldsymbol{R}^* \cdot \boldsymbol{f})\,\boldsymbol{R}$); no $3 \times 3$ matrices are materialised.
+
+## Preconditions
+
+The kernel assumes every blob satisfies $z > 0$ (strictly inside the fluid domain); it does not guard against wall penetration itself — the action stays a branch-free hot loop. Positive semidefiniteness of the resulting operator is guaranteed for $z > a$ (theory §3.5).
+
+## Validation
+
+Initial conditions are validated once, at `Simulation` construction: when the simulation's mobility is `RPBMobility`, every blob of the initial configuration must satisfy $z \geq a$ ($= 1$ nondimensionally). A violation throws an `ArgumentError` naming the body index, the blob index within the body, and the offending $z$ value. Validation dispatches on the mobility type, not on `AbstractDomain` — the domain selector is already resolved into a mobility by `PhysicsConfig`, and the mobility is what fixes the Green's function.
+
+Runtime wall-penetration monitoring (blobs crossing $z = a$ during a run) is out of scope here; it belongs to the blob-overlap diagnostic design (backlog item A6.8).
+
 ## Scope
 
 This specification covers:
@@ -21,7 +65,6 @@ This specification covers:
 It does not cover:
 
 - the analytical RPB kernel itself — see [theory/mobility/rpb.md](../../theory/mobility/rpb.md),
-- body initial-condition validation (rejecting blobs with $z < a$),
 - periodic domains.
 
 ## Spatial Role
@@ -46,7 +89,7 @@ The exact analytical formula is given in [theory/mobility/rpb.md](../../theory/m
 
 ## Self Interaction
 
-The self-mobility block $\mathbf{M}^{\alpha\alpha}_{\text{RPB}}$ includes the free-space RPY self term plus the wall correction induced by the blob's own image system. The implementation must define this self term consistently with [theory/mobility/rpb.md](../../theory/mobility/rpb.md) §2.1 — it cannot be left implicit, because near-wall self-mobility differs from the free-space value at leading order.
+The self-mobility block $\mathbf{M}^{\alpha\alpha}_{\text{RPB}}$ includes the free-space RPY self term plus the wall correction induced by the blob's own image system. The implementation must define this self term consistently with [theory/mobility/rpb.md](../../theory/mobility/rpb.md) §2.1 — it cannot be left implicit, because near-wall self-mobility differs from the free-space value at leading order. The reduced coefficients are given in §Nondimensionalisation above; both mobilities are strictly below the free-space value $\frac{1}{6\pi}$ and the perpendicular one is the smaller of the two.
 
 ## Numerical Expectations
 
@@ -78,14 +121,14 @@ CPU serial, CPU threaded, and GPU backends are all permitted as long as they pre
 
 ## Implementation Status
 
-The current `RPBMobility{T}` ships only the type and the dispatch wiring through `PhysicsConfig`. The `apply_mobility!` method errors with the grep-able stub `"RPB kernel not yet implemented; awaiting analytical formula"`. The kernel itself, the analytical formula in [theory/mobility/rpb.md](../../theory/mobility/rpb.md), and the correctness tests in `test/test_rpb_pair.jl` are deferred to a follow-up pass — see backlog item A6.2.
+Implemented: `RPBMobility{T}` dispatches through `PhysicsConfig(domain = HalfSpace())`, and `apply_mobility!` computes the matrix-free RPB action described above (`src/mobility/rpb_mobility.jl`). The free-space RPY pair block is shared with the RPY kernel implementation rather than duplicated. Correctness tests live in `test/test_rpb_pair.jl` (self-mobility coefficients, far-from-wall RPY limit, symmetry/PSD, $xy$ invariance, continuity at $r = 2a$, zero-allocation action).
 
 ## References
 
 - `abstract_mobility.md`
 - `free_space_rpy.md`
 - `array_layout.md`
-- `nondimensionalisation.md`
+- [../foundations/nondimensionalisation.md](../foundations/nondimensionalisation.md)
 - [theory/mobility/rpb.md](../../theory/mobility/rpb.md) — analytical RPB tensor.
 - [theory/mobility/rpy.md](../../theory/mobility/rpy.md) — free-space limit.
 - [simulation_builder.md](../interface/simulation_builder.md) — `domain = HalfSpace()` selector.

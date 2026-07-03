@@ -76,6 +76,9 @@ function Simulation(
     solver_config = nothing,
     dt::T = zero(T)
 ) where {T<:AbstractFloat}
+    # Domain guard, once per construction (both constructor paths funnel
+    # through here) — specs/mobility/half_space_rpb.md §Validation.
+    _validate_initial_blob_positions!(workspace, mobility)
     saddle = SaddlePointSystem(workspace, mobility)
     return Simulation{
         T,

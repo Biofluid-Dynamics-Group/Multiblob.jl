@@ -28,9 +28,11 @@ $$
 $$
 is called the kinematic tensor. We can therefore compute all velocities of the solid via the phase velocities $\dot{\boldsymbol{\psi}}$.
 
+We build on the framework of Lagrangian mechanics of active systems, in which this reduction to a finite-dimensional phase space will generate conjugate generalised forces that drive motion. This is why we say we use Lagrangian mechanics for the solids.
+
 #### Example: A rigid body
 
-For a rigid body, the phase encodes both the centre-of-mass position and the orientation. Concretely, we write $\boldsymbol{\psi}(t) = (\vec{x}_0(t), \boldsymbol{q}(t))$ where $\boldsymbol{x}_0(t) \in \mathcal{S}$ is the position of the centre of mass and $\boldsymbol{q}(t) \in \mathbb{H}_1$ is the orientation as a unit quaternion. The motion function is
+For a rigid body, the phase encodes both the centre-of-mass position and the orientation. Concretely, we write $\boldsymbol{\psi}(t) = (\boldsymbol{x}_0(t), \boldsymbol{q}(t))$ where $\boldsymbol{x}_0(t) \in \mathcal{S}$ is the position of the centre of mass and $\boldsymbol{q}(t) \in \mathbb{H}_1$ is the orientation as a unit quaternion. The motion function is
 $$
   \tilde{\boldsymbol{\varphi}}(\boldsymbol{X}, \boldsymbol{\psi}) = \boldsymbol{x}_0 + \boldsymbol{R}(\boldsymbol{q})\boldsymbol{X}
 $$
@@ -62,25 +64,60 @@ $$
   \end{pmatrix} \text{.}
 $$
 
-### 1.2 Stokes equation for the fluid and viscous dissipation
+### 1.2 Stokes equation for the fluid
 
-We consider a domain $\Omega \subset \mathcal{S}$ that is split into a fluid domain $\Omega^f(t)$ and a solid domain $\Omega^s(t)$ where the fluid domain is dependent on time as well as the solid displaces fluid. The fluid is considered to be Newtonian with zero Reynolds number, and we introduce a no-slip condition at all solid boundaries.
+We consider a domain $\Omega \subset \mathcal{S}$ that is split into a fluid domain $\Omega^f(t)$ and a solid domain $\Omega^s(t)$ where the fluid domain is dependent on time as well as the solid displaces fluid. The fluid is considered to be Newtonian with zero Reynolds number, incompressible, and we introduce a no-slip condition at all solid boundaries. The fluid-structure interaction interface is denoted as $\Gamma(t) = \partial\Omega^s(t) \cap \partial \Omega^f(t)$.
 
-If we consider all energy exchanges to occur on the fluid-structure interface $\Gamma(t) = \partial\Omega^s(t) \cap \partial \Omega^f(t)$, then the system's rate of change of energy is well-defined as
+The stress tensor for the fluid is then given by
+$$
+  \boldsymbol{\sigma} = 2\mu \boldsymbol{d} - p \boldsymbol{I}
+$$
+where the deformation rate tensor $\boldsymbol{d}$ is defined as
+$$
+  \boldsymbol{d} = \frac{1}{2} \left( \nabla \boldsymbol{u} + \nabla \boldsymbol{u}^T \right) \text{,}
+$$
+with $p$ being the fluid pressure and $\boldsymbol{u}$ the fluid velocity.
+
+Balance of mass and linear momentum are given by null divergence of the stress tensor and of the velocity field. In this setting, we can compute the rate of work of the fluid's movement as
+$$
+  \mathcal{R}(t) = \int_{\Omega^f(t)} \boldsymbol{\sigma} : \boldsymbol{d} \, \mathrm{d}\boldsymbol{x}
+$$
+where integration by parts coupled with no-slip conditions on the entire fluid boundary (assuming null conditions in $\partial \Omega^f \setminus \Gamma(t)$), can be rewritten as
+$$
+  \mathcal{R}(t) = \int_{\Gamma(t)} \boldsymbol{u} \cdot (-\boldsymbol{\sigma} \boldsymbol{n}) \, \mathrm{d}\boldsymbol{s} = \int_{\Gamma(t)} \boldsymbol{v} \cdot (-\boldsymbol{\sigma} \boldsymbol{n}) \, \mathrm{d}\boldsymbol{s} \text{,}
+$$
+where $\boldsymbol{v}$ is the movement of the fluid-structure interface $\Gamma(t)$, which is the Eulerian form of the solid velocity $\boldsymbol{V}$ at those points. We recognise this as the viscous dissipation of the Stokesian fluid.
+
+### 1.3 Energy balance and generalised forces
+
+Now, consider the solids to be able to hold some elastic energy $U(\boldsymbol{\psi})$ that depends on their configuration, and to be able to contribute some energy from coarse-grained active internal mechanisms. These internal mechanisms contribute to movement in some active movement in phase space with a conjugate generalised force $\boldsymbol{Q}_{\text{active}}$ A principle of instantaneous power balance can be stated by saying that the following equation must hold for all admissible generalised velocity variations $\delta \dot{\boldsymbol{\psi}}$
+$$
+  \frac{\partial \mathcal{R}}{\partial \dot{\boldsymbol{\psi}}} \cdot \delta \dot{\boldsymbol{\psi}} - \frac{\partial U}{\partial \boldsymbol{\psi}} \cdot \delta\dot{\boldsymbol{\psi}} + \boldsymbol{Q}_{\text{active}} \cdot \delta \dot{\boldsymbol{\psi}} = 0
+$$
+which translates to
+$$
+  \frac{\partial \mathcal{R}}{\partial \dot{\boldsymbol{\psi}}} - \frac{\partial U}{\partial \boldsymbol{\psi}} + \boldsymbol{Q}_{\text{active}} = 0 \text{.}
+$$
+Now, note that
 $$\begin{align*}
-  \mathcal{R} &= \int_{\Gamma} \boldsymbol{u} \cdot -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}\boldsymbol{x}
-  &= \int_{\Gamma} \boldsymbol{K}\dot{\boldsymbol{\psi}} \cdot -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}\boldsymbol{x}
+  \mathcal{R} &= \int_{\Gamma} \boldsymbol{u} \cdot -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}\boldsymbol{x} \\
+  &= \int_{\Gamma} \boldsymbol{K}\dot{\boldsymbol{\psi}} \cdot -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}\boldsymbol{x} \\
   &= \dot{\boldsymbol{\psi}} \cdot \boldsymbol{K}^T \left(-\boldsymbol{\sigma} \boldsymbol{n}\right)
 \end{align*}$$
-with $\boldsymbol{u}$ the fluid's velocity, $\boldsymbol{\sigma}$ the fluid's Cauchy stress tensor and $\boldsymbol{n}$ the fluid's outward unit normal at the boundary. Note that the last equation does not have an integral as we passed from an inner product in the vector-valued function space $\boldsymbol{L}^2(\Gamma(t))$ to an inner product in the finite dimensional tangent phase space by a duality pairing. We can define a generalised force $\boldsymbol{Q}$ conjugate to the phase $\boldsymbol{\psi}$ as
+so, cleanly
 $$
-  \frac{\partial \mathcal{R}}{\partial \dot{\boldsymbol{\psi}}} = \boldsymbol{K}^T \left(-\boldsymbol{\sigma} \boldsymbol{n}\right) = \boldsymbol{Q} \text{.}
+  \frac{\partial \mathcal{R}}{\partial \dot{\boldsymbol{\psi}}} = \boldsymbol{K}^T \left(-\boldsymbol{\sigma} \boldsymbol{n}\right) \text{.}
 $$
-We also note that the adjoint kinematic tensor $\boldsymbol{K}^T$ maps solid stress on the bondary $-\boldsymbol{\sigma} \boldsymbol{n}$ to the generalised force $\boldsymbol{Q}$ by definition.
+We recognise that the adjoint kinematic tensor then maps the fluid's stresses into a corresponding generalised force and therefore the balance that we wrote is a generalised force balance where generalised forces conjugate to the generalised velocities appear either as elastic terms or as active internal terms. Explicitly,
+if $-\frac{\partial U}{\partial \boldsymbol{\psi}} = \boldsymbol{Q}_{\text{elastic}}$,
+$$
+  \boldsymbol{K}^T \left(-\boldsymbol{\sigma} \boldsymbol{n}\right) = \boldsymbol{Q}_{\text{active}} + \boldsymbol{Q}_{\text{elastic}} = \boldsymbol{Q}
+$$
+and this equation is an identity in the tangent phase space. We use this as our balance equation for the solid. Note then that we can obtain the terms of the generalised force conjugate to the $i$-th generalised coordinate by differentiating the dissipation with respect to $\dot{\psi_i}$ and the elastic energy with respect to $\psi_i$.
 
 #### Example: A rigid body
 
-In the case of a rigid body, the generalised force collects the total force and the total torque. In detail, $\boldsymbol{Q} = (\boldsymbol{F}, \boldsymbol{T})$ where
+In the case of an inert rigid body, the generalised force collects the total force and the total torque. In detail, $\boldsymbol{Q} = (\boldsymbol{F}, \boldsymbol{T})$ where
 $$
   \boldsymbol{F} \coloneqq \int_{\Gamma(t)} -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}s
 $$
@@ -91,21 +128,21 @@ $$
 
 #### Example: A bead-spring dumbbell
 
-Let $\Gamma_1(t)$ be the boundary of the first dumbbell and $\Gamma_2(t)$ the boundary of the second. Then its generalised force's first component is simply the total force,
+Let $\Gamma_1(t)$ be the boundary of the first bead and $\Gamma_2(t)$ the boundary of the second. Then its generalised force conjugate to the first generalised coordinate,
 $$
   \boldsymbol{Q}_1 = \int_{\Gamma_1(t)} -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}s + \int_{\Gamma_2(t)} -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}s \text{.}
 $$
-The second component is the torque about the first bead, which can be written as
+The one conjugate to the second is the torque about the first bead, which can be written as
 $$
   \boldsymbol{Q}_2 = l\boldsymbol{e}(\boldsymbol{q})\times \int_{\Gamma_2(t)} -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}s  \text{.}
 $$
-The third component is simply the force on the second bead and the generalised force representation of the elastic spring force,
+The one conjugate to the third is simply the force on the second bead and the generalised force representation of the elastic spring force,
 $$
   \boldsymbol{Q}_3 = \boldsymbol{e}(\boldsymbol{q}) \cdot \int_{\Gamma_2(t)} -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}s - k (l - l_0) \text{,}
 $$
-where $k > 0$ is the spring constant and $l_0 > 0$ is the spring's resting length.
+where $k > 0$ is the spring constant and $l_0 > 0$ is the spring's resting length. This is equivalent to stating that $U = \frac{1}{2} k (l - l_0)^2$, from where $\boldsymbol{Q}_{\text{elastic}} = -k (l - l_0)$ and the rest of the terms come from the hydrodynamic contribution.
 
-### 1.3 The complete continuum setting
+### 1.4 The complete continuum setting
 
 By linearity of the Stokes equations, there exists an SPD linear operator $\mathcal{M}(\boldsymbol{\psi})$ called _the generalised mobility tensor_ which maps the generalised forces to the phase velocities.
 

@@ -61,8 +61,8 @@ input.
 - `bodies::Bodies` — `Tuple` of concrete body types. Type parameter
   preserves per-position concreteness for type-stable iteration.
 - `mobility::MobilityT` — concrete `AbstractMobility`. Populated either
-  by the `domain` constructor keyword (recommended) or by the
-  `mobility` keyword (advanced escape hatch).
+  by the `domain` constructor keyword (recommended) or by the deprecated
+  `mobility` keyword (escape hatch).
 
 #### `domain` keyword (recommended)
 
@@ -85,20 +85,30 @@ bodies' element type:
 
 Users never name the mobility type directly under this path. Future
 domains (periodic boxes, FCM-style fast methods) will extend the
-dispatch table without touching the public API.
+dispatch table without touching the public API — this is the single
+supported extension point for a new kernel: add an `AbstractDomain`
+subtype and its `_mobility_for` method.
 
-#### `mobility` keyword (advanced)
+#### `mobility` keyword (deprecated)
 
-For custom kernels, test mocks, or mobility types not yet wired through
-a domain, the `mobility` keyword accepts any `AbstractMobility` and
-bypasses the domain dispatch:
+The `mobility` keyword accepts any `AbstractMobility` and bypasses the
+domain dispatch:
 
 ```julia
 PhysicsConfig(bodies = (b,), mobility = MyCustomMobility{Float64}())
 ```
 
+It is **deprecated** (A6.7): a call emits a `Base.depwarn`, and the
+recommended path for a custom kernel is an `AbstractDomain` subtype (see
+above), not this keyword. It is retained only as an escape hatch for
+kernels not yet wired through a domain and is subject to removal once no
+such kernel remains. The lower-level positional constructor
+`Simulation(workspace, mobility, integrator; ...)` is unaffected — it is
+a separate solver-level entry point, not this escape hatch.
+
 `domain` and `mobility` are **mutually exclusive**. Passing both raises
-an `ErrorException` at construction.
+an `ErrorException` at construction (checked before the deprecation
+warning, so the error path is unaffected).
 
 ### `SolverConfig{T}`
 

@@ -37,9 +37,12 @@ Keyword-style constructor. Two paths populate the mobility field:
 - **`domain` (recommended)** — high-level selector. `FreeSpace()` →
   `RPYMobility{T}`; `HalfSpace()` → `RPBMobility{T}`. `T` is extracted
   from the bodies.
-- **`mobility` (advanced)** — explicit `AbstractMobility` instance for
-  custom kernels, test mocks, or kernels not yet wired through a
-  domain.
+- **`mobility` (deprecated)** — explicit `AbstractMobility` instance,
+  retained as an escape hatch for kernels not yet wired through a
+  domain. Emits a deprecation warning (`Base.depwarn`); prefer adding an
+  `AbstractDomain` subtype + `_mobility_for` method for a custom kernel
+  (A6.6 is the landing example). Subject to removal once no kernel needs
+  it.
 
 `domain` and `mobility` are mutually exclusive; passing both raises an
 `ErrorException`. The default `domain=FreeSpace()` preserves the
@@ -54,6 +57,13 @@ function PhysicsConfig(;
         error("Pass either `domain` or `mobility`, not both.")
     end
     actual_mobility = if mobility !== nothing
+        Base.depwarn(
+            "The `mobility` keyword to `PhysicsConfig` is deprecated; select " *
+            "the hydrodynamic domain instead (`domain = FreeSpace()` / " *
+            "`HalfSpace()`), or add an `AbstractDomain` subtype + " *
+            "`_mobility_for` method for a custom kernel.",
+            :PhysicsConfig,
+        )
         mobility
     else
         T = _body_eltype(bodies)

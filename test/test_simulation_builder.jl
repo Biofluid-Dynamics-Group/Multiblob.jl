@@ -67,10 +67,16 @@ end
         )
     end
 
-    @testset "mobility= still works (escape hatch)" begin
+    @testset "mobility= is deprecated but still works (escape hatch)" begin
+        # A6.7: the mobility keyword is soft-deprecated in favour of `domain`.
+        # It stays functional (custom kernels not yet wired to a domain) but
+        # emits a deprecation warning — specs/interface/simulation_builder.md
+        # §PhysicsConfig.
         T = Float64
         bodies = _builder_test_bodies(T)
-        physics = PhysicsConfig(bodies = bodies, mobility = RPYMobility{T}())
+        physics = @test_deprecated PhysicsConfig(
+            bodies = bodies, mobility = RPYMobility{T}(),
+        )
         @test physics.mobility isa RPYMobility{T}
     end
 
@@ -92,7 +98,7 @@ end
 @testset "Simulation grouped-config constructor" begin
     T = Float64
     bodies = _builder_test_bodies(T)
-    physics = PhysicsConfig(bodies = bodies, mobility = RPYMobility{T}())
+    physics = PhysicsConfig(bodies = bodies, domain = FreeSpace())
     solver = SolverConfig{T}(gmres_reltol = T(1e-6), gmres_maxiter = 200)
     time_config = TimeConfig(ExplicitEulerIntegrator(), T(0.01))
 
@@ -125,7 +131,7 @@ end
 @testset "run!" begin
     T = Float64
     bodies = _builder_test_bodies(T)
-    physics = PhysicsConfig(bodies = bodies, mobility = RPYMobility{T}())
+    physics = PhysicsConfig(bodies = bodies, domain = FreeSpace())
     solver = SolverConfig{T}(gmres_reltol = T(1e-6), gmres_maxiter = 200)
 
     @testset "Drives advance_timestep! to t_end and emits HDF5 + metadata + summary" begin
@@ -190,7 +196,7 @@ end
             AdamsBashforth2Integrator(_builder_test_bodies(T), T), T(0.01)
         )
         physics_local = PhysicsConfig(
-            bodies = _builder_test_bodies(T), mobility = RPYMobility{T}()
+            bodies = _builder_test_bodies(T), domain = FreeSpace()
         )
         sim = Simulation(physics_local, solver, time_config)
         # 0.025 isn't an integer multiple of 0.01 → triggers truncated last step.

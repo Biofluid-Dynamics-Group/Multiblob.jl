@@ -357,7 +357,7 @@ using Multiblob
             SVector{3,T}(0, 0, 0), Orientation{T}(),
             prescriptions_tuple,
         )
-        physics = PhysicsConfig(bodies = (body,), mobility = RPYMobility{T}())
+        physics = PhysicsConfig(bodies = (body,), domain = FreeSpace())
         solver = SolverConfig{T}(gmres_reltol = T(1e-8), gmres_maxiter = 200)
         time_config = TimeConfig(ExplicitEulerIntegrator(), T(0.001))
         io_config = IOConfig(
@@ -455,7 +455,7 @@ using Multiblob
             b2_prescriptions,
         )
         physics = PhysicsConfig(
-            bodies = (body1, body2), mobility = RPYMobility{T}(),
+            bodies = (body1, body2), domain = FreeSpace(),
         )
         solver = SolverConfig{T}(gmres_reltol = T(1e-8), gmres_maxiter = 200)
         time_config = TimeConfig(ExplicitEulerIntegrator(), T(0.001))

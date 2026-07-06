@@ -40,7 +40,7 @@ using Multiblob
         solver = SolverConfig{T}(gmres_reltol = T(1e-10), gmres_maxiter = 200)
         time_config = TimeConfig(ExplicitEulerIntegrator(), dt)
         physics_cal = PhysicsConfig(
-            bodies = (body_cal,), mobility = RPYMobility{T}(),
+            bodies = (body_cal,), domain = FreeSpace(),
         )
         io_cal = IOConfig(
             "calibration";
@@ -68,7 +68,7 @@ using Multiblob
             loaded,
         )
         physics_emg = PhysicsConfig(
-            bodies = (body_emg,), mobility = RPYMobility{T}(),
+            bodies = (body_emg,), domain = FreeSpace(),
         )
         io_emg = IOConfig(
             "emergent";

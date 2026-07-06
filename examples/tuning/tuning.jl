@@ -76,7 +76,7 @@ reference_body = RigidSphere(
     tuning_velocities,
 )
 reference_physics = PhysicsConfig(
-    bodies = (reference_body,), mobility = RPYMobility{T}(),
+    bodies = (reference_body,), domain = FreeSpace(),
 )
 solver = SolverConfig{T}(gmres_reltol = sqrt(eps(T)), gmres_maxiter = 200)
 const time_step = T(1e-2)
@@ -198,7 +198,7 @@ emergent_body = RigidSphere(
     loaded_prescriptions,
 )
 emergent_physics = PhysicsConfig(
-    bodies = (emergent_body,), mobility = RPYMobility{T}(),
+    bodies = (emergent_body,), domain = FreeSpace(),
 )
 emergent_io = IOConfig(
     "emergent";

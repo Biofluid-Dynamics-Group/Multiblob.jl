@@ -32,7 +32,7 @@ using Multiblob
         prescriptions_tuple,
     )
     base_directory = mktempdir()
-    physics = PhysicsConfig(bodies = (body,), mobility = RPYMobility{T}())
+    physics = PhysicsConfig(bodies = (body,), domain = FreeSpace())
     solver = SolverConfig{T}(gmres_reltol = T(1e-10), gmres_maxiter = 200)
     time_config = TimeConfig(ExplicitEulerIntegrator(), T(0.001))
     io_config = IOConfig(

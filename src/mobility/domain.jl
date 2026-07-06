@@ -6,9 +6,11 @@ concrete `AbstractMobility` whose Green's function is appropriate for the
 domain — specs/interface/simulation_builder.md §PhysicsConfig.
 
 The mapping is performed by `_mobility_for(domain, T)`, dispatched at
-`PhysicsConfig` construction. Users never name mobility types directly
-under this path; the `mobility` constructor keyword remains as an escape
-hatch for custom kernels.
+`PhysicsConfig` construction. This is the single supported path for
+mobility selection: a custom kernel is added by defining a new
+`AbstractDomain` subtype and its `_mobility_for` method, not by naming a
+mobility type directly. The `mobility` constructor keyword is deprecated
+(see `PhysicsConfig`) and kept only until no unwired kernel needs it.
 """
 abstract type AbstractDomain end
 

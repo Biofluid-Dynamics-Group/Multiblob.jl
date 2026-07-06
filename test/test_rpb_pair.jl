@@ -66,6 +66,71 @@ end
         @test v_z[3] < v_x[1] < self_coeff
     end
 
+    @testset "Lorentz near-wall limit (independent regression)" begin
+        # A6.3. Independent check that the RPB self-mobility reproduces the
+        # classical Lorentz sphere–wall drag corrections — a physics validation,
+        # not a transcription of the kernel's own formula (contrast the §2.1
+        # testset, which checks the kernel against the same expression it
+        # computes). Every wall correction here is obtained from kernel *output*
+        # and compared against textbook closed forms.
+        #
+        # Nondimensional a = 1, so x ≡ a/h = 1/h; free-space self-mobility is
+        # μ₀ = 1/(6π). Classical results for a single sphere at height h above a
+        # plane wall (drag = force per unit velocity, γ₀ = 6π the free value):
+        #
+        #   parallel:       γ_∥/γ₀ = [1 − (9/16)x + (1/8)x³ − (45/256)x⁴
+        #                              − (1/16)x⁵ + O(x⁶)]⁻¹
+        #     — Faxén (1922); Goldman, Cox & Brenner, Chem. Eng. Sci. 22 (1967);
+        #       Happel & Brenner, Low Reynolds Number Hydrodynamics, §7.
+        #   perpendicular:  γ_⊥/γ₀ = [1 − (9/8)x + (1/2)x³ + O(x⁴)]⁻¹
+        #     — Lorentz (1907); Brenner, Chem. Eng. Sci. 16 (1961).
+        #
+        # The RPB self-mobility is derived by a different route (image
+        # singularities + finite-size Laplacian, theory/mobility/rpb.md §2.1),
+        # so agreement with these reflection series is a genuine physics check,
+        # not an algebraic identity.
+        μ₀ = self_coeff
+        mu_par(h) = apply_rpb(T[0, 0, h], T[1, 0, 0])[1]
+        mu_perp(h) = apply_rpb(T[0, 0, h], T[0, 0, 1])[3]
+
+        # Fractional slowdown δ(h) = 1 − μ/μ₀. Leading order: δ_∥ = (9/16)/h,
+        # δ_⊥ = (9/8)/h, so h·δ → the Lorentz coefficient as h → ∞.
+        δ_par(h) = 1 - mu_par(h) / μ₀
+        δ_perp(h) = 1 - mu_perp(h) / μ₀
+
+        # (A) Leading Lorentz coefficients recovered from kernel output; the
+        #     residual falls ≈4× per doubling of h (second order in 1/h).
+        res_par(h) = abs(h * δ_par(h) - T(9) / 16)
+        res_perp(h) = abs(h * δ_perp(h) - T(9) / 8)
+        for h in T[10, 20, 40]
+            @test isapprox(h * δ_par(h), T(9) / 16; atol = T(2) / h^2)
+            @test isapprox(h * δ_perp(h), T(9) / 8; atol = T(2) / h^2)
+        end
+        @test res_par(T(20)) < T(0.3) * res_par(T(10))
+        @test res_perp(T(20)) < T(0.3) * res_perp(T(10))
+
+        # (B) Exact 2:1 leading ratio (perpendicular slowdown is twice the
+        #     parallel one — the Lorentz reflection structure).
+        @test isapprox(δ_perp(T(40)) / δ_par(T(40)), T(2); atol = T(1e-2))
+
+        # (C) Kernel drag (= 1/μ for a single blob) matches the full closed-form
+        #     Faxén parallel series to O(x⁴): the RPB self-mobility agrees with
+        #     the reflection series through the x³ term, and the O(x⁴) residual
+        #     falls ≈16× per doubling of h.
+        γ₀ = 1 / μ₀
+        drag_kernel(h) = 1 / mu_par(h)
+        function drag_faxen(h)
+            x = 1 / h
+            bracket = 1 - T(9) / 16 * x + x^3 / 8 - T(45) / 256 * x^4 - x^5 / 16
+            return γ₀ / bracket
+        end
+        gap(h) = abs(drag_kernel(h) - drag_faxen(h))
+        for h in T[10, 20, 40]
+            @test isapprox(drag_kernel(h), drag_faxen(h); rtol = T(5) / h^4)
+        end
+        @test gap(T(20)) < T(0.1) * gap(T(10))
+    end
+
     @testset "Far-from-wall RPY limit (theory §3.4 — canonical regression)" begin
         forces = T[0.2, -0.4, 1.0, 1.0, 0.5, -0.3]
         pair_positions(z) = T[0, 0, z, 1.5, 0.5, z + 1]

@@ -11,6 +11,8 @@ A body knows:
 - how its blobs are positioned in the material configuration,
 - how its phase velocities induce blob velocities (kinematic tensor),
 - how blob forces induce generalised forces (adjoint kinematic tensor),
+- how its elastic energy, if it has one, generates a generalised force
+  (theory/constrained_multiblob_method.md §1.3),
 - which DOFs carry a prescribed phase velocity and which carry a prescribed generalised force, together with the value sources for each
   ([prescriptions.md](../data-handling/prescriptions.md)).
 
@@ -94,6 +96,42 @@ problems and a hot-path cost in larger systems. The selective contract lets the
 body skip blob-level computations whose results target only the discarded rows.
 An empty selected set is permitted: the body must return without modifying the
 output buffer.
+
+### Elastic generalised force
+A body whose configuration stores an elastic energy $U(\boldsymbol{\psi})$ must expose
+the corresponding generalised force:
+
+```julia
+add_elastic_generalised_force!(generalised_force, body) -> Nothing
+```
+
+This action **accumulates** (`+=`) the elastic generalised force
+
+$$
+\mathbf{Q}_{\text{elastic}} = -\frac{\partial U}{\partial \boldsymbol{\psi}}
+$$
+
+into the caller's local generalised-force buffer, over **all** local DOFs — the
+generalised force balance is $\mathbf{K}^T \mathbf{\Lambda} = \mathbf{Q} =
+\mathbf{Q}_{\text{active}} + \mathbf{Q}_{\text{elastic}}$
+(theory/constrained_multiblob_method.md §1.3). Contract:
+
+- **The default is a no-op.** A fallback method on `AbstractBody` does nothing, so
+  bodies without elastic energy implement nothing and pay nothing.
+- **Not selective.** Unlike the adjoint map, the action computes every local DOF: the
+  selective contract exists to skip per-blob loops, and elastic evaluation involves no
+  blob loop — it is a closed-form function of the body's phase state. The caller
+  discards entries it does not need.
+- **A function of body state and body parameters only** — never of simulation time,
+  prescriptions, or cross-body state. Active (time- or phase-tabulated) forcing goes
+  through the prescription system; the elastic term is intrinsic to the body.
+- **Hot-path cost.** The solver calls this once per body per timestep during RHS
+  assembly and once during post-solve generalised-force recovery
+  ([simulation_loop.md](../solver/simulation_loop.md) §3, §6) — never inside the
+  iterative-solve operator. The implementation must be allocation-free.
+
+The parameters that shape the elastic law (e.g. a spring constant and resting length)
+are body construction inputs and appear in `body_parameters`.
 
 ### Prescriptions
 The body must expose a per-DOF tuple of prescriptions:

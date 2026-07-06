@@ -92,11 +92,11 @@ where $\boldsymbol{v}$ is the movement of the fluid-structure interface $\Gamma(
 
 Now, consider the solids to be able to hold some elastic energy $U(\boldsymbol{\psi})$ that depends on their configuration, and to be able to contribute some energy from coarse-grained active internal mechanisms. These internal mechanisms contribute to movement in some active movement in phase space with a conjugate generalised force $\boldsymbol{Q}_{\text{active}}$ A principle of instantaneous power balance can be stated by saying that the following equation must hold for all admissible generalised velocity variations $\delta \dot{\boldsymbol{\psi}}$
 $$
-  \frac{\partial \mathcal{R}}{\partial \dot{\boldsymbol{\psi}}} \cdot \delta \dot{\boldsymbol{\psi}} - \frac{\partial U}{\partial \boldsymbol{\psi}} \cdot \delta\dot{\boldsymbol{\psi}} + \boldsymbol{Q}_{\text{active}} \cdot \delta \dot{\boldsymbol{\psi}} = 0
+  \frac{\partial \mathcal{R}}{\partial \dot{\boldsymbol{\psi}}} \cdot \delta \dot{\boldsymbol{\psi}} + \frac{\partial U}{\partial \boldsymbol{\psi}} \cdot \delta\dot{\boldsymbol{\psi}} - \boldsymbol{Q}_{\text{active}} \cdot \delta \dot{\boldsymbol{\psi}} = 0
 $$
 which translates to
 $$
-  \frac{\partial \mathcal{R}}{\partial \dot{\boldsymbol{\psi}}} - \frac{\partial U}{\partial \boldsymbol{\psi}} + \boldsymbol{Q}_{\text{active}} = 0 \text{.}
+  \frac{\partial \mathcal{R}}{\partial \dot{\boldsymbol{\psi}}} + \frac{\partial U}{\partial \boldsymbol{\psi}} - \boldsymbol{Q}_{\text{active}} = 0 \text{.}
 $$
 Now, note that
 $$\begin{align*}
@@ -117,7 +117,7 @@ and this equation is an identity in the tangent phase space. We use this as our 
 
 #### Example: A rigid body
 
-In the case of an inert rigid body, the generalised force collects the total force and the total torque. In detail, $\boldsymbol{Q} = (\boldsymbol{F}, \boldsymbol{T})$ where
+In the case of a rigid body, the generalised force collects the total force and the total torque. In detail, $\boldsymbol{Q} = (\boldsymbol{F}, \boldsymbol{T})$ where
 $$
   \boldsymbol{F} \coloneqq \int_{\Gamma(t)} -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}s
 $$
@@ -136,11 +136,11 @@ The one conjugate to the second is the torque about the first bead, which can be
 $$
   \boldsymbol{Q}_2 = l\boldsymbol{e}(\boldsymbol{q})\times \int_{\Gamma_2(t)} -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}s  \text{.}
 $$
-The one conjugate to the third is simply the force on the second bead and the generalised force representation of the elastic spring force,
+The one conjugate to the third is the axial component of the force on the second bead,
 $$
-  \boldsymbol{Q}_3 = \boldsymbol{e}(\boldsymbol{q}) \cdot \int_{\Gamma_2(t)} -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}s - k (l - l_0) \text{,}
+  \boldsymbol{Q}_3 = \left(0, 0, \boldsymbol{e}(\boldsymbol{q}) \cdot \int_{\Gamma_2(t)} -\boldsymbol{\sigma} \boldsymbol{n} \, \mathrm{d}s\right) \text{.}
 $$
-where $k > 0$ is the spring constant and $l_0 > 0$ is the spring's resting length. This is equivalent to stating that $U = \frac{1}{2} k (l - l_0)^2$, from where $\boldsymbol{Q}_{\text{elastic}} = -k (l - l_0)$ and the rest of the terms come from the hydrodynamic contribution.
+This is the coordinate that carries the elastic contribution: taking $U = \frac{1}{2} k (l - l_0)^2$, where $k > 0$ is the spring constant and $l_0 > 0$ is the spring's resting length, gives $Q_{\text{elastic},3} = -\partial U / \partial l = -k (l - l_0)$. Thus this term appears in the final balance in the third coordinate of the generalised force vector.
 
 ### 1.4 The complete continuum setting
 

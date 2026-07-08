@@ -68,6 +68,31 @@ resistance_mobility.md §3 eq. (Q_k). Implementations may return early if
 function apply_adjoint_kinematics! end
 
 """
+    add_elastic_generalised_force!(
+        generalised_force::AbstractVector,
+        body::AbstractBody
+    ) -> Nothing
+
+Accumulate (`+=`) the body's elastic generalised force
+Q_elastic = -∂U/∂ψ into `generalised_force`, over **all** local DOFs —
+specs/bodies/body.md §Elastic generalised force,
+theory/constrained_multiblob_method.md §1.3.
+
+Unlike `apply_adjoint_kinematics!` the action is not selective: elastic
+evaluation is a closed-form function of the body's phase state and
+construction parameters (never of simulation time, prescriptions, or
+cross-body state), so there is no per-blob work to skip; the caller
+discards entries it does not need. Called once per body per timestep
+during RHS assembly and once during post-solve generalised-force
+recovery (specs/solver/simulation_loop.md §3, §6) — never inside the
+iterative-solve operator. Implementations must be allocation-free.
+
+The default is a no-op: bodies without elastic energy implement nothing
+and pay nothing.
+"""
+add_elastic_generalised_force!(::AbstractVector, ::AbstractBody) = nothing
+
+"""
     prescriptions(body::AbstractBody) -> Tuple{Vararg{AbstractPrescription}}
 
 Return the per-DOF prescription tuple — specs/data-handling/prescriptions.md

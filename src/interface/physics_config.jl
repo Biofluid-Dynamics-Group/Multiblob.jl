@@ -14,14 +14,14 @@ struct PhysicsConfig{Bodies<:Tuple, MobilityT<:AbstractMobility}
 end
 
 # Extract the floating-point element type from a non-empty tuple of bodies.
-# `RigidBody{T,...}` exposes `T` as its first struct type parameter; the
-# `RigidSphere` constructor returns a `RigidBody` so no separate method
-# is needed.
+# `eltype(body)` is a derived interface view with a default on `AbstractBody`
+# (the element type of `prescription_axis_state_vector`), so any conforming
+# body resolves here without per-body-type registration —
+# specs/bodies/body.md §Element type.
 _body_eltype(::Tuple{}) = error(
     "PhysicsConfig requires at least one body; got an empty tuple.",
 )
-_body_eltype(bodies::Tuple) = _body_eltype_from(typeof(first(bodies)))
-_body_eltype_from(::Type{<:RigidBody{T}}) where {T} = T
+_body_eltype(bodies::Tuple) = eltype(first(bodies))
 
 # Dispatch table — `domain` is the high-level knob, mobility is the
 # implementation. New domains extend this table without touching the

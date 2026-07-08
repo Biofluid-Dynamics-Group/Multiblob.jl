@@ -126,6 +126,17 @@ default grid (Pass 2 territory; unused on the hot path).
 function prescription_axis_bounds end
 
 """
+    eltype(body::AbstractBody) -> Type{<:AbstractFloat}
+
+Return the body's floating-point element type — specs/bodies/body.md
+§Element type. Derived view with a default for every body: the element type
+of `prescription_axis_state_vector(body)`, whose `SVector{P,T}` carries `T`
+even in the zero-axis case. Conforming bodies implement nothing; consumers
+(e.g. `PhysicsConfig`) need no per-body-type registration.
+"""
+Base.eltype(body::AbstractBody) = eltype(prescription_axis_state_vector(body))
+
+"""
     body_parameters(body::AbstractBody) -> Dict{String, Any}
 
 Return the body's physical, constructive inputs as a TOML-compatible dictionary

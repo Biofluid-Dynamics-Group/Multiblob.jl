@@ -153,6 +153,23 @@ The first returns the body's *current* phase-state values for those axes. The se
 
 The simulation evaluates each prescription's value once per timestep, at $t = \mathtt{sim.time[]}$ (start-of-step value, explicit-Euler convention — `simulation_loop.md`). Implementations of value sources may depend on simulation time, on the body's exposed phase-state axis values, or on both — but not on cross-body state. The full prescription contract is defined in [prescriptions.md](../data-handling/prescriptions.md).
 
+### Element type
+Every body has a floating-point element type, exposed as a **derived view**:
+
+```julia
+eltype(body) -> Type{<:AbstractFloat}
+```
+
+A default on the abstract type returns
+`eltype(prescription_axis_state_vector(body))` — the axis state vector is an
+`SVector{P, T}` and carries `T` even in the zero-axis case — so a conforming
+body implements nothing and no consumer keeps a per-body-type registry. This
+is deliberate information hiding: the convention that a body's scalar type is
+its first struct type parameter stays private to each body definition, and
+adding a body type cannot require edits outside `src/bodies/`. Consumers
+(e.g. the `PhysicsConfig` builder, which needs `T` to instantiate a mobility)
+call `eltype` on a body value.
+
 ### Body parameters
 Every body type exposes its **physical, constructive** inputs:
 

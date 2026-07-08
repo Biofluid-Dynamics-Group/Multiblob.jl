@@ -169,7 +169,7 @@ Mixed populations (rigid bodies + dumbbells in one simulation) put a heterogeneo
 
 ## Implementation Notes
 
-- `_body_eltype_from` in [physics_config.jl](../../src/interface/physics_config.jl) is per-body-type; the implementation adds the `BeadSpringDumbbell{T}` method.
+- No element-type registration is needed: `PhysicsConfig` resolves `T` through the `eltype(body)` interface default ([body.md](body.md) §Element type), which the dumbbell satisfies via its `prescription_axis_state_vector` method.
 - The integrators require no changes: Euler and AB2 size their buffers from `phase_dof_count(body)`.
 
 ## References

@@ -116,6 +116,17 @@ prescriptions(body::BeadSpringDumbbell) -> NTuple{7, AbstractPrescription}
 
 Each element is `PrescribedPhaseVelocity(source)` (k-type) or `PrescribedGeneralisedForce(source)` (u-type), as in [rigid_body.md](rigid_body.md) §Prescribed Data. Prescribed values are *active* forcing on top of the intrinsic elastic term: the calibration → emergent loop records and replays active forces only ([simulation_loop.md](../solver/simulation_loop.md) §6).
 
+**The dumbbell is passive in practice.** Its intended use is free relaxation:
+the all-u-type zero default, with motion driven entirely by the spring. Active
+(nonzero prescribed) forcing and the k-type calibration → emergent path on the
+$\dot{l}$ DOF are supported by the generic mechanism
+([simulation_loop.md](../solver/simulation_loop.md) §6 — stored $\mathbf{Q}$
+is active-only, so the round-trip would not double-count the elastic term) but
+are **unvalidated for this body**: no test exercises an active dumbbell, and a
+passive dumbbell never enters the k-row elastic subtraction (decision recorded
+2026-07-07). A user wanting an active dumbbell should first add that
+calibration → emergent round-trip regression on the $\dot{l}$ DOF.
+
 The dumbbell exposes no prescription axes in this pass:
 
 ```julia
@@ -154,7 +165,7 @@ $8 \neq 7 =$ `phase_dof_count` because the direction is carried as a unit quater
 
 All local dimensions are compile-time constants (2 blobs, 7 DOFs, 8 state scalars); local algebra uses `SVector{3}` blocks as in `RigidBody`. All interface actions used inside the solve and the per-step assembly (`apply_kinematics!`, `apply_adjoint_kinematics!`, `add_elastic_generalised_force!`, `write_blob_positions!`) must be allocation-free and type-stable. The body owns no runtime copies of global arrays ([body.md](body.md) §Ownership Model).
 
-Mixed populations (rigid bodies + dumbbells in one simulation) put a heterogeneous tuple in the workspace; the per-body loops rely on union splitting, which is exact for the small number of concrete body types. A mixed-population type-stability and allocation regression accompanies the implementation.
+Mixed populations (rigid bodies + dumbbells in one simulation) put a heterogeneous tuple in the workspace. Inside the saddle-point operator the per-body block actions must walk that tuple with compile-time indices (the `Val`-recursive idiom already used by the prescription walkers): a runtime `bodies[i]` load from a heterogeneous tuple is union-typed and boxes per iteration — measured at ~64 bytes per body per operator application — which violates the allocation-free hot-path requirement inside GMRES. Union splitting does resolve the *dispatch* on the small number of concrete body types, so the once-per-step assembly and recovery loops outside the operator may keep plain indexed loops. A mixed-population type-stability and allocation regression accompanies the implementation.
 
 ## Implementation Notes
 

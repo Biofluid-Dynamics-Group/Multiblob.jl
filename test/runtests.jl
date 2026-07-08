@@ -3,6 +3,7 @@ using Test
 @testset "Multiblob" begin
     include("test_orientation.jl")
     include("test_rigid_body.jl")
+    include("test_bead_spring_dumbbell.jl")
     include("test_simulation.jl")
     include("test_rpy_pair.jl")
     include("test_rpb_pair.jl")

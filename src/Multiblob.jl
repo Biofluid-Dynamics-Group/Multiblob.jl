@@ -18,6 +18,7 @@ include("prescriptions/prescription.jl")
 include("prescriptions/io.jl")
 include("bodies/rigid_body.jl")
 include("bodies/rigid_sphere.jl")
+include("bodies/bead_spring_dumbbell.jl")
 include("mobility/abstract_mobility.jl")
 include("mobility/domain.jl")
 include("mobility/rpy_mobility.jl")
@@ -46,6 +47,7 @@ export Orientation,
     AbstractBody,
     RigidBody,
     RigidSphere,
+    BeadSpringDumbbell,
     AbstractMobility,
     RPYMobility,
     RPBMobility,
@@ -78,6 +80,7 @@ export Orientation,
     write_blob_positions!,
     apply_kinematics!,
     apply_adjoint_kinematics!,
+    add_elastic_generalised_force!,
     save_prescriptions,
     load_prescriptions,
     extract_prescriptions,

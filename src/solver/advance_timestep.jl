@@ -150,13 +150,19 @@ current body-owned state — specs/solver/simulation_loop.md:
   1. Build the spatial blob configuration from each body's persistent state.
   2. Assemble the RHS `b = [K_k·ψ̇_k ; -Q_u]` with prescribed data evaluated
      at `simulation_time` and write the u-type values into
-     `ws.assembled_generalised_forces`.
+     `ws.assembled_generalised_forces`. On u-type rows Q_u is the total
+     Q_active,u + Q_elastic,u: each body's elastic generalised force
+     (`add_elastic_generalised_force!`, no-op for bodies without elastic
+     energy) is subtracted from the RHS lower block after the prescription
+     walk — specs/solver/simulation_loop.md §3.
   3. Solve the saddle-point system via GMRES (warm-start from the previous
      `solve_vector`).
   4. Extract Λ into `ws.blob_forces` and ψ̇_u into `ws.phase_velocity_u`.
-  5. Recover the unknown generalised forces Q_k = K_k^T · Λ into the k-type slots of
+  5. Recover the unknown *active* generalised forces
+     Q_active,k = K_k^T·Λ - Q_elastic,k into the k-type slots of
      `ws.assembled_generalised_forces` via `apply_adjoint_kinematics!` on each
-     body's `body_known_local_dof_indices` subset.
+     body's `body_known_local_dof_indices` subset —
+     specs/solver/simulation_loop.md §6 (stored Q is uniformly active-only).
 
 Does **not** advance body state, and does **not** modify `sim.time[]`. The
 state advance is `_advance_state!`; the two are kept separate so the per-step
@@ -201,6 +207,21 @@ function _solve_saddle!(
             simulation_time,
             ws.body_force_rhs_indices[i],
         )
+        # Elastic contribution to the u-type RHS rows: Q_u = Q_active,u +
+        # Q_elastic,u, so each u-type slot receives -Q_elastic on top of the
+        # -Q_active written by the prescription walk above (which assigns, so
+        # order matters). The rhs-index table's 0 sentinel skips k-type slots.
+        # `assembled_generalised_forces` is NOT touched: stored Q is the
+        # active part only — specs/solver/simulation_loop.md §3, §6.
+        fill!(ws.local_elastic_generalised_force, zero(T))
+        add_elastic_generalised_force!(ws.local_elastic_generalised_force, body)
+        rhs_index_by_local_dof = ws.body_force_rhs_indices[i]
+        for j in 1:phase_dof_count(body)
+            rhs_index = rhs_index_by_local_dof[j]
+            if rhs_index != 0
+                ws.rhs[rhs_index] -= ws.local_elastic_generalised_force[j]
+            end
+        end
     end
 
     _, history = gmres!(
@@ -228,10 +249,17 @@ function _solve_saddle!(
             ws.body_blob_ranges[i],
             known_local,
         )
+        # Stored Q is the *active* part on k-type rows too:
+        # Q_active,k = K_kᵀΛ - Q_elastic,k. The elastic term re-evaluates at
+        # the same (unchanged within the step) body state —
+        # specs/solver/simulation_loop.md §6.
+        fill!(ws.local_elastic_generalised_force, zero(T))
+        add_elastic_generalised_force!(ws.local_elastic_generalised_force, body)
         phase_offset = first(ws.body_phase_ranges[i]) - 1
         for local_dof in known_local
             ws.assembled_generalised_forces[phase_offset + local_dof] =
-                ws.local_generalised_force[local_dof]
+                ws.local_generalised_force[local_dof] -
+                ws.local_elastic_generalised_force[local_dof]
         end
     end
 

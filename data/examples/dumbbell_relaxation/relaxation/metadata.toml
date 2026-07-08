@@ -1,0 +1,39 @@
+[physics]
+n_bodies = 2
+n_blobs = 4
+mobility = "RPYMobility"
+
+    [[physics.bodies]]
+    kind = "BeadSpringDumbbell"
+    resting_length = 3.0
+    direction = [0.5773502691896258, 0.5773502691896258, 0.5773502691896258]
+    initial_length = 4.5
+    spring_constant = 5.0
+    [[physics.bodies]]
+    kind = "BeadSpringDumbbell"
+    resting_length = 3.0
+    direction = [1.0, 0.0, 0.0]
+    initial_length = 2.2
+    spring_constant = 8.0
+
+[io]
+fields = ["phase_state", "blob_positions"]
+stride = 2
+
+[time]
+integrator = "ExplicitEulerIntegrator"
+t_end = 14.0
+dt = 0.02
+initial_time = 0.0
+
+[run]
+julia_version = "1.12.6"
+hostname = "DESKTOP-XXXXXXX"
+simulation_name = "relaxation"
+started_at = "2026-07-08T13:24:07.095"
+
+[solver]
+gmres_maxiter = 200
+gmres_abstol = 0.0
+gmres_reltol = 1.0e-10
+gmres_restart = 50

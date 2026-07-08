@@ -15,6 +15,7 @@ see [`theory/`](../theory/) for the mathematical background.
 | Tutorial | Status | Topic | Spec |
 |---|---|---|---|
 | [`tuning/`](tuning/) | scaffold only | calibration → emergent round-trip for a `RigidSphere`; "tune" a body by recording the generalised forces a chosen kinematic trajectory requires, then replay them | [`specs/examples/tuning.md`](../specs/examples/tuning.md) |
+| [`dumbbell_relaxation/`](dumbbell_relaxation/) | complete | two passive `BeadSpringDumbbell`s relaxing in their self-generated Stokes flow; spring lengths validated against the closed-form isolated-dumbbell ODE, with the residual read as hydrodynamic interaction | [`specs/examples/dumbbell_relaxation.md`](../specs/examples/dumbbell_relaxation.md) |
 
 More tutorials (Stokes-drag convergence, cilia tuning, half-space) will
 land as separate design passes and slot into this table.

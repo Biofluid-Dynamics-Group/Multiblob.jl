@@ -234,6 +234,29 @@ end
         @test evaluate(body_prescriptions[5].source, axis_state, T(1.5)) == T(3.0)
     end
 
+    @testset "Elastic generalised force default no-op" begin
+        # A body without elastic energy hits the no-op default on
+        # `AbstractBody` and contributes nothing — specs/bodies/body.md
+        # §Elastic generalised force.
+        T = Float32
+        body = RigidSphere(
+            5, T(1),
+            SVector{3,T}(0, 0, 0), Orientation{T}(),
+            _force_free_prescriptions(T)
+        )
+
+        generalised_force = T[1, 2, 3, 4, 5, 6]
+        result = add_elastic_generalised_force!(generalised_force, body)
+        @test result === nothing
+        @test generalised_force == T[1, 2, 3, 4, 5, 6]
+
+        # Hot-path contract: the default must be allocation-free.
+        add_elastic_generalised_force!(generalised_force, body)  # warmup
+        @test (@allocated add_elastic_generalised_force!(
+            generalised_force, body,
+        )) == 0
+    end
+
     @testset "State update" begin
         T = Float32
         dt = T(0.5)

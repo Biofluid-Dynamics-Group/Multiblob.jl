@@ -51,6 +51,14 @@ Notation (theory/saddle-point/resistance_mobility.md §3):
 
 Input  x = [Λ (3N); ψ̇_u (d_u)]
 Output y = [M·Λ - K_u·ψ̇_u ;  -K_u^T·Λ]
+
+The per-body block actions walk the body tuple with the same Val-recursive
+idiom as `_write_prescribed_force_step!` (advance_timestep.jl): a runtime
+`ws.bodies[i]` load from a *heterogeneous* body tuple is union-typed and
+boxes per iteration, which is measurable allocation inside the GMRES hot
+loop (mixed rigid + dumbbell populations). Compile-time indices keep every
+body access concretely typed — specs/bodies/bead_spring_dumbbell.md
+§Performance Notes.
 """
 function apply_saddle_point!(
     y::AbstractVector,
@@ -72,37 +80,65 @@ function apply_saddle_point!(
 
     # Upper block step 2: accumulate -K_u·ψ̇_u into blob_velocities
     # (apply_kinematics! accumulates, so passing negated ψ̇_u_local gives M·Λ - K_u·ψ̇_u)
-    for i in eachindex(ws.bodies)
-        body = ws.bodies[i]
-        fill!(ws.local_phase_velocity, zero(T))
-        unknown_local = ws.body_unknown_local_dof_indices[i]
-        packed_start = ws.body_unknown_packed_start[i]
-        for (k, local_dof) in enumerate(unknown_local)
-            ws.local_phase_velocity[local_dof] = -x[N3 + packed_start + k - 1]
-        end
-        apply_kinematics!(
-            ws.blob_velocities, body, ws.local_phase_velocity, ws.body_blob_ranges[i]
-        )
-    end
+    _accumulate_unknown_kinematics!(ws, x, N3, Val(length(ws.bodies)))
 
     copyto!(@view(y[packed_blob_range(ws)]), ws.blob_velocities)
 
     # Lower block: -K_u^T·Λ. The selective adjoint computes only the entries
     # indexed by `unknown_local`, so no per-blob work is wasted on prescribed-DOF
     # rows that are about to be discarded.
-    for i in eachindex(ws.bodies)
-        body = ws.bodies[i]
-        unknown_local = ws.body_unknown_local_dof_indices[i]
-        fill!(ws.local_generalised_force, zero(T))
-        apply_adjoint_kinematics!(
-            ws.local_generalised_force, body, ws.blob_forces,
-            ws.body_blob_ranges[i], unknown_local
-        )
-        packed_start = ws.body_unknown_packed_start[i]
-        for (k, local_dof) in enumerate(unknown_local)
-            y[N3 + packed_start + k - 1] -= ws.local_generalised_force[local_dof]
-        end
-    end
+    _accumulate_unknown_adjoint!(y, ws, N3, Val(length(ws.bodies)))
 
     return nothing
+end
+
+@inline function _accumulate_unknown_kinematics!(
+    ::SystemWorkspace, ::AbstractVector, ::Int, ::Val{0}
+)
+    return nothing
+end
+
+@inline function _accumulate_unknown_kinematics!(
+    ws::SystemWorkspace{T},
+    x::AbstractVector,
+    N3::Int,
+    ::Val{I},
+) where {T<:AbstractFloat,I}
+    body = ws.bodies[I]  # compile-time index: concretely typed body access
+    fill!(ws.local_phase_velocity, zero(T))
+    unknown_local = ws.body_unknown_local_dof_indices[I]
+    packed_start = ws.body_unknown_packed_start[I]
+    for (k, local_dof) in enumerate(unknown_local)
+        ws.local_phase_velocity[local_dof] = -x[N3 + packed_start + k - 1]
+    end
+    apply_kinematics!(
+        ws.blob_velocities, body, ws.local_phase_velocity, ws.body_blob_ranges[I]
+    )
+    return _accumulate_unknown_kinematics!(ws, x, N3, Val(I - 1))
+end
+
+@inline function _accumulate_unknown_adjoint!(
+    ::AbstractVector, ::SystemWorkspace, ::Int, ::Val{0}
+)
+    return nothing
+end
+
+@inline function _accumulate_unknown_adjoint!(
+    y::AbstractVector,
+    ws::SystemWorkspace{T},
+    N3::Int,
+    ::Val{I},
+) where {T<:AbstractFloat,I}
+    body = ws.bodies[I]  # compile-time index: concretely typed body access
+    unknown_local = ws.body_unknown_local_dof_indices[I]
+    fill!(ws.local_generalised_force, zero(T))
+    apply_adjoint_kinematics!(
+        ws.local_generalised_force, body, ws.blob_forces,
+        ws.body_blob_ranges[I], unknown_local
+    )
+    packed_start = ws.body_unknown_packed_start[I]
+    for (k, local_dof) in enumerate(unknown_local)
+        y[N3 + packed_start + k - 1] -= ws.local_generalised_force[local_dof]
+    end
+    return _accumulate_unknown_adjoint!(y, ws, N3, Val(I - 1))
 end

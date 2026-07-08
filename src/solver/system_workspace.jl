@@ -22,6 +22,9 @@ struct SystemWorkspace{T<:AbstractFloat, Bodies}
     local_phase_velocity::Vector{T}
     # scratch (max phase DOF count) — one body's K^T·Λ during adjoint map applications
     local_generalised_force::Vector{T}
+    # scratch (max phase DOF count) — one body's Q_elastic during RHS assembly
+    # and post-solve recovery — specs/solver/simulation_loop.md §3, §6
+    local_elastic_generalised_force::Vector{T}
     body_blob_ranges::Vector{UnitRange{Int}}
     body_phase_ranges::Vector{UnitRange{Int}}
     # Per body: local DOF indices that are u-type (force prescribed, velocity unknown)
@@ -160,6 +163,7 @@ function SystemWorkspace(bodies::Tuple, ::Type{T}=Float64) where {T<:AbstractFlo
         zeros(T, n_solve),         # solve_vector (warm-start initial guess)
         zeros(T, max_phase_dof),   # local_phase_velocity
         zeros(T, max_phase_dof),   # local_generalised_force
+        zeros(T, max_phase_dof),   # local_elastic_generalised_force
         body_blob_ranges,
         body_phase_ranges,
         body_unknown_local_dof_indices,

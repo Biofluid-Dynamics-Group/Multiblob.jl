@@ -4,6 +4,7 @@ using LinearAlgebra
 using StaticArrays
 using StructArrays
 using IterativeSolvers
+using QuadGK
 using HDF5
 using WriteVTK
 using ProgressMeter
@@ -19,6 +20,8 @@ include("prescriptions/io.jl")
 include("bodies/rigid_body.jl")
 include("bodies/rigid_sphere.jl")
 include("bodies/bead_spring_dumbbell.jl")
+include("bodies/fourier_type_beat.jl")
+include("bodies/fourier_cilium.jl")
 include("mobility/abstract_mobility.jl")
 include("mobility/domain.jl")
 include("mobility/rpy_mobility.jl")
@@ -48,6 +51,14 @@ export Orientation,
     RigidBody,
     RigidSphere,
     BeadSpringDumbbell,
+    Cilium,
+    FourierTypeBeat,
+    fulford_blake_beat,
+    beat_reference_position,
+    beat_phase_gradient,
+    beat_arclength_gradient,
+    equal_arclength_nodes,
+    beat_parameters,
     AbstractMobility,
     RPYMobility,
     RPBMobility,

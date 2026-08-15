@@ -64,6 +64,51 @@ function Orientation(axis::SVector{3,T}, angle::T) where {T<:AbstractFloat}
 end
 
 """
+    orientation_from_frame(rotation::SMatrix{3,3,T}) -> Orientation{T}
+
+Convert a rotation matrix to the unit quaternion for which `rotate` reproduces
+its action: `rotate(orientation_from_frame(R), v) == R * v`, so the columns of
+`R` are the images of the body basis vectors. Uses Shepperd's method (select the
+largest-magnitude quaternion component to avoid cancellation) —
+specs/foundations/orientation.md §Frame construction.
+
+`R` must be a proper rotation (orthonormal columns, determinant +1); the result
+is normalised by the `Orientation` constructor.
+"""
+function orientation_from_frame(rotation::SMatrix{3,3,T}) where {T<:AbstractFloat}
+    r11 = rotation[1, 1]
+    r22 = rotation[2, 2]
+    r33 = rotation[3, 3]
+    trace = r11 + r22 + r33
+    if trace > zero(T)
+        s = sqrt(trace + one(T)) * T(2)
+        q0 = T(0.25) * s
+        qx = (rotation[3, 2] - rotation[2, 3]) / s
+        qy = (rotation[1, 3] - rotation[3, 1]) / s
+        qz = (rotation[2, 1] - rotation[1, 2]) / s
+    elseif r11 >= r22 && r11 >= r33
+        s = sqrt(one(T) + r11 - r22 - r33) * T(2)
+        q0 = (rotation[3, 2] - rotation[2, 3]) / s
+        qx = T(0.25) * s
+        qy = (rotation[1, 2] + rotation[2, 1]) / s
+        qz = (rotation[1, 3] + rotation[3, 1]) / s
+    elseif r22 >= r33
+        s = sqrt(one(T) + r22 - r11 - r33) * T(2)
+        q0 = (rotation[1, 3] - rotation[3, 1]) / s
+        qx = (rotation[1, 2] + rotation[2, 1]) / s
+        qy = T(0.25) * s
+        qz = (rotation[2, 3] + rotation[3, 2]) / s
+    else
+        s = sqrt(one(T) + r33 - r11 - r22) * T(2)
+        q0 = (rotation[2, 1] - rotation[1, 2]) / s
+        qx = (rotation[1, 3] + rotation[3, 1]) / s
+        qy = (rotation[2, 3] + rotation[3, 2]) / s
+        qz = T(0.25) * s
+    end
+    return Orientation(q0, SVector{3,T}(qx, qy, qz))
+end
+
+"""
     rotate(orientation::Orientation{T}, vector::SVector{3,T}) -> SVector{3,T}
 
 Rotate `vector` by `orientation`.

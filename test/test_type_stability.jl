@@ -62,3 +62,45 @@ using Multiblob
         end
     end
 end
+
+# Cilium hot-path actions must be type-stable and allocation-free —
+# specs/bodies/fourier_cilium.md §Performance Notes. Beat evaluation unrolls over
+# the static coefficient tables and returns SVector{3} blocks; the node loop
+# mirrors the rigid body's reference-blob loop.
+@testset "Type stability and allocations of Cilium hot path" begin
+    for T in (Float32, Float64)
+        beat = fulford_blake_beat(T)
+        body = Cilium(
+            beat, T(10), SVector{3,T}(0, 0, 0), SVector{3,T}(0, 0, 1),
+            SVector{3,T}(1, 0, 0), 8; initial_phase = T(0.7),
+        )
+        n = blob_count(body)
+        assigned = 1:n
+        positions = zeros(T, 3n)
+        velocities = zeros(T, 3n)
+        forces = T.(collect(1:3n))
+        phase_velocity = T[0.9]
+        generalised_force = zeros(T, 1)
+        selected = [1]
+
+        @test (@inferred prescription_axis_state_vector(body)) isa SVector{1,T}
+        @test (@inferred write_blob_positions!(positions, body, assigned)) === nothing
+        @test (@inferred apply_kinematics!(velocities, body, phase_velocity, assigned)) ===
+            nothing
+        @test (@inferred apply_adjoint_kinematics!(
+            generalised_force, body, forces, assigned, selected,
+        )) === nothing
+
+        # Warm up before measuring so compilation is not charged to @allocated.
+        write_blob_positions!(positions, body, assigned)
+        apply_kinematics!(velocities, body, phase_velocity, assigned)
+        apply_adjoint_kinematics!(generalised_force, body, forces, assigned, selected)
+        prescription_axis_state_vector(body)
+        @test (@allocated write_blob_positions!(positions, body, assigned)) == 0
+        @test (@allocated apply_kinematics!(velocities, body, phase_velocity, assigned)) == 0
+        @test (@allocated apply_adjoint_kinematics!(
+            generalised_force, body, forces, assigned, selected,
+        )) == 0
+        @test (@allocated prescription_axis_state_vector(body)) == 0
+    end
+end

@@ -300,13 +300,14 @@ using Multiblob
         @test_throws ArgumentError load_prescriptions(path, corrupted)
     end
 
-    @testset "extract_prescriptions rejects non-TimeAxis axes" begin
+    @testset "extract_prescriptions rejects unsupported axis sets" begin
         T = Float64
         sim_h5 = joinpath(mktempdir(), "simulation.h5")
-        # File need not exist: the axes guard runs before any I/O.
+        # File need not exist: the axes guard runs before any I/O. TimeAxis and
+        # PhaseStateAxis{1} are supported; a mixed/multi-axis set is not.
         params = Dict{String, Any}("kind" => "RigidSphere")
         @test_throws ArgumentError extract_prescriptions(
-            sim_h5, 1, params; axes = (PhaseStateAxis{1}(),),
+            sim_h5, 1, params; axes = (TimeAxis(), PhaseStateAxis{1}()),
         )
     end
 
@@ -604,6 +605,120 @@ using Multiblob
                 ]
                 @test isapprox(stored_values, expected; atol = T(1e-13))
             end
+        end
+    end
+
+    @testset "PhaseStateAxis TabulatedSource evaluates and wraps periodically" begin
+        T = Float64
+        # Periodic source over [0, 2π]; queries key off axis_state[1], ignore time.
+        grid = range(zero(T), T(2π); length = 65)
+        values = [cos(g) for g in grid]
+        source = TabulatedSource(values, grid, PhaseStateAxis{1}())
+        @test source isa TabulatedSource{1, Tuple{PhaseStateAxis{1}}}
+
+        # Reconstructs at the knots and, on a fine grid, matches cos.
+        for ψ in (T(0), T(0.137), T(1.9), T(π), T(5.6))
+            @test isapprox(
+                evaluate(source, SVector{1,T}(ψ), zero(T)), cos(ψ); atol = T(1e-4),
+            )
+        end
+
+        # Periodic: a query wrapped by ±2π returns the same value; time is ignored.
+        for ψ in (T(0.4), T(2.3), T(5.1))
+            base = evaluate(source, SVector{1,T}(ψ), zero(T))
+            @test evaluate(source, SVector{1,T}(ψ + 2π), T(99)) ≈ base atol = 1e-10
+            @test evaluate(source, SVector{1,T}(ψ - 2π), -T(3)) ≈ base atol = 1e-10
+        end
+    end
+
+    @testset "save/load round-trips a periodic PhaseStateAxis source" begin
+        T = Float64
+        beat = fulford_blake_beat(T)
+        grid = range(zero(T), T(2π); length = 49)
+        values = [sin(2g) + T(0.3) for g in grid]
+        phase_source = TabulatedSource(values, grid, PhaseStateAxis{1}())
+        body = Cilium(
+            beat, T(10), SVector{3,T}(0, 0, 0), SVector{3,T}(0, 0, 1),
+            SVector{3,T}(1, 0, 0), 6;
+            prescriptions = (PrescribedGeneralisedForce(phase_source),),
+        )
+        # time_axis is ignored for a phase-axis tabulated source.
+        time_axis = range(zero(T), T(1); step = T(0.1))
+        path = joinpath(mktempdir(), "phase.h5")
+        save_prescriptions(path, body, time_axis)
+
+        HDF5.h5open(path, "r") do file
+            @test read(HDF5.attributes(file["body"])["prescription_axis_count"]) == 1
+            @test read(HDF5.attributes(file["body"])["phase_state_count"]) == 1
+            @test read(HDF5.attributes(file["dof_1"])["source_type"]) == "tabulated"
+            @test read(HDF5.attributes(file["dof_1"])["live_axes"]) == ["phase"]
+        end
+
+        loaded = load_prescriptions(path, body_parameters(body))
+        @test loaded isa NTuple{1, PrescribedGeneralisedForce}
+        @test loaded[1].source isa TabulatedSource{1, Tuple{PhaseStateAxis{1}}}
+        for ψ in (T(0.2), T(1.7), T(3.9), T(5.5))
+            @test isapprox(
+                evaluate(loaded[1].source, SVector{1,T}(ψ), zero(T)),
+                evaluate(phase_source, SVector{1,T}(ψ), zero(T));
+                atol = T(1e-12),
+            )
+        end
+    end
+
+    @testset "extract_prescriptions over the phase axis builds Q(ψ)" begin
+        T = Float64
+        # A single cilium driven at a constant phase rate over exactly one
+        # period: ψ sweeps [0, 2π], so the recorded Q(t) is recovered as a
+        # periodic Q(ψ) keyed on the phase state — theory/cilia/
+        # fourier_beat_cilium.md §6, specs/bodies/fourier_cilium.md
+        # §Phase-Axis Calibration Support.
+        base_directory = mktempdir()
+        beat = fulford_blake_beat(T)
+        ω = T(1)
+        num_steps = 24
+        dt = T(2π) / num_steps
+        body = Cilium(
+            beat, T(15), SVector{3,T}(0, 0, 0), SVector{3,T}(0, 0, 1),
+            SVector{3,T}(1, 0, 0), 6;
+            reference_phase = zero(T), initial_phase = zero(T),
+            prescriptions = (PrescribedPhaseVelocity(ConstantSource(ω)),),
+        )
+        physics = PhysicsConfig(bodies = (body,), domain = FreeSpace())
+        solver = SolverConfig{T}(gmres_reltol = T(1e-10), gmres_maxiter = 300)
+        time_config = TimeConfig(ExplicitEulerIntegrator(), dt)
+        io_config = IOConfig(
+            "cilium_calibration";
+            output_directory = base_directory, stride = 1,
+            fields = (:phase_state, :generalised_forces),
+        )
+        sim = Simulation(physics, solver, time_config, io_config)
+        run!(sim, T(2π); show_progress = false)
+        sim_h5 = joinpath(base_directory, "cilium_calibration", "simulation.h5")
+
+        params = body_parameters(body)
+        extract_prescriptions(sim_h5, 1, params; axes = (PhaseStateAxis{1}(),))
+        measured = joinpath(
+            base_directory, "cilium_calibration",
+            "prescriptions_measured", "body_1.h5",
+        )
+        @test isfile(measured)
+
+        loaded = load_prescriptions(measured, params)
+        @test loaded isa NTuple{1, PrescribedGeneralisedForce}
+        @test loaded[1].source isa TabulatedSource{1, Tuple{PhaseStateAxis{1}}}
+
+        # The reconstructed Q(ψ) matches the recorded Q at the recorded phases.
+        recorded_phase, recorded_q = HDF5.h5open(sim_h5, "r") do file
+            (read(file["phase_state"]), read(file["generalised_forces"]))
+        end
+        for k in 1:size(recorded_q, 2)
+            ψ = recorded_phase[1, k]
+            @test isapprox(
+                evaluate(loaded[1].source, SVector{1,T}(mod2pi(ψ)), zero(T)),
+                recorded_q[1, k];
+                atol = T(1e-8),
+            )
         end
     end
 end

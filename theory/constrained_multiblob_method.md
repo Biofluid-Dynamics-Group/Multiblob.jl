@@ -90,7 +90,7 @@ where $\boldsymbol{v}$ is the movement of the fluid-structure interface $\Gamma(
 
 ### 1.3 Energy balance and generalised forces
 
-Now, consider the solids to be able to hold some elastic energy $U(\boldsymbol{\psi})$ that depends on their configuration, and to be able to contribute some energy from coarse-grained active internal mechanisms. These internal mechanisms contribute to movement in some active movement in phase space with a conjugate generalised force $\boldsymbol{Q}_{\text{active}}$ A principle of instantaneous power balance can be stated by saying that the following equation must hold for all admissible generalised velocity variations $\delta \dot{\boldsymbol{\psi}}$
+Now, consider the solids to be able to hold some elastic energy $U(\boldsymbol{\psi})$ that depends on their configuration, and to be able to contribute some energy from coarse-grained active internal mechanisms. These internal mechanisms contribute to movement in some active movement in phase space with a conjugate generalised force $\boldsymbol{Q}_{\text{active}}$. A principle of instantaneous power balance can be stated by saying that the following equation must hold for all admissible generalised velocity variations $\delta \dot{\boldsymbol{\psi}}$
 $$
   \frac{\partial \mathcal{R}}{\partial \dot{\boldsymbol{\psi}}} \cdot \delta \dot{\boldsymbol{\psi}} + \frac{\partial U}{\partial \boldsymbol{\psi}} \cdot \delta\dot{\boldsymbol{\psi}} - \boldsymbol{Q}_{\text{active}} \cdot \delta \dot{\boldsymbol{\psi}} = 0
 $$

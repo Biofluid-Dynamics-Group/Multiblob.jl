@@ -4,6 +4,8 @@ using Test
     include("test_orientation.jl")
     include("test_rigid_body.jl")
     include("test_bead_spring_dumbbell.jl")
+    include("test_fourier_type_beat.jl")
+    include("test_fourier_cilium.jl")
     include("test_simulation.jl")
     include("test_rpy_pair.jl")
     include("test_rpb_pair.jl")
@@ -19,4 +21,5 @@ using Test
     include("test_prescriptions.jl")
     include("test_frame_consistency.jl")
     include("test_calibration_emergent_loop.jl")
+    include("test_cilium_calibration_emergent.jl")
 end

@@ -41,6 +41,7 @@ function save_prescriptions(
         time_axis;
         body_type = string(nameof(typeof(body))),
         prescription_axis_count = length(prescription_axis_state_vector(body)),
+        phase_state_count = phase_state_count(body),
         original = original,
     )
 end
@@ -52,6 +53,7 @@ function save_prescriptions(
     time_axis::AbstractRange;
     body_type::AbstractString = "unknown",
     prescription_axis_count::Int = 0,
+    phase_state_count::Int = 0,
     original::AbstractString = "user_tabulated",
 )
     HDF5.h5open(path, "w") do file
@@ -63,6 +65,7 @@ function save_prescriptions(
             length(prescriptions_tuple)
         HDF5.attributes(body_group)["prescription_axis_count"] =
             prescription_axis_count
+        HDF5.attributes(body_group)["phase_state_count"] = phase_state_count
 
         for j in eachindex(prescriptions_tuple)
             group = HDF5.create_group(file, "dof_$(j)")
@@ -127,6 +130,27 @@ function _write_source!(
     HDF5.attributes(group)["live_axes"] = ["time"]
     knots = collect(Interpolations.knots(source.interpolator))
     values = [source.interpolator(t) for t in knots]
+    axes_group = HDF5.create_group(group, "axes")
+    axes_group["1"] = knots
+    group["values"] = values
+    return nothing
+end
+
+# Periodic phase-axis tabulated record. `Periodic()` extrapolation makes
+# `knots(interpolator)` infinite, so recover the finite one-period grid from the
+# wrapped scaled interpolation (`parent`) and re-evaluate the values there —
+# specs/bodies/fourier_cilium.md §Phase-Axis Calibration Support.
+function _write_source!(
+    group::HDF5.Group,
+    source::TabulatedSource{1, Tuple{PhaseStateAxis{j}}},
+    _time_axis::AbstractRange;
+    original::AbstractString = "user_tabulated",
+) where {j}
+    HDF5.attributes(group)["source_type"] = "tabulated"
+    HDF5.attributes(group)["original"] = original
+    HDF5.attributes(group)["live_axes"] = ["phase"]
+    knots = collect(Interpolations.knots(parent(source.interpolator)))
+    values = [source.interpolator(k) for k in knots]
     axes_group = HDF5.create_group(group, "axes")
     axes_group["1"] = knots
     group["values"] = values
@@ -282,8 +306,12 @@ explicitly:
     )
     body = RigidSphere(num_blobs, radius, centre, orientation, mixed)
 
-Restrictions in this pass: `axes` must be `(TimeAxis(),)`; other axis
-sets are deferred (a future pass will support `PhaseStateAxis{j}()`).
+Axes: `(TimeAxis(),)` (the default) recovers `Q(t)`; `(PhaseStateAxis{1}(),)`
+recovers a **periodic** `Q(ψ)` keyed on the body's recorded phase state — the
+intrinsic law that `M` cilia read at distinct emergent phases (theory/cilia/
+fourier_beat_cilium.md §6). The phase-axis form requires the calibration run to
+have recorded `:phase_state` and to sweep exactly one period. Other axis sets
+throw.
 """
 function extract_prescriptions(
     simulation_h5_path::AbstractString,
@@ -293,12 +321,31 @@ function extract_prescriptions(
     output_path::Union{Nothing, AbstractString} = nothing,
     n_samples::Union{Nothing, Int} = nothing,
 )
-    axes == (TimeAxis(),) || throw(ArgumentError(
-        "extract_prescriptions: only axes = (TimeAxis(),) is supported in " *
-        "this pass; got $(axes). PhaseStateAxis support is deferred " *
-        "(specs/data-handling/prescriptions.md §Reaction-Force Recovery).",
-    ))
+    if axes == (TimeAxis(),)
+        return _extract_prescriptions_time(
+            simulation_h5_path, body_index, body_parameters_dict,
+            output_path, n_samples,
+        )
+    elseif axes == (PhaseStateAxis{1}(),)
+        return _extract_prescriptions_phase(
+            simulation_h5_path, body_index, body_parameters_dict,
+            output_path, n_samples,
+        )
+    else
+        throw(ArgumentError(
+            "extract_prescriptions: only axes = (TimeAxis(),) or " *
+            "(PhaseStateAxis{1}(),) are supported; got $(axes).",
+        ))
+    end
+end
 
+function _extract_prescriptions_time(
+    simulation_h5_path::AbstractString,
+    body_index::Int,
+    body_parameters_dict::AbstractDict,
+    output_path::Union{Nothing, AbstractString},
+    n_samples::Union{Nothing, Int},
+)
     sibling_path = _sibling_prescription_path(simulation_h5_path, body_index)
     body_type, phase_dof_count_i = HDF5.h5open(sibling_path, "r") do file
         stored = TOML.parse(
@@ -388,6 +435,111 @@ function extract_prescriptions(
     return nothing
 end
 
+# Phase-axis recovery: build a periodic Q(ψ) from the recorded phase state
+# instead of Q(t). Reads `/phase_state` for the body's phase sweep and
+# `/generalised_forces` for its Q rows; the sweep must cover one period so the
+# periodic spline's domain matches the [0, 2π) wrapped phase queried at run time
+# — specs/bodies/fourier_cilium.md §Phase-Axis Calibration Support.
+function _extract_prescriptions_phase(
+    simulation_h5_path::AbstractString,
+    body_index::Int,
+    body_parameters_dict::AbstractDict,
+    output_path::Union{Nothing, AbstractString},
+    n_samples::Union{Nothing, Int},
+)
+    n_samples === nothing || throw(ArgumentError(
+        "extract_prescriptions: n_samples resampling is not supported over the " *
+        "phase axis; got n_samples = $n_samples.",
+    ))
+
+    sibling_path = _sibling_prescription_path(simulation_h5_path, body_index)
+    body_type, phase_dof_count_i, phase_state_count_i =
+        HDF5.h5open(sibling_path, "r") do file
+            stored = TOML.parse(read(HDF5.attributes(file["body"])["parameters"]))
+            _verify_body_parameters(stored, body_parameters_dict)
+            (
+                read(HDF5.attributes(file["body"])["type"]),
+                read(HDF5.attributes(file["body"])["phase_dof_count"]),
+                read(HDF5.attributes(file["body"])["phase_state_count"]),
+            )
+        end
+
+    # Offsets into the global Q and phase_state vectors: sums of prior bodies'
+    # phase_dof_count / phase_state_count, reconstructed from the sibling files.
+    q_offset = 0
+    phase_offset = 0
+    for j in 1:(body_index - 1)
+        prior_path = _sibling_prescription_path(simulation_h5_path, j)
+        HDF5.h5open(prior_path, "r") do file
+            q_offset += read(HDF5.attributes(file["body"])["phase_dof_count"])
+            phase_offset += read(HDF5.attributes(file["body"])["phase_state_count"])
+        end
+    end
+
+    recorded_phase, body_rows = HDF5.h5open(simulation_h5_path, "r") do file
+        haskey(file, "phase_state") || throw(ArgumentError(
+            "extract_prescriptions: phase-axis extraction requires a recorded " *
+            "`/phase_state`; add :phase_state to IOConfig.fields for the " *
+            "calibration run.",
+        ))
+        phase_all = read(file["phase_state"])
+        q_all = read(file["generalised_forces"])
+        # The single-phase body exposes phase_state row `phase_offset + 1` as its
+        # 2π-periodic phase axis.
+        phase_row = phase_all[phase_offset + 1, :]
+        rows = q_all[(q_offset + 1):(q_offset + phase_dof_count_i), :]
+        (phase_row, rows)
+    end
+
+    issorted(recorded_phase) || throw(ArgumentError(
+        "extract_prescriptions: recorded phase is not monotonic; the phase-axis " *
+        "extraction assumes a single forward sweep over one period.",
+    ))
+
+    # run.jl truncates the final integrator step to land exactly on t_end, which
+    # can append a near-duplicate frame a tiny phase increment past the last full
+    # step. Drop it so the retained phases stay uniformly spaced and the periodic
+    # grid aligns with them knot-for-knot — otherwise a uniform `range` over all
+    # frames misplaces every interior knot.
+    n = length(recorded_phase)
+    kept = n
+    if n >= 3 && (recorded_phase[n] - recorded_phase[n - 1]) <
+            (recorded_phase[n - 1] - recorded_phase[n - 2]) / 2
+        kept = n - 1
+    end
+
+    T = eltype(recorded_phase)
+    phase_range = range(
+        T(recorded_phase[1]), T(recorded_phase[kept]); length = kept,
+    )
+    prescriptions_tuple = ntuple(phase_dof_count_i) do j
+        PrescribedGeneralisedForce(
+            TabulatedSource(body_rows[j, 1:kept], phase_range, PhaseStateAxis{1}()),
+        )
+    end
+
+    final_output = output_path === nothing ?
+        joinpath(
+            dirname(simulation_h5_path),
+            "prescriptions_measured",
+            "body_$(body_index).h5",
+        ) :
+        String(output_path)
+    mkpath(dirname(final_output))
+
+    save_prescriptions(
+        final_output,
+        body_parameters_dict,
+        prescriptions_tuple,
+        phase_range;
+        body_type = body_type,
+        prescription_axis_count = 1,
+        phase_state_count = phase_state_count_i,
+        original = "measured",
+    )
+    return nothing
+end
+
 function _sibling_prescription_path(
     simulation_h5_path::AbstractString, body_index::Int
 )
@@ -402,15 +554,20 @@ function _read_source(group::HDF5.Group)
         return ConstantSource(read(HDF5.attributes(group)["value"]))
     elseif source_type == "tabulated" || source_type == "analytic_sampled"
         live_axes = read(HDF5.attributes(group)["live_axes"])
-        live_axes == ["time"] || throw(ArgumentError(
-            "load_prescriptions: unsupported live_axes $(live_axes); only " *
-            "[\"time\"] is supported in this pass " *
-            "(specs/data-handling/prescriptions.md §Out of Scope).",
-        ))
         grid = read(group["axes"]["1"])
         values = read(group["values"])
-        time_axis = range(first(grid), last(grid); length = length(grid))
-        return TabulatedSource(values, time_axis)
+        axis = range(first(grid), last(grid); length = length(grid))
+        if live_axes == ["time"]
+            return TabulatedSource(values, axis)
+        elseif live_axes == ["phase"]
+            return TabulatedSource(values, axis, PhaseStateAxis{1}())
+        else
+            throw(ArgumentError(
+                "load_prescriptions: unsupported live_axes $(live_axes); only " *
+                "[\"time\"] and [\"phase\"] are supported " *
+                "(specs/data-handling/prescriptions.md).",
+            ))
+        end
     else
         throw(ArgumentError(
             "load_prescriptions: unknown source_type $(repr(source_type)); " *

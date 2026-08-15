@@ -494,12 +494,18 @@ greater than the recorded frame count is rejected with `ArgumentError`:
 upsampling would fabricate values between recorded knots that the
 simulation never produced.
 
-`axes` accepts only `(TimeAxis(),)` in this pass. `PhaseStateAxis{j}()`
-remains deferred; the future variant will read `/phase_state` to build a
-phase-state axis grid before interpolating Q onto it, encoding the
-reaction-force law as a function of an internal coordinate rather than
-of wall-clock time. The current implementation throws `ArgumentError`
-on any other axis set.
+`axes` accepts `(TimeAxis(),)` (the default, recovering $Q(t)$) and
+`(PhaseStateAxis{1}(),)` (recovering a periodic $Q(\psi)$). The phase-axis
+form reads `/phase_state` for the body's recorded phase sweep (offset by the
+prior bodies' `phase_state_count`, read from the sibling files, which now
+record it) and `/generalised_forces` for its Q rows, then builds a periodic
+`TabulatedSource` over one period so the emergent run reads $Q$ at each
+cilium's own phase. It requires the calibration to have recorded
+`:phase_state` and to sweep exactly one period with monotonically increasing
+phase; `n_samples` resampling is not offered on the phase axis. The final
+truncated integrator step (run.jl lands exactly on `t_end`) can append a
+near-duplicate frame; the extractor drops it so the retained phases stay
+uniformly spaced. Any other axis set throws `ArgumentError`.
 
 The output is uniformly force-typed: every DOF is written as
 `PrescribedGeneralisedForce(TabulatedSource(...))` regardless of whether

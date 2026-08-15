@@ -89,6 +89,20 @@ $$
 
 Public constructors must always produce a valid unit quaternion.
 
+### Frame (rotation-matrix) construction
+
+`orientation_from_frame(rotation)` converts a $3 \times 3$ rotation matrix to
+the unit quaternion whose `rotate` action reproduces it: the columns of
+`rotation` are the images of the body basis vectors, so
+$\text{rotate}(\text{orientation\_from\_frame}(\mathbf{R}), \boldsymbol{e}_i) =
+\mathbf{R}\,\boldsymbol{e}_i$. The conversion uses Shepperd's method (select the
+largest-magnitude quaternion component to avoid cancellation), and the result is
+normalized. `rotation` must be a proper rotation (orthonormal columns,
+determinant $+1$). This is the constructor used to build a body's fixed
+attachment orientation from an explicit orthonormal frame — e.g. a cilium's
+$[\hat{\boldsymbol{t}} \mid \hat{\boldsymbol{n}} \mid \hat{\boldsymbol{t}} \times
+\hat{\boldsymbol{n}}]$ (specs/bodies/fourier_cilium.md §Constructor).
+
 ## Algebraic Operations
 
 The following operations are required.

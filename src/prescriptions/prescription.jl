@@ -82,6 +82,27 @@ function TabulatedSource(values::AbstractVector, time_axis::AbstractRange)
 end
 
 """
+    TabulatedSource(values, phase_axis::AbstractRange, ::PhaseStateAxis{j})
+        -> TabulatedSource
+
+Periodic 1D-in-phase constructor. Builds a periodic cubic-spline interpolator
+(`Cubic(Periodic(OnGrid()))`) over `values` sampled on `phase_axis`, with
+`Periodic()` extrapolation so a phase query anywhere on the real line wraps into
+the grid — specs/data-handling/prescriptions.md §TabulatedSource,
+specs/bodies/fourier_cilium.md §Phase-Axis Calibration Support. `phase_axis`
+spans one full period (e.g. `range(0, 2π; length = n)`) and the endpoint values
+should coincide (the periodic boundary identifies them).
+"""
+function TabulatedSource(
+    values::AbstractVector, phase_axis::AbstractRange, ::PhaseStateAxis{j},
+) where {j}
+    raw = interpolate(values, BSpline(Cubic(Periodic(OnGrid()))))
+    scaled = Interpolations.scale(raw, phase_axis)
+    bounded = extrapolate(scaled, Periodic())
+    return TabulatedSource{1, Tuple{PhaseStateAxis{j}}, typeof(bounded)}(bounded)
+end
+
+"""
     evaluate(source::AbstractPrescriptionSource, axis_state, simulation_time) -> Real
 
 Hot-path query. Returns the scalar prescription value at the supplied phase-state
@@ -98,6 +119,12 @@ end
     source::TabulatedSource{1, Tuple{TimeAxis}}, _, simulation_time
 )
     return source.interpolator(simulation_time)
+end
+
+@inline function evaluate(
+    source::TabulatedSource{1, Tuple{PhaseStateAxis{j}}}, axis_state, _,
+) where {j}
+    return source.interpolator(axis_state[1])
 end
 
 """

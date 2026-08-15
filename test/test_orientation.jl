@@ -178,4 +178,43 @@ using Multiblob
         @test is_unit_quaternion(slightly_off, T(1e-4))
         @test !is_unit_quaternion(slightly_off, T(1e-9))
     end
+
+    @testset "orientation_from_frame" begin
+        T = Float64
+        e1 = SVector{3,T}(1, 0, 0)
+        e2 = SVector{3,T}(0, 1, 0)
+        e3 = SVector{3,T}(0, 0, 1)
+
+        # Identity frame → identity rotation.
+        q_identity = Multiblob.orientation_from_frame(SMatrix{3,3,T}(1.0I))
+        @test is_unit_quaternion(q_identity)
+        @test rotate(q_identity, e1) ≈ e1 atol = 1e-12
+
+        # A frame's columns are the images of the body basis vectors:
+        # rotate(q, eᵢ) = frame[:, i]. Rotations chosen to exercise all four
+        # Shepperd branches (trace > 0, then each diagonal-dominant case).
+        rotations = (
+            Orientation(SVector{3,T}(0, 0, 1), T(0.3)),          # trace > 0
+            Orientation(SVector{3,T}(1, 0, 0), T(π)),            # r11 dominant
+            Orientation(SVector{3,T}(0, 1, 0), T(π)),            # r22 dominant
+            Orientation(SVector{3,T}(0, 0, 1), T(π)),            # r33 dominant
+            Orientation(normalize(SVector{3,T}(1, 2, -1)), T(2.1)),
+        )
+        for q in rotations
+            frame = hcat(rotate(q, e1), rotate(q, e2), rotate(q, e3))
+            q_frame = Multiblob.orientation_from_frame(frame)
+            @test is_unit_quaternion(q_frame)
+            for v in (e1, e2, e3, normalize(SVector{3,T}(1, 1, 1)))
+                @test rotate(q_frame, v) ≈ rotate(q, v) atol = 1e-12
+            end
+        end
+
+        # Cilium attachment convention: columns [t̂ | n̂ | t̂×n̂] map X₁ → t̂,
+        # X₂ → n̂ — specs/bodies/fourier_cilium.md §Constructor.
+        t̂ = SVector{3,T}(1, 0, 0)
+        n̂ = SVector{3,T}(0, 0, 1)
+        q_attach = Multiblob.orientation_from_frame(hcat(t̂, n̂, cross(t̂, n̂)))
+        @test rotate(q_attach, e1) ≈ t̂ atol = 1e-12
+        @test rotate(q_attach, e2) ≈ n̂ atol = 1e-12
+    end
 end

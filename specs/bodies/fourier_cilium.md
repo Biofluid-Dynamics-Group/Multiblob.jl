@@ -50,11 +50,11 @@ introduced when a second beat family (e.g. a tangent-angle beat) lands
 ### Concrete type
 
 ```julia
-struct FourierTypeBeat{M0, N1, T<:AbstractFloat}
-    A¹::SMatrix{M0, N1, T}   # A^{(1)}_{mn}, columns n = 0..N0
-    B¹::SMatrix{M0, N1, T}   # B^{(1)}_{mn}
-    A²::SMatrix{M0, N1, T}   # A^{(2)}_{mn}
-    B²::SMatrix{M0, N1, T}   # B^{(2)}_{mn}
+struct FourierTypeBeat{M0, N1, T<:AbstractFloat, L}
+    A¹::SMatrix{M0, N1, T, L}   # A^{(1)}_{mn}, columns n = 0..N0
+    B¹::SMatrix{M0, N1, T, L}   # B^{(1)}_{mn}
+    A²::SMatrix{M0, N1, T, L}   # A^{(2)}_{mn}
+    B²::SMatrix{M0, N1, T, L}   # B^{(2)}_{mn}
 end
 ```
 
@@ -62,7 +62,11 @@ The four coefficient tables are stored as static matrices (rows $m = 1..M_0$,
 columns $n = 0..N_0$) so evaluation unrolls and allocates nothing. The number
 of Fourier orders `N1 = N0 + 1` (indices $n = 0..N_0$) and the highest
 polynomial order $M_0$ are type parameters — `N1` rather than `N0` because a
-static-matrix dimension must be the literal column count. Coefficients and
+static-matrix dimension must be the literal column count. `L = M0 * N1` is the
+StaticArrays length parameter; it is carried explicitly (not left free) so the
+field type is fully concrete, and is derived automatically by the constructor —
+callers never write it. Method signatures dispatch on `FourierTypeBeat{M0, N1,
+T}` and leave `L` unbound. Coefficients and
 truncation are the flexibility knob: a *different beat* is a different
 `FourierTypeBeat` value, and the Fulford & Blake beat is one instance.
 
@@ -100,6 +104,48 @@ fulford_blake_beat(::Type{T} = Float64) -> FourierTypeBeat{3, 4, T}
 Returns the $M_0 = N_0 = 3$ beat (`N1 = 4`) with the coefficient tables of the
 theory note §The Fulford & Blake beat. The tables are module-scope constants,
 not inlined literals, so the transcription lives in one place.
+
+### Arclength nodes
+
+```julia
+equal_arclength_nodes(beat, reference_phase, num_blobs) -> Vector{T}
+```
+
+Solve the equal-arclength condition (theory note §4) once at
+`reference_phase` and return the fixed material coordinates $\tilde{s}_k =
+\tilde{s}_{f_k}(\psi_{\text{ref}})$ for the length fractions $f_k = k /
+\text{num\_blobs}$, $k = 1..\text{num\_blobs}$. The base fraction $f = 0$ is
+skipped (§Topology), so the returned vector has length `num_blobs`, is strictly
+increasing, and ends at $\tilde{s} = 1$ (the tip, $f = 1$).
+
+This is a **shape-only, beat-layer** concern: it depends only on
+`beat_arclength_gradient` (the length scale $L$ cancels — theory note §4), never
+on the attachment, discretisation count semantics, or the solver. It lives with
+the beat, not the body, because every Fourier-type beat needs it (a Fourier
+series in $\tilde{s}$ is not arclength-parametrised) while other beat families
+(e.g. a tangent-angle beat, arclength-parametrised by construction) do not. The
+`Cilium` constructor merely calls it, so the body stays beat-agnostic and future
+beat families reuse the body unchanged.
+
+The cumulative arclength integral $\int_0^{\tilde{s}} \|\partial
+\hat{\boldsymbol{\xi}} / \partial \tilde{s}\|\,\mathrm{d}\tilde{s}$ is evaluated
+with adaptive Gauss–Kronrod quadrature (`QuadGK.jl`), and each fraction is
+inverted by Newton iteration (the integrand $\|\partial \hat{\boldsymbol{\xi}} /
+\partial \tilde{s}\| > 0$ is the exact derivative) guarded by bisection on
+$[0, 1]$. This runs once at construction (not on any hot path).
+
+### Beat parameters
+
+```julia
+beat_parameters(beat) -> Dict{String, Any}
+```
+
+Return the beat's TOML-compatible descriptor for `body_parameters` (§Body
+Parameters): the beat kind (`"fourier_type"`), the truncation orders $M_0,
+N_0$, and the four coefficient tables (flattened to `Vector{T}`). Recording the
+tables — not just a canonical name — is the safe default: it gates prescription
+reuse correctly for *any* Fourier beat, since two beats with the same
+truncation but different coefficients are a different beat.
 
 ## `Cilium`
 

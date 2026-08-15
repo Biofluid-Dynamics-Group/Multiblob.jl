@@ -1,60 +1,59 @@
-# Tutorial: Model Tuning
+# Tutorial: Tuning the Fulford & Blake beat
 
-Specification for the `tuning/` worked example. The tutorial demonstrates
-the **tuning → emergent** round-trip: a first simulation with
-prescribed phase velocities records the generalised forces required to
-realise the chosen kinematics; a second simulation prescribes those
-recorded forces and reproduces the same trajectory. The recorded forces
-are the "tuned" forcing function for the body.
+Specification for the `tuning/` worked example. The tutorial tunes a **cilium**
+— a prescribed-shape filament attached to a wall, whose body-frame shape is the
+Fulford & Blake beat — via the **calibration → emergent** round-trip over the
+beat *phase*: a first simulation drives the beat at a constant phase rate and
+records the generalised force $Q(\psi)$ that sustains it; a second simulation
+prescribes $Q(\psi)$ and recovers the same beat. The recorded $Q(\psi)$ is the
+intrinsic driving law of the cilium.
 
-This is the first entry in the example collection (see
-[`README.md`](README.md) for the taxonomy). It also serves as the
-template prospective `stokes_drag`, `cilia`, and `half_space` tutorials
-will follow.
+This is the first entry in the example collection (see [`README.md`](README.md)
+for the taxonomy).
 
 ## Purpose
 
-The package supports a closed calibration → measured → emergent loop end
-to end (see
+The package supports a closed calibration → measured → emergent loop end to end
+over an intrinsic phase axis (see
 [`data-handling/prescriptions.md`](../data-handling/prescriptions.md)
 §Reaction-Force Recovery and
-[`solver/simulation_loop.md`](../solver/simulation_loop.md)
-§Timestep Flow, which articulates the per-step contract the round-trip
-relies on). The canonical regression for the loop is
-[`test/test_calibration_emergent_loop.jl`](../../test/test_calibration_emergent_loop.jl),
+[`bodies/fourier_cilium.md`](../bodies/fourier_cilium.md)
+§Phase-Axis Calibration Support). The canonical regression for the cilium loop
+is
+[`test/test_cilium_calibration_emergent.jl`](../../test/test_cilium_calibration_emergent.jl),
 which asserts equivalence within GMRES-residual tolerances. That test is
-structured for the test runner, not for a reader. This tutorial is the
-prose version: the same workflow, written so a user familiar with the
-constrained-multiblob method (blobs, bodies, k-/u-DOF partition) can
-follow it end-to-end and adapt it to their own body.
+structured for the test runner, not for a reader. This tutorial is the prose
+version: the same workflow, written so a user familiar with the
+constrained-multiblob method and the Fourier-beat cilium can follow it
+end-to-end and adapt it to their own body.
 
-The tutorial is **not** a method primer. It points at
-[`theory/`](../../theory/) and
-[`data-handling/prescriptions.md`](../data-handling/prescriptions.md) for
-background and focuses exclusively on the workflow.
+The tutorial is **not** a method primer. It points at [`theory/`](../../theory/)
+and [`theory/cilia/fourier_beat_cilium.md`](../../theory/cilia/fourier_beat_cilium.md)
+for background and focuses on the workflow.
 
 ## Core Idea
 
-A `RigidSphere` body is set up with prescribed translational velocity on
-DOF 1 (a small sinusoid, mirroring
-[`test/test_calibration_emergent_loop.jl`](../../test/test_calibration_emergent_loop.jl)
-lines 22–32) and zero phase velocity on the remaining five DOFs. The
-**tuning** simulation runs that body, recording the generalised
-force trajectory $\mathbf{Q}(t)$ that the constraint solver needed to
-realise the prescribed kinematics. The tutorial then calls
-`extract_prescriptions` to wrap that trajectory into a per-DOF
-`TabulatedSource` and writes it to disk as a measured prescription
-record. The **emergent** simulation is a fresh `RigidSphere` of identical
-geometry, but every DOF is now u-type and loads its forcing from the
-recorded file via `load_prescriptions`. Visualising the two simulations
-side by side shows the trajectories coincide; the recorded forcing
-function is itself plotted as the "tuned" output of the workflow.
+A `Cilium` body is built from the Fulford & Blake beat
+(`fulford_blake_beat`) and attached to the no-slip wall at the origin, with its
+surface normal along $\hat{\boldsymbol{z}}$ and its stroke direction along
+$\hat{\boldsymbol{x}}$, so the beat sweeps in the $x$–$z$ plane. `filament_length`
+and `num_blobs` are chosen so every blob clears the wall ($z \ge a$) across the
+whole cycle.
 
-The demonstration body is a `RigidSphere`. It is cheap, deterministic,
-and matches the existing regression test. It is a **placeholder**: once
-the cilia model lands, the tutorial swaps in a single cilium with a
-prescribed Fulford–Blake beat. Multi-cilium interaction is a later
-extension. Each replacement is its own design pass against this spec.
+The **calibration** simulation prescribes the single phase DOF (k-type) at a
+constant rate $\dot{\psi} = \omega$ and runs one full period on the half-space
+wall (`domain = HalfSpace()`), recording the blob positions, the phase state
+$\psi(t)$, and the generalised force $Q$. Because $\psi = \omega t$ advances
+linearly, the tutorial calls `extract_prescriptions` with
+`axes = (PhaseStateAxis{1}(),)` to recover $Q$ as a **periodic** function of the
+phase, $Q(\psi)$, written to disk as a measured prescription record.
+
+The **emergent** simulation is a fresh `Cilium` of identical geometry, but the
+phase DOF is now u-type: it loads $Q(\psi)$ via `load_prescriptions` and the
+phase velocity is solved from the dynamics. For a single cilium this reproduces
+the calibrated beat. The tutorial plots $Q(\psi)$ (the tuning output), the
+beating filament over one cycle, and a calibration-vs-emergent equivalence
+check.
 
 ## Data and Ownership
 
@@ -67,19 +66,19 @@ examples/tuning/
 └── tuning.jl           # Literate.jl source
 ```
 
-### Produced output (committed)
+### Produced output
 
 ```
 data/examples/tuning/
-├── reference/
+├── calibration/
 │   ├── simulation.h5
 │   ├── simulation.xmf
 │   ├── metadata.toml
 │   ├── summary.toml
-│   └── prescriptions/
-│       └── body_1.h5         # run-start serialised prescriptions
-├── generalised_forces/
-│   └── body_1.h5             # output of extract_prescriptions
+│   ├── prescriptions/
+│   │   └── body_1.h5             # run-start serialised prescriptions
+│   └── prescriptions_measured/
+│       └── body_1.h5             # output of extract_prescriptions: Q(ψ)
 ├── emergent/
 │   ├── simulation.h5
 │   ├── simulation.xmf
@@ -88,164 +87,115 @@ data/examples/tuning/
 │   └── prescriptions/
 │       └── body_1.h5
 └── figures/
-    ├── recovered_force.png   # tuned generalised force per DOF
-    ├── equivalence.png       # calibration vs emergent overlay
-    └── paraview/             # static screenshots from §8
+    ├── driving_force.png    # tuned Q(ψ) over the beat phase
+    ├── beating_cilium.png   # filament shapes over one cycle (x–z)
+    └── equivalence.png      # calibration vs emergent tip trajectory
 ```
 
-The per-run `prescriptions/body_<i>.h5` files are the run-start
-serialisation written automatically by `run!` — see
-[`data-handling/io.md`](../data-handling/io.md) §Output Directory Layout
-and [`data-handling/prescriptions.md`](../data-handling/prescriptions.md)
-§Storage Format. They carry the *original* prescriptions (here, the
-prescribed phase velocities on the calibration side and the loaded
-measured forces on the emergent side); the `generalised_forces/`
-sibling is the *recovered* generalised forces written explicitly by
-`extract_prescriptions`.
+The per-run `prescriptions/body_<i>.h5` files are the run-start serialisation
+written automatically by `run!`. The `prescriptions_measured/body_1.h5` file is
+the *recovered* periodic $Q(\psi)$ written by `extract_prescriptions`. Figures
+are produced by the tutorial itself.
 
-The HDF5/XDMF/TOML files come from `run!` unchanged — see
-[`interface/simulation_builder.md`](../interface/simulation_builder.md)
-§Output Directory Layout. `prescriptions_measured/body_1.h5` comes from
-`extract_prescriptions` — see
-[`data-handling/prescriptions.md`](../data-handling/prescriptions.md)
-§Reaction-Force Recovery. Figures are produced by the tutorial itself.
-
-Every artefact is committed. Per the collection-wide constraint in
-[`README.md`](README.md) §Commit Policy, the tutorial must size its
-problem so each `simulation.h5` ≪ 1 MB.
+Per the collection-wide constraint in [`README.md`](README.md) §Commit Policy,
+the tutorial sizes its problem so each `simulation.h5` ≪ 1 MB. Whether the run
+outputs are committed is a repository-data decision made when the tutorial data
+is regenerated; the source script and this spec are the primary deliverables.
 
 ## Tutorial Outline
 
-The literate script is structured as nine sections. Each section is one
-or more `# ...` prose blocks followed by the code it explains.
+The literate script is structured as seven sections. Each section is one or more
+`# ...` prose blocks followed by the code it explains.
 
-1. **Motivation: tuning a model.** One paragraph framing the round-trip
-   (calibrate by prescribing kinematics, measure the required
-   generalised forces, replay them as input for an emergent simulation
-   in which every DOF is now u-type). Points the reader at
-   [`theory/`](../../theory/) and
-   [`data-handling/prescriptions.md`](../data-handling/prescriptions.md).
-   No blob/body/calibration primer.
-2. **Problem statement.** Single `RigidSphere`, small `num_blobs` and
-   short `t_end` (matching
-   [`test/test_calibration_emergent_loop.jl`](../../test/test_calibration_emergent_loop.jl)
-   lines 13–18), prescribed translational velocity on DOF 1 (sinusoid),
-   zero on the remaining five. Note: placeholder demonstration body;
-   reader is invited to substitute their own body.
-3. **Building the tuning simulation.** `PhysicsConfig` →
-   `SolverConfig` → `TimeConfig` → `IOConfig` with
-   `fields = (:blob_positions, :generalised_forces)`. Output to
-   `data/examples/tuning/reference/`. References
-   [`interface/simulation_builder.md`](../interface/simulation_builder.md).
-4. **Running and inspecting outputs.** `run!(sim, t_end; show_progress
-   = true)`. Brief peek at the `simulation.h5` group structure using
-   `HDF5.h5open`, calling out that `:generalised_forces` was recorded —
-   the field that carries the calibration → emergent hand-off (see
-   [`data-handling/io.md`](../data-handling/io.md) §Generalised forces).
-5. **Extracting measured prescriptions.**
-   `extract_prescriptions(sim_h5, 1, body_parameters(body_cal))` writes
-   `generalised_forces/body_1.h5`. Followed by a Makie.jl plot of
-   the recovered per-DOF generalised-force function — six subplots, one
-   per local DOF, $Q_i(t)$ on the $y$-axis, $t$ on the $x$-axis. Saved
-   to `data/examples/tuning/figures/recovered_force.png`. This figure
-   is the *tuning output* — the artefact a user takes away.
-6. **Building the emergent simulation.** `load_prescriptions(measured,
-   params)` returns an `NTuple{6, PrescribedGeneralisedForce}`; a fresh
-   `RigidSphere` of identical geometry is constructed with that tuple
-   so every DOF is now u-type. New `IOConfig("emergent"; ...)`. Output
-   to `data/examples/tuning/emergent/`.
-7. **Visualising equivalence.** A Makie.jl figure overlays the
-   calibration and emergent trajectories — blob-1 position vs time is
-   sufficient and reads cleanly; per-DOF generalised forces can be
-   added as a second panel. Saved to
-   `data/examples/tuning/figures/equivalence.png`. The figure *is* the
-   demonstration; the tutorial states no `@test` assertion. The
-   test-suite-side regression guard remains
-   [`test/test_calibration_emergent_loop.jl`](../../test/test_calibration_emergent_loop.jl).
-8. **Visualising in ParaView.** Walkthrough: open
-   `data/examples/tuning/reference/simulation.xmf`, attach a Glyph
-   filter for the blob centres, enable time-aware playback, save a
-   `.pvsm` state file for one-click reproducibility. Static screenshots
-   committed to `data/examples/tuning/figures/paraview/`. The `.pvsm`
-   itself is optional.
-9. **Next steps.** Pointer to future tutorials (cilia substitution,
-   multi-body interaction) and the open invitation to replace the
-   demonstration body with the reader's own.
+1. **The beat and the cilium.** Frame the round-trip and build
+   `fulford_blake_beat(T)` and the wall-attached `Cilium` (base on the wall,
+   normal $\hat{\boldsymbol{z}}$, stroke $\hat{\boldsymbol{x}}$). Note the wall
+   clearance constraint on `filament_length` / `num_blobs`.
+2. **The calibration run.** k-type $\dot{\psi} = \omega$, `domain =
+   HalfSpace()`, one period `t_end = 2π/ω`, `fields = (:blob_positions,
+   :phase_state, :generalised_forces)`. Output to
+   `data/examples/tuning/calibration/`.
+3. **Extracting the driving force over the phase.**
+   `extract_prescriptions(sim_h5, 1, params; axes = (PhaseStateAxis{1}(),))`
+   then `load_prescriptions`, yielding an
+   `NTuple{1, PrescribedGeneralisedForce}` backed by a periodic phase source.
+4. **The forcing over the phase.** A Makie plot of the recovered $Q(\psi)$ on a
+   fine phase grid, overlaid with the calibration samples. Saved to
+   `figures/driving_force.png`. This figure is the *tuning output*.
+5. **The emergent run.** A fresh `Cilium` of identical geometry driven by the
+   prescribed $Q(\psi)$ (u-type). Output to `data/examples/tuning/emergent/`.
+6. **Visualising the beating cilium.** The filament (base + node positions) in
+   the $x$–$z$ plane at several phases across one cycle, coloured by phase.
+   Saved to `figures/beating_cilium.png`.
+7. **Equivalence of calibration and emergent.** The cilium tip trajectory
+   ($x$ and $z$ vs time) overlaid for the two runs. Saved to
+   `figures/equivalence.png`. The figure *is* the demonstration; the tutorial
+   states no `@test`. The test-suite-side guard is
+   [`test/test_cilium_calibration_emergent.jl`](../../test/test_cilium_calibration_emergent.jl).
 
 ## Required Interface
 
 The tutorial exercises only public exports from
-[`src/Multiblob.jl`](../../src/Multiblob.jl). The
-required surface is:
+[`src/Multiblob.jl`](../../src/Multiblob.jl). The required surface is:
 
-- Bodies: `RigidSphere`.
-- Orientation: `Orientation`.
-- Mobility: `RPYMobility`.
-- Prescriptions: `PrescribedPhaseVelocity`,
-  `PrescribedGeneralisedForce`, `ConstantSource`, `AnalyticSource`,
-  `TabulatedSource`, `body_parameters`.
-- Builder + driver: `PhysicsConfig`, `SolverConfig`, `TimeConfig`,
-  `IOConfig`, `Simulation`, `run!`.
+- Bodies / beats: `Cilium`, `fulford_blake_beat`.
+- Orientation: `SVector`-based construction (no `Orientation` needed directly).
+- Domain: `HalfSpace` (→ `RPBMobility`).
+- Prescriptions: `PrescribedPhaseVelocity`, `PrescribedGeneralisedForce`,
+  `ConstantSource`, `TabulatedSource`, `PhaseStateAxis`, `evaluate`,
+  `body_parameters`.
+- Builder + driver: `PhysicsConfig`, `SolverConfig`, `TimeConfig`, `IOConfig`,
+  `Simulation`, `run!`.
 - Integrator: `ExplicitEulerIntegrator`.
 - I/O helpers: `extract_prescriptions`, `load_prescriptions`.
 
-If a future revision needs a name not on this list, that name must be
-exported first (separate pass), not introduced unannounced by the
-tutorial.
+If a future revision needs a name not on this list, that name must be exported
+first (separate pass), not introduced unannounced by the tutorial.
 
 ## Acceptance Criteria
 
 The tutorial is considered shipped when:
 
-1. `examples/tuning/tuning.jl` runs to completion from a clean clone
-   with `julia --project=examples/tuning` and produces every artefact
-   in §Data and Ownership.
-2. Each committed `simulation.h5` is ≪ 1 MB.
-3. `data/examples/tuning/figures/recovered_force.png` shows the
-   recovered $\mathbf{Q}(t)$ trajectories with axes, labels, units, and
-   one subplot per local DOF.
-4. `data/examples/tuning/figures/equivalence.png` shows calibration and
-   emergent trajectories overlaid with a visibly negligible difference
-   at the documented problem size, with axes, labels, units, and a
-   legend distinguishing the two runs.
-5. The tutorial body contains no `@test` calls.
-6. `julia scripts/build_examples.jl tuning` exits cleanly (the build
-   helper is the smoke test per
-   [`README.md`](README.md) §Required Conventions §6); the regular test
-   suite is unchanged.
-7. The rendered Markdown (`Literate.markdown(...)` output) reads as a
-   single coherent narrative without requiring the reader to consult
-   the test suite to follow along.
+1. `examples/tuning/tuning.jl` runs to completion from a clean clone with
+   `julia --project=examples/tuning` and produces every artefact in §Data and
+   Ownership.
+2. Each `simulation.h5` is ≪ 1 MB.
+3. `figures/driving_force.png` shows the recovered $Q(\psi)$ (a periodic curve
+   through the calibration samples) with axes and labels.
+4. `figures/beating_cilium.png` shows the filament shapes over one cycle rooted
+   on the wall, coloured by phase.
+5. `figures/equivalence.png` shows calibration and emergent tip trajectories
+   overlaid with a visibly negligible difference, with axes, labels, and a
+   legend.
+6. The tutorial body contains no `@test` calls.
+7. The rendered narrative reads coherently without consulting the test suite.
 
-The existing regression
-[`test/test_calibration_emergent_loop.jl`](../../test/test_calibration_emergent_loop.jl)
-is the test-suite-side equivalence guard and is **not** removed or
-modified by tutorial work — the tutorial and the test serve different
-audiences.
+The regression
+[`test/test_cilium_calibration_emergent.jl`](../../test/test_cilium_calibration_emergent.jl)
+is the test-suite-side equivalence guard and is **not** replaced by tutorial
+work — the tutorial and the test serve different audiences.
 
 ## Out of Scope
 
+- Multi-cilium interaction and metachronal waves. Tracked separately in
+  `PLAN.md` (Phase 4).
+- ParaView walkthrough + screenshots. Deferred (Track I / TUT-D); the runtime
+  VTK output still ships.
 - Documenter.jl integration. Deferred to a separate design pass.
-- Test-suite-side equivalence assertions. The tutorial demonstrates
-  equivalence via plots; `test/test_calibration_emergent_loop.jl`
-  remains the regression guard.
-- Parameter sweeps and convergence studies. The `stokes_drag` tutorial
-  (separate design pass) is the home for those patterns.
-- Half-space domain and cilia model. Tracked separately in `PLAN.md`.
+- Parameter sweeps and convergence studies. The `stokes_drag` tutorial is the
+  home for those patterns.
 
 ## References
 
-- [`README.md`](README.md) — example-collection taxonomy and shared
-  conventions.
-- [`data-handling/io.md`](../data-handling/io.md) — output file format,
-  §Generalised forces for the hand-off field.
+- [`README.md`](README.md) — example-collection taxonomy and shared conventions.
+- [`bodies/fourier_cilium.md`](../bodies/fourier_cilium.md) — the cilium body
+  and its phase-axis calibration support.
+- [`theory/cilia/fourier_beat_cilium.md`](../../theory/cilia/fourier_beat_cilium.md)
+  — the beat, attachment, kinematics, and tuning.
 - [`data-handling/prescriptions.md`](../data-handling/prescriptions.md)
-  §Reaction-Force Recovery — the `extract_prescriptions` /
-  `load_prescriptions` round-trip.
-- [`solver/simulation_loop.md`](../solver/simulation_loop.md) — per-step
-  contract and the calibration → emergent invariant.
-- [`interface/simulation_builder.md`](../interface/simulation_builder.md)
-  — grouped-builder API the tutorial walks through.
-- [`test/test_calibration_emergent_loop.jl`](../../test/test_calibration_emergent_loop.jl)
-  — substantive ground truth; the tutorial is the prose version of
-  this test.
+  §Reaction-Force Recovery — the `extract_prescriptions` / `load_prescriptions`
+  round-trip.
+- [`interface/simulation_builder.md`](../interface/simulation_builder.md) —
+  grouped-builder API the tutorial walks through.
+- [`test/test_cilium_calibration_emergent.jl`](../../test/test_cilium_calibration_emergent.jl)
+  — substantive ground truth; the tutorial is the prose version of this test.

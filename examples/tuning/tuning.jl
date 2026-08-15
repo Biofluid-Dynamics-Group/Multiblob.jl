@@ -1,230 +1,166 @@
-# # Tutorial: Tuning a model
+# # Tutorial: Tuning the Fulford & Blake beat
 #
-# This is how to create generalised force functions that can be used to inform emergent
-# simulations. A first simulation prescribes a chosen kinematic trajectory and records
-# the generalised forces that would have driven it. A second simulation uses those recorded
-# forces as its prescription and recovers the same trajectory. The recorded
-# forces are the *tuned* internal forcing function for the body.
+# This tutorial tunes a **cilium** — a prescribed-shape filament attached to a
+# wall, whose body-frame shape is the Fulford & Blake beat. A first
+# (*calibration*) simulation drives the beat at a constant phase rate
+# `ψ̇ = ω` and records the generalised force `Q` that sustains it. Because the
+# phase `ψ` advances linearly, `Q` is recorded as a function of the **phase**,
+# `Q(ψ)`. A second (*emergent*) simulation prescribes `Q(ψ)` and lets the phase
+# velocity be solved from the dynamics, recovering the same beat. The tuned
+# `Q(ψ)` is the intrinsic driving law of the cilium — the law that a whole
+# carpet of cilia would each read at its own emergent phase.
 #
-# The tutorial presupposes familiarity with the constrained-multiblob
-# method. For background see
-# [`theory/`](../../../theory/).
+# The tutorial presupposes familiarity with the constrained-multiblob method
+# and the Fourier-beat cilium. For background see
+# [`theory/cilia/fourier_beat_cilium.md`](../../../theory/cilia/fourier_beat_cilium.md).
 
 using Multiblob
 using StaticArrays
 using HDF5
 using CairoMakie
 
-# All data in this tutorial is written to
-# `data/examples/tuning/`.
+# All data in this tutorial is written to `data/examples/tuning/`.
 
 const repo_root = normpath(joinpath(@__DIR__, "..", ".."))
 const output_directory = joinpath(repo_root, "data", "examples", "tuning")
 
-# ## 1. Setting the reference kinematics
+# ## 1. The beat and the cilium
 #
-# We create a single body: a `RigidSphere` of `num_blobs = 12` blobs,
-# with a radius chosen to give a reasonable blob spacing. We want to generate
-# a simulation where we know how the body moves, say, a sinusoidal translation on the
-# z-axis. This simulation will compute the generalised forces that would drive this motion.
-# We aim to extract those forces and use them as prescribed data for an emergent simulation,
-# thus reproducing an "internal driver" of the body that wants to move a certain way.
-#
-# First we choose our floating-point type, either in single or double precision,
+# We choose double precision and build the Fulford & Blake beat. The beat owns
+# only the dimensionless body-frame shape `ξ̂(s̃, ψ)`; the `Cilium` body attaches
+# it to the wall, discretises it, and couples it to the solver.
 
 const T = Float64
+const beat = fulford_blake_beat(T)
 
-# after which we set the physical and discretisation parameters for our body.
+# The cilium attaches at the origin on the no-slip wall `z = 0`, with its
+# surface normal along `ẑ` and its stroke direction along `x̂` — so the beat
+# sweeps in the `x`–`z` plane. `filament_length` and `num_blobs` are chosen so
+# that every blob clears the wall (`z ≥ a = 1`) across the whole cycle and the
+# node spacing stays near `2a` (specs/bodies/fourier_cilium.md §Wall Clearance).
 
-const num_blobs = 12
-const sphere_radius = T(0.6) * sqrt(T(num_blobs))
+const filament_length = T(20)
+const num_blobs = 8
+const base_position = SVector{3,T}(0, 0, 0)
+const surface_normal = SVector{3,T}(0, 0, 1)
+const stroke_direction = SVector{3,T}(1, 0, 0)
 
-# The simulation requires that we set the phase velocity. We use an `AnalyticSource`, the
-# interface required to set a closed-form function as our prescribed data.
+# The cilium exposes a single phase degree of freedom `ψ̇`. For the calibration
+# run we prescribe it (k-type) at a constant rate `ω`, using a `ConstantSource`.
 
-const period = T(1)
-const prescribed_z_velocity = AnalyticSource(
-    (_, simulation_time) -> sin(T(2π) * simulation_time / period)
+const ω = T(1)
+const calibration_prescriptions = (PrescribedPhaseVelocity(ConstantSource(ω)),)
+
+make_cilium(prescriptions) = Cilium(
+    beat, filament_length, base_position, surface_normal, stroke_direction,
+    num_blobs;
+    reference_phase = zero(T), initial_phase = zero(T),
+    prescriptions = prescriptions,
 )
 
-# The other DOFs are set to zero. For constant prescriptions, we use `ConstantSource`.
-
-const zero_velocity = ConstantSource(zero(T))
-
-# Prescriptions are fed to the simulation as a tuple for every DOF in the body, so we build
-# it like this.
-
-const tuning_velocities = (
-    PrescribedPhaseVelocity(zero_velocity),          # x-linear velocity
-    PrescribedPhaseVelocity(zero_velocity),          # y-linear velocity
-    PrescribedPhaseVelocity(prescribed_z_velocity),  # z-linear velocity
-    PrescribedPhaseVelocity(zero_velocity),          # x-angular velocity
-    PrescribedPhaseVelocity(zero_velocity),          # y-angular velocity
-    PrescribedPhaseVelocity(zero_velocity),          # z-angular velocity
-)
-
-# ## 2. Building the reference simulation
+# ## 2. The calibration run
 #
-# We now build the four elements to a simulation: the physics
-# (bodies in their initial conditions with their prescriptions and the mobility model),
-# the linear solver for the saddle-point system, the time integrator and the data
-# configuration.
+# The cilium beats on a plane, so we select the wall-bounded half-space domain
+# (`HalfSpace()` → the RPB wall mobility). We run for exactly one beat period
+# `t_end = 2π / ω`, taking `num_steps` steps, and record the blob positions,
+# the phase state `ψ(t)`, and the generalised force `Q`.
 
-reference_body = RigidSphere(
-    num_blobs, sphere_radius,
-    SVector{3,T}(0, 0, 0), Orientation{T}(),
-    tuning_velocities,
-)
-reference_physics = PhysicsConfig(
-    bodies = (reference_body,), domain = FreeSpace(),
-)
-solver = SolverConfig{T}(gmres_reltol = sqrt(eps(T)), gmres_maxiter = 200)
-const time_step = T(1e-2)
+const num_steps = 60
+const time_step = T(2π) / (ω * num_steps)
+const t_end = T(2π) / ω
+
+calibration_body = make_cilium(calibration_prescriptions)
+solver = SolverConfig{T}(gmres_reltol = sqrt(eps(T)), gmres_maxiter = 400)
 time_config = TimeConfig(ExplicitEulerIntegrator(), time_step)
 io_calibration = IOConfig(
-    "reference";
+    "calibration";
     output_directory = output_directory, stride = 1,
-    fields = (
-        :blob_positions, :blob_velocities, :blob_forces,
-        :generalised_forces,
-    ),
+    fields = (:blob_positions, :phase_state, :generalised_forces),
     overwrite = true,
 )
-reference_simulation = Simulation(
-    reference_physics, solver, time_config, io_calibration,
+calibration_simulation = Simulation(
+    PhysicsConfig(bodies = (calibration_body,), domain = HalfSpace()),
+    solver, time_config, io_calibration,
+)
+run!(calibration_simulation, t_end; show_progress = true)
+const calibration_path = joinpath(
+    output_directory, "calibration", "simulation.h5",
 )
 
-# ## 3. Running a simulation
+# ## 3. Extracting the driving force over the phase
 #
-# `run!` advances the simulation to `t_end` and follows the IO configuration in writing the
-# data to disk. The run directory is `<output_directory>/reference/`;
-# its `simulation.h5` carries the requested fields under named HDF5
-# groups, alongside a `metadata.toml` summary and a `summary.toml` of run
-# statistics. For ParaView, open `simulation.pvd` (a native VTK time series
-# under `paraview/`); a `simulation.xmf` descriptor is also written, but
-# ParaView 6.1.0's XDMF reader is unreliable, so prefer the `.pvd`. To see
-# the blobs at their true radius, apply a Glyph (Sphere) filter.
+# `extract_prescriptions` with `axes = (PhaseStateAxis{1}(),)` reads the
+# recorded phase sweep and the recorded `Q`, and writes a **periodic** `Q(ψ)`
+# `TabulatedSource` — the driving law keyed on the intrinsic phase rather than
+# on wall-clock time (specs/bodies/fourier_cilium.md §Phase-Axis Calibration
+# Support).
 
-const t_end = T(2 * period)
-run!(reference_simulation, t_end; show_progress = true)
-const reference_simulation_path = joinpath(
-    output_directory, "reference", "simulation.h5",
-)
-# We can look at the datasets. This will print the variable "datasets", which contains the
-# Sting names of the recorded data from the simulation.
-HDF5.h5open(reference_simulation_path, "r") do file
-    @info "recorded datasets" datasets = keys(file)
-end
-
-# ## 4. Extracting generalised forces
-#
-# Now we generate a force prescription object from the reference simulation. The
-# `extract_prescriptions` function reads the recorded $\mathbf{Q}$ from
-# `simulation.h5` and wraps each DOF as a
-# `PrescribedGeneralisedForce(TabulatedSource(...))`. Before we used `AnalyticalSource` and
-# `ConstantSource`. The final format `TabluatedSource` is the interface to generate
-# functions from arrays: like a sampled signal. The output file
-# carries an `original = "measured"` flag so downstream readers can
-# distinguish a measured record from a hand-written prescription —
-# see
-# [`specs/data-handling/prescriptions.md`](../../../specs/data-handling/prescriptions.md)
-# §Reaction-Force Recovery.
-#
-# The default output path is nested under `<simulation_h5_dir>/`; the
-# tutorial passes `output_path` explicitly to place the file at the
-# top of `data/examples/tuning/` as a sibling of `reference/` and
-# (later) `emergent/`.
-
-const body_parameters_dict = body_parameters(reference_body)
-const forces_path = joinpath(
-    output_directory, "generalised_forces", "sinusoid_sphere_forces.h5",
-)
+const body_parameters_dict = body_parameters(calibration_body)
 extract_prescriptions(
-    reference_simulation_path, 1, body_parameters_dict;
-    output_path = forces_path,
+    calibration_path, 1, body_parameters_dict; axes = (PhaseStateAxis{1}(),),
 )
+const measured_path = joinpath(
+    output_directory, "calibration", "prescriptions_measured", "body_1.h5",
+)
+const loaded_prescriptions = load_prescriptions(measured_path, body_parameters_dict)
+@assert loaded_prescriptions isa NTuple{1, PrescribedGeneralisedForce}
 
-# ## 5. Plotting the recovered generalised force
+# ## 4. The forcing over the phase
 #
-# The tuned output is the per-DOF generalised force trajectory
-# $Q_i(t)$.
+# The tuned output is the generalised force `Q(ψ)` — the single scalar that
+# drives the beat. We evaluate the recovered periodic source on a fine phase
+# grid and overlay the values recorded during calibration.
 
-const dof_labels = (L"Q_1", L"Q_2", L"Q_3", L"Q_4", L"Q_5", L"Q_6",)
-
-recorded_times, recorded_forces = HDF5.h5open(
-    reference_simulation_path, "r",
-) do file
-    (read(file["time"]), read(file["generalised_forces"]))
+recorded_phase, recorded_force = HDF5.h5open(calibration_path, "r") do file
+    (read(file["phase_state"]), read(file["generalised_forces"]))
 end
 
-recovered_forces_figure = Figure(size = (1100, 600))
-for dof_index in 1:6
-    row = (dof_index - 1) ÷ 3 + 1
-    col = (dof_index - 1) % 3 + 1
-    axis = Axis(
-        recovered_forces_figure[row, col];
-        xlabel = L"t", ylabel = dof_labels[dof_index],
-    )
-    lines!(axis, recorded_times, recorded_forces[dof_index, :])
-end
-Label(
-    recovered_forces_figure[0, 1:3],
-    "reference generalised forces",
-    fontsize = 18,
-)
+const phase_grid = range(zero(T), T(2π); length = 400)
+const driving_law = loaded_prescriptions[1].source
+const sampled_force = [evaluate(driving_law, SVector{1,T}(ψ), zero(T)) for ψ in phase_grid]
 
 const figures_directory = joinpath(output_directory, "figures")
 mkpath(figures_directory)
-save(
-    joinpath(figures_directory, "recovered_force.png"),
-    recovered_forces_figure,
-)
 
-# ## 6. Building the emergent simulation
+force_figure = Figure(size = (900, 500))
+force_axis = Axis(
+    force_figure[1, 1];
+    xlabel = L"\psi", ylabel = L"Q(\psi)",
+    title = "driving generalised force over the beat phase",
+)
+lines!(force_axis, phase_grid, sampled_force; label = "recovered Q(ψ)")
+scatter!(
+    force_axis, mod2pi.(recorded_phase[1, :]), recorded_force[1, :];
+    color = :black, markersize = 6, label = "calibration samples",
+)
+axislegend(force_axis; position = :lt)
+save(joinpath(figures_directory, "driving_force.png"), force_figure)
+
+# ## 5. The emergent run
 #
-# `load_prescriptions` reads the file just written and returns an
-# `NTuple{6, PrescribedGeneralisedForce}`. We now build a new `RigidSphere` with the same
-# geometry but with the prescribed forces as its internal dynamics driver. The mobility,
-# solver, and time integrator are unchanged.
+# We build a fresh cilium with the same geometry but driven by the prescribed
+# `Q(ψ)` (u-type). The phase velocity is now solved from the dynamics. For a
+# single cilium this reproduces the calibrated beat.
 
-const loaded_prescriptions = load_prescriptions(
-    forces_path, body_parameters_dict,
-)
-@assert loaded_prescriptions isa NTuple{6, PrescribedGeneralisedForce}
-
-emergent_body = RigidSphere(
-    num_blobs, sphere_radius,
-    SVector{3,T}(0, 0, 0), Orientation{T}(),
-    loaded_prescriptions,
-)
-emergent_physics = PhysicsConfig(
-    bodies = (emergent_body,), domain = FreeSpace(),
-)
-emergent_io = IOConfig(
+emergent_body = make_cilium(loaded_prescriptions)
+io_emergent = IOConfig(
     "emergent";
     output_directory = output_directory, stride = 1,
-    fields = (
-        :blob_positions, :blob_velocities, :blob_forces,
-        :generalised_forces,
-    ),
+    fields = (:blob_positions, :phase_state, :generalised_forces),
     overwrite = true,
 )
 emergent_simulation = Simulation(
-    emergent_physics, solver, time_config, emergent_io,
+    PhysicsConfig(bodies = (emergent_body,), domain = HalfSpace()),
+    solver, time_config, io_emergent,
 )
 run!(emergent_simulation, t_end; show_progress = true)
-const emergent_simulation_path = joinpath(
-    output_directory, "emergent", "simulation.h5",
-)
+const emergent_path = joinpath(output_directory, "emergent", "simulation.h5")
 
-# ## 7. Visualising equivalence
+# ## 6. Visualising the beating cilium
 #
-# If we plot the trajectories of both spheres, they should match. We will plot the
-# position of the first blob in the body to see this.
-
-# `blob_positions` is an HDF5 group with one `(3, n_blobs)` dataset per frame
-# (named `frame_<i>`); we stack the frames into a `(3, n_blobs, n_frames)`
-# array for plotting. See `specs/data-handling/io.md`.
+# We read the blob positions and draw the filament in the `x`–`z` plane at
+# several phases across one cycle, coloured by phase. The base point (the
+# attachment on the wall) is prepended to each filament.
 
 function read_blob_positions(path)
     HDF5.h5open(path, "r") do file
@@ -238,71 +174,69 @@ function read_blob_positions(path)
     end
 end
 
-reference_times, reference_forces = HDF5.h5open(
-    reference_simulation_path, "r",
-) do file
-    (read(file["time"]), read(file["generalised_forces"]))
+const emergent_positions = read_blob_positions(emergent_path)
+const emergent_phase = HDF5.h5open(emergent_path, "r") do file
+    read(file["phase_state"])
 end
-emergent_times, emergent_forces = HDF5.h5open(
-    emergent_simulation_path, "r",
-) do file
-    (read(file["time"]), read(file["generalised_forces"]))
+const n_frames = size(emergent_positions, 3)
+
+beat_figure = Figure(size = (600, 700))
+beat_axis = Axis(
+    beat_figure[1, 1];
+    xlabel = L"x", ylabel = L"z",
+    title = "the beating cilium over one cycle",
+    aspect = DataAspect(),
+)
+hlines!(beat_axis, [zero(T)]; color = (:black, 0.4), linestyle = :dash)  # the wall
+const shown_frames = round.(Int, range(1, n_frames; length = 16))
+for frame_index in shown_frames
+    x = vcat(base_position[1], emergent_positions[1, :, frame_index])
+    z = vcat(base_position[3], emergent_positions[3, :, frame_index])
+    phase_fraction = mod2pi(emergent_phase[1, frame_index]) / T(2π)
+    lines!(
+        beat_axis, x, z;
+        color = get(cgrad(:viridis), phase_fraction), linewidth = 2,
+    )
 end
+Colorbar(
+    beat_figure[1, 2];
+    colormap = :viridis, limits = (0, 1), label = L"\psi / 2\pi",
+)
+save(joinpath(figures_directory, "beating_cilium.png"), beat_figure)
 
-const reference_positions = read_blob_positions(reference_simulation_path)
-const emergent_positions = read_blob_positions(emergent_simulation_path)
+# ## 7. Equivalence of calibration and emergent
+#
+# The emergent beat should match the calibrated one. We compare the filament
+# tip trajectory (the last blob) in `x` and `z` over time.
 
-const blob_one_index = 1
-const component_labels = (L"x", L"y", L"z")
-const force_labels = (L"Q_1", L"Q_2", L"Q_3")
+const calibration_positions = read_blob_positions(calibration_path)
+const calibration_times, = HDF5.h5open(calibration_path, "r") do file
+    (read(file["time"]),)
+end
+const emergent_times, = HDF5.h5open(emergent_path, "r") do file
+    (read(file["time"]),)
+end
+const tip = num_blobs
 
-reference_initial_position = reference_positions[:, blob_one_index, 1]
-emergent_initial_position = emergent_positions[:, blob_one_index, 1]
-
-equivalence_figure = Figure(size = (1100, 700))
-for component_index in 1:3
+equivalence_figure = Figure(size = (1000, 450))
+for (component_index, label) in ((1, L"x_{\mathrm{tip}}"), (3, L"z_{\mathrm{tip}}"))
     axis = Axis(
-        equivalence_figure[1, component_index];
-        xlabel = L"t",
-        ylabel = component_labels[component_index],
+        equivalence_figure[1, component_index == 1 ? 1 : 2];
+        xlabel = L"t", ylabel = label,
     )
     lines!(
-        axis, reference_times,
-        reference_positions[component_index, blob_one_index, :] .-
-            reference_initial_position[component_index];
-        label = "reference",
+        axis, calibration_times, calibration_positions[component_index, tip, :];
+        label = "calibration",
     )
     lines!(
-        axis, emergent_times,
-        emergent_positions[component_index, blob_one_index, :] .-
-            emergent_initial_position[component_index];
-        label = "emergent", linestyle = :dash,
-    )
-    axislegend(axis; position = :rb)
-end
-for component_index in 1:3
-    axis = Axis(
-        equivalence_figure[2, component_index];
-        xlabel = L"t", ylabel = force_labels[component_index],
-    )
-    lines!(
-        axis, reference_times,
-        reference_forces[component_index, :];
-        label = "reference",
-    )
-    lines!(
-        axis, emergent_times,
-        emergent_forces[component_index, :];
+        axis, emergent_times, emergent_positions[component_index, tip, :];
         label = "emergent", linestyle = :dash,
     )
     axislegend(axis; position = :rb)
 end
 Label(
-    equivalence_figure[0, 1:3],
-    "reference against emergent simulations",
+    equivalence_figure[0, 1:2],
+    "calibration against emergent — cilium tip trajectory",
     fontsize = 18,
 )
-save(
-    joinpath(figures_directory, "equivalence.png"),
-    equivalence_figure,
-)
+save(joinpath(figures_directory, "equivalence.png"), equivalence_figure)

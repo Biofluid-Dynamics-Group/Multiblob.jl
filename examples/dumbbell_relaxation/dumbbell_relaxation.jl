@@ -105,30 +105,32 @@ io_config = IOConfig(
 simulation = Simulation(physics, solver, time_config, io_config)
 
 # We run for roughly four relaxation times of the slower dumbbell. For
-# ParaView, open `relaxation/paraview/simulation.pvd` and apply a
-# Glyph (Sphere) filter to see the beads at their true radius.
+# ParaView, open `relaxation/simulation.vtkhdf` and apply a Glyph filter
+# (Sphere, Radius 1, No scale array, Scale Factor 1) to see the beads at
+# their true radius
+# ([`specs/data-handling/io.md`](../../specs/data-handling/io.md) §Viewing in
+# ParaView).
 
 const t_end = T(14)
 run!(simulation, t_end; show_progress = true)
 
-const simulation_path = joinpath(output_directory, "relaxation", "simulation.h5")
+const run_directory = joinpath(output_directory, "relaxation")
 
 # ## 4. Reading the phase-state series
 #
-# `phase_state` is a flat `(Σ phase_state_count, n_frames)` dataset; each
-# body occupies a contiguous row block in tuple order. A dumbbell packs 8
-# scalars — first-bead position (1:3), unit quaternion (4:7), spring length
-# (8) — so dumbbell A owns rows 1:8 and dumbbell B rows 9:16, and the spring
-# lengths sit in rows 8 and 16
+# `read_phase_state(run; body = i)` returns body `i`'s own rows, `(n_i,
+# n_frames)`. The run records where each body's block lives, so nothing here
+# has to know that a dumbbell packs 8 scalars or that body B starts at row 9.
+# What *is* body-specific is the meaning of those rows: a dumbbell packs
+# first-bead position (1:3), unit quaternion (4:7), and spring length (8)
 # ([`specs/bodies/bead_spring_dumbbell.md`](../../specs/bodies/bead_spring_dumbbell.md)
-# §Phase State Packing).
+# §Phase State Packing), so the length is the last row of each block.
 
-recorded_times, phase_state = HDF5.h5open(simulation_path, "r") do file
-    (read(file["time"]), read(file["phase_state"]))
+recorded_times, lengths_a, lengths_b = SimulationRun(run_directory) do run
+    (read_time(run),
+     read_phase_state(run; body = 1)[end, :],
+     read_phase_state(run; body = 2)[end, :])
 end
-
-const lengths_a = phase_state[8, :]
-const lengths_b = phase_state[16, :]
 
 # ## 5. The isolated-dumbbell reference
 #

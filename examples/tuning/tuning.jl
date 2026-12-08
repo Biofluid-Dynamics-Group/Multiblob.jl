@@ -83,9 +83,7 @@ calibration_simulation = Simulation(
     solver, time_config, io_calibration,
 )
 run!(calibration_simulation, t_end; show_progress = true)
-const calibration_path = joinpath(
-    output_directory, "calibration", "simulation.h5",
-)
+const calibration_directory = joinpath(output_directory, "calibration")
 
 # ## 3. Extracting the driving force over the phase
 #
@@ -97,7 +95,7 @@ const calibration_path = joinpath(
 
 const body_parameters_dict = body_parameters(calibration_body)
 extract_prescriptions(
-    calibration_path, 1, body_parameters_dict; axes = (PhaseStateAxis{1}(),),
+    calibration_directory, 1, body_parameters_dict; axes = (PhaseStateAxis{1}(),),
 )
 const measured_path = joinpath(
     output_directory, "calibration", "prescriptions_measured", "body_1.h5",
@@ -111,8 +109,8 @@ const loaded_prescriptions = load_prescriptions(measured_path, body_parameters_d
 # drives the beat. We evaluate the recovered periodic source on a fine phase
 # grid and overlay the values recorded during calibration.
 
-recorded_phase, recorded_force = HDF5.h5open(calibration_path, "r") do file
-    (read(file["phase_state"]), read(file["generalised_forces"]))
+recorded_phase, recorded_force = SimulationRun(calibration_directory) do run
+    (read_phase_state(run; body = 1), read_generalised_forces(run; body = 1))
 end
 
 const phase_grid = range(zero(T), T(2π); length = 400)
@@ -154,7 +152,7 @@ emergent_simulation = Simulation(
     solver, time_config, io_emergent,
 )
 run!(emergent_simulation, t_end; show_progress = true)
-const emergent_path = joinpath(output_directory, "emergent", "simulation.h5")
+const emergent_directory = joinpath(output_directory, "emergent")
 
 # ## 6. Visualising the beating cilium
 #
@@ -162,22 +160,12 @@ const emergent_path = joinpath(output_directory, "emergent", "simulation.h5")
 # several phases across one cycle, coloured by phase. The base point (the
 # attachment on the wall) is prepended to each filament.
 
-function read_blob_positions(path)
-    HDF5.h5open(path, "r") do file
-        group = file["blob_positions"]
-        frames = sort(keys(group))
-        positions = Array{T,3}(undef, 3, num_blobs, length(frames))
-        for (frame_index, frame_name) in enumerate(frames)
-            positions[:, :, frame_index] = read(group[frame_name])
-        end
-        positions
+const emergent_positions, emergent_phase, emergent_times =
+    SimulationRun(emergent_directory) do run
+        (read_blob_field(run, :positions; body = 1),
+         read_phase_state(run; body = 1),
+         read_time(run))
     end
-end
-
-const emergent_positions = read_blob_positions(emergent_path)
-const emergent_phase = HDF5.h5open(emergent_path, "r") do file
-    read(file["phase_state"])
-end
 const n_frames = size(emergent_positions, 3)
 
 beat_figure = Figure(size = (600, 700))
@@ -209,13 +197,10 @@ save(joinpath(figures_directory, "beating_cilium.png"), beat_figure)
 # The emergent beat should match the calibrated one. We compare the filament
 # tip trajectory (the last blob) in `x` and `z` over time.
 
-const calibration_positions = read_blob_positions(calibration_path)
-const calibration_times, = HDF5.h5open(calibration_path, "r") do file
-    (read(file["time"]),)
-end
-const emergent_times, = HDF5.h5open(emergent_path, "r") do file
-    (read(file["time"]),)
-end
+const calibration_positions, calibration_times =
+    SimulationRun(calibration_directory) do run
+        (read_blob_field(run, :positions; body = 1), read_time(run))
+    end
 const tip = num_blobs
 
 equivalence_figure = Figure(size = (1000, 450))

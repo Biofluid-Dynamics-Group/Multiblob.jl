@@ -49,10 +49,10 @@ using Multiblob
         )
         sim_cal = Simulation(physics_cal, solver, time_config, io_cal)
         run!(sim_cal, t_end; show_progress = false)
-        sim_h5_cal = joinpath(base_directory, "calibration", "simulation.h5")
+        run_dir_cal = joinpath(base_directory, "calibration")
 
         params = body_parameters(body_cal)
-        extract_prescriptions(sim_h5_cal, 1, params)
+        extract_prescriptions(run_dir_cal, 1, params)
         measured_path = joinpath(
             base_directory, "calibration",
             "prescriptions_measured", "body_1.h5",
@@ -77,25 +77,13 @@ using Multiblob
         )
         sim_emg = Simulation(physics_emg, solver, time_config, io_emg)
         run!(sim_emg, t_end; show_progress = false)
-        sim_h5_emg = joinpath(base_directory, "emergent", "simulation.h5")
+        run_dir_emg = joinpath(base_directory, "emergent")
 
-        # `blob_positions` is a group of per-frame `(3, n_blobs)` datasets;
-        # stack them into `(3, n_blobs, n_frames)` for comparison.
-        function read_blob_positions(f)
-            group = f["blob_positions"]
-            frames = sort(keys(group))
-            first_frame = read(group[frames[1]])
-            stacked = Array{T,3}(undef, size(first_frame)..., length(frames))
-            for (k, name) in enumerate(frames)
-                stacked[:, :, k] = read(group[name])
-            end
-            stacked
+        blob_cal, q_cal = SimulationRun(run_dir_cal) do run
+            (read_blob_field(run, :positions), read_generalised_forces(run))
         end
-        blob_cal, q_cal = HDF5.h5open(sim_h5_cal, "r") do f
-            (read_blob_positions(f), read(f["generalised_forces"]))
-        end
-        blob_emg, q_emg = HDF5.h5open(sim_h5_emg, "r") do f
-            (read_blob_positions(f), read(f["generalised_forces"]))
+        blob_emg, q_emg = SimulationRun(run_dir_emg) do run
+            (read_blob_field(run, :positions), read_generalised_forces(run))
         end
 
         @test size(blob_cal) == size(blob_emg)

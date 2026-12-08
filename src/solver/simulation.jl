@@ -116,7 +116,7 @@ function Simulation(
     log::Bool = io_config !== nothing
 ) where {T<:AbstractFloat}
     workspace = SystemWorkspace(physics.bodies, T)
-    writer = io_config === nothing ? nothing : HDFXDMFWriter(io_config, workspace)
+    writer = io_config === nothing ? nothing : SimulationWriter(io_config, workspace)
     logger = if log
         StepLogger{T}(
             integrator_name = string(typeof(time_config.integrator).name.name),

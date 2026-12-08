@@ -302,12 +302,12 @@ using Multiblob
 
     @testset "extract_prescriptions rejects unsupported axis sets" begin
         T = Float64
-        sim_h5 = joinpath(mktempdir(), "simulation.h5")
+        run_dir = mktempdir()
         # File need not exist: the axes guard runs before any I/O. TimeAxis and
         # PhaseStateAxis{1} are supported; a mixed/multi-axis set is not.
         params = Dict{String, Any}("kind" => "RigidSphere")
         @test_throws ArgumentError extract_prescriptions(
-            sim_h5, 1, params; axes = (TimeAxis(), PhaseStateAxis{1}()),
+            run_dir, 1, params; axes = (TimeAxis(), PhaseStateAxis{1}()),
         )
     end
 
@@ -329,7 +329,7 @@ using Multiblob
         corrupted = copy(body_parameters(body))
         corrupted["radius"] = T(7)
         @test_throws ArgumentError extract_prescriptions(
-            joinpath(run_dir, "simulation.h5"), 1, corrupted,
+            run_dir, 1, corrupted,
         )
     end
 
@@ -375,10 +375,10 @@ using Multiblob
     @testset "extract_prescriptions reproduces recorded generalised_forces" begin
         T = Float64
         base_directory, run_name, body = _extract_run_one_body(T, "extract_one")
-        sim_h5 = joinpath(base_directory, run_name, "simulation.h5")
+        run_dir = joinpath(base_directory, run_name)
         params = body_parameters(body)
 
-        extract_prescriptions(sim_h5, 1, params)
+        extract_prescriptions(run_dir, 1, params)
 
         default_output = joinpath(
             base_directory, run_name, "prescriptions_measured", "body_1.h5",
@@ -398,8 +398,8 @@ using Multiblob
         # spline definition is interpolating in exact arithmetic. The
         # contract `extract_prescriptions` promises is that the recorded
         # Q rows are written verbatim into the output file.
-        recorded_times, recorded_q = HDF5.h5open(sim_h5, "r") do file
-            (read(file["time"]), read(file["generalised_forces"]))
+        recorded_times, recorded_q = SimulationRun(run_dir) do run
+            (read_time(run), read_generalised_forces(run))
         end
         recorded_range = range(
             T(first(recorded_times)), T(last(recorded_times));
@@ -469,8 +469,8 @@ using Multiblob
         sim = Simulation(physics, solver, time_config, io_config)
         run!(sim, T(0.003); show_progress = false)
 
-        sim_h5 = joinpath(base_directory, "extract_two", "simulation.h5")
-        extract_prescriptions(sim_h5, 2, body_parameters(body2))
+        run_dir = joinpath(base_directory, "extract_two")
+        extract_prescriptions(run_dir, 2, body_parameters(body2))
 
         default_output = joinpath(
             base_directory, "extract_two",
@@ -481,8 +481,8 @@ using Multiblob
         # The second body's rows live in indices 7:12 of the global Q vector
         # (body1 has phase_dof_count = 6). The output file's stored values
         # must match THAT slice, not the body 1 slice.
-        recorded_q = HDF5.h5open(sim_h5, "r") do file
-            read(file["generalised_forces"])
+        recorded_q = SimulationRun(run_dir) do run
+            read_generalised_forces(run)
         end
         body2_rows = recorded_q[7:12, :]
         body1_rows = recorded_q[1:6, :]
@@ -503,10 +503,10 @@ using Multiblob
     @testset "extract_prescriptions writes original = \"measured\"" begin
         T = Float64
         base_directory, run_name, body = _extract_run_one_body(T, "extract_flag")
-        sim_h5 = joinpath(base_directory, run_name, "simulation.h5")
+        run_dir = joinpath(base_directory, run_name)
         params = body_parameters(body)
 
-        extract_prescriptions(sim_h5, 1, params)
+        extract_prescriptions(run_dir, 1, params)
         default_output = joinpath(
             base_directory, run_name, "prescriptions_measured", "body_1.h5",
         )
@@ -524,12 +524,12 @@ using Multiblob
     @testset "extract_prescriptions honours output_path override" begin
         T = Float64
         base_directory, run_name, body = _extract_run_one_body(T, "extract_path")
-        sim_h5 = joinpath(base_directory, run_name, "simulation.h5")
+        run_dir = joinpath(base_directory, run_name)
 
         custom_dir = mktempdir()
         custom_output = joinpath(custom_dir, "custom_name.h5")
         extract_prescriptions(
-            sim_h5, 1, body_parameters(body);
+            run_dir, 1, body_parameters(body);
             output_path = custom_output,
         )
         @test isfile(custom_output)
@@ -545,14 +545,14 @@ using Multiblob
     @testset "extract_prescriptions rejects n_samples above recorded count" begin
         T = Float64
         base_directory, run_name, body = _extract_run_one_body(T, "extract_up")
-        sim_h5 = joinpath(base_directory, run_name, "simulation.h5")
+        run_dir = joinpath(base_directory, run_name)
 
-        recorded_count = HDF5.h5open(sim_h5, "r") do file
-            length(read(file["time"]))
+        recorded_count = SimulationRun(run_dir) do run
+            length(read_time(run))
         end
         try
             extract_prescriptions(
-                sim_h5, 1, body_parameters(body);
+                run_dir, 1, body_parameters(body);
                 n_samples = recorded_count + 1,
             )
             @test false  # unreachable
@@ -565,16 +565,16 @@ using Multiblob
     @testset "extract_prescriptions downsamples to a coarser grid" begin
         T = Float64
         base_directory, run_name, body = _extract_run_one_body(T, "extract_down")
-        sim_h5 = joinpath(base_directory, run_name, "simulation.h5")
+        run_dir = joinpath(base_directory, run_name)
 
-        recorded_times, recorded_q = HDF5.h5open(sim_h5, "r") do file
-            (read(file["time"]), read(file["generalised_forces"]))
+        recorded_times, recorded_q = SimulationRun(run_dir) do run
+            (read_time(run), read_generalised_forces(run))
         end
         n_recorded = length(recorded_times)
         target = max(2, n_recorded ÷ 2)
         custom_output = joinpath(mktempdir(), "down.h5")
         extract_prescriptions(
-            sim_h5, 1, body_parameters(body);
+            run_dir, 1, body_parameters(body);
             output_path = custom_output, n_samples = target,
         )
 
@@ -694,10 +694,10 @@ using Multiblob
         )
         sim = Simulation(physics, solver, time_config, io_config)
         run!(sim, T(2π); show_progress = false)
-        sim_h5 = joinpath(base_directory, "cilium_calibration", "simulation.h5")
+        run_dir = joinpath(base_directory, "cilium_calibration")
 
         params = body_parameters(body)
-        extract_prescriptions(sim_h5, 1, params; axes = (PhaseStateAxis{1}(),))
+        extract_prescriptions(run_dir, 1, params; axes = (PhaseStateAxis{1}(),))
         measured = joinpath(
             base_directory, "cilium_calibration",
             "prescriptions_measured", "body_1.h5",
@@ -709,8 +709,8 @@ using Multiblob
         @test loaded[1].source isa TabulatedSource{1, Tuple{PhaseStateAxis{1}}}
 
         # The reconstructed Q(ψ) matches the recorded Q at the recorded phases.
-        recorded_phase, recorded_q = HDF5.h5open(sim_h5, "r") do file
-            (read(file["phase_state"]), read(file["generalised_forces"]))
+        recorded_phase, recorded_q = SimulationRun(run_dir) do run
+            (read_phase_state(run), read_generalised_forces(run))
         end
         for k in 1:size(recorded_q, 2)
             ψ = recorded_phase[1, k]

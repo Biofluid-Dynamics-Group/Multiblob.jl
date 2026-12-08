@@ -274,14 +274,14 @@ end
 
 """
     extract_prescriptions(
-        simulation_h5_path, body_index, body_parameters_dict;
+        run_directory, body_index, body_parameters_dict;
         axes = (TimeAxis(),),
         output_path = nothing,
         n_samples = nothing,
     ) -> Nothing
 
-Read body `body_index`'s recorded generalised forces from
-`simulation.h5/generalised_forces` and write a fresh `prescriptions.h5`
+Read body `body_index`'s recorded generalised forces from the run in
+`run_directory` and write a fresh `prescriptions.h5`
 populated with `PrescribedGeneralisedForce(TabulatedSource(...))` entries
 flagged `original = "measured"` — specs/data-handling/prescriptions.md
 §Reaction-Force Recovery.
@@ -314,7 +314,7 @@ have recorded `:phase_state` and to sweep exactly one period. Other axis sets
 throw.
 """
 function extract_prescriptions(
-    simulation_h5_path::AbstractString,
+    run_directory::AbstractString,
     body_index::Int,
     body_parameters_dict::AbstractDict;
     axes = (TimeAxis(),),
@@ -323,12 +323,12 @@ function extract_prescriptions(
 )
     if axes == (TimeAxis(),)
         return _extract_prescriptions_time(
-            simulation_h5_path, body_index, body_parameters_dict,
+            run_directory, body_index, body_parameters_dict,
             output_path, n_samples,
         )
     elseif axes == (PhaseStateAxis{1}(),)
         return _extract_prescriptions_phase(
-            simulation_h5_path, body_index, body_parameters_dict,
+            run_directory, body_index, body_parameters_dict,
             output_path, n_samples,
         )
     else
@@ -340,42 +340,26 @@ function extract_prescriptions(
 end
 
 function _extract_prescriptions_time(
-    simulation_h5_path::AbstractString,
+    run_directory::AbstractString,
     body_index::Int,
     body_parameters_dict::AbstractDict,
     output_path::Union{Nothing, AbstractString},
     n_samples::Union{Nothing, Int},
 )
-    sibling_path = _sibling_prescription_path(simulation_h5_path, body_index)
-    body_type, phase_dof_count_i = HDF5.h5open(sibling_path, "r") do file
-        stored = TOML.parse(
-            read(HDF5.attributes(file["body"])["parameters"]),
-        )
-        _verify_body_parameters(stored, body_parameters_dict)
-        (
-            read(HDF5.attributes(file["body"])["type"]),
-            read(HDF5.attributes(file["body"])["phase_dof_count"]),
-        )
-    end
-
-    # Body offset in the global Q vector: sum of prior bodies' phase_dof_counts.
-    # The simulation does not record per-body offsets in `simulation.h5`, so
-    # the helper reconstructs them by reading the sibling prescription files
-    # written at run-start.
-    offset = 0
-    for j in 1:(body_index - 1)
-        prior_path = _sibling_prescription_path(simulation_h5_path, j)
-        offset += HDF5.h5open(prior_path, "r") do file
-            read(HDF5.attributes(file["body"])["phase_dof_count"])
+    # The store records each body's identity and its row block, so the body's
+    # Q rows are read directly instead of reconstructed by summing prior
+    # bodies' DOF counts out of the prescription sidecars —
+    # specs/data-handling/io.md §Per-body index map.
+    body_type, phase_dof_count_i, recorded_times, body_rows =
+        SimulationRun(run_directory) do run
+            record = _extraction_record(run, body_index, body_parameters_dict)
+            (
+                record.kind,
+                length(record.generalised_force_rows),
+                read_time(run),
+                read_generalised_forces(run; body = body_index),
+            )
         end
-    end
-
-    recorded_times, body_rows = HDF5.h5open(simulation_h5_path, "r") do file
-        times = read(file["time"])
-        q_all = read(file["generalised_forces"])
-        rows = q_all[(offset + 1):(offset + phase_dof_count_i), :]
-        (times, rows)
-    end
 
     n_recorded = length(recorded_times)
     output_count = n_samples === nothing ? n_recorded : n_samples
@@ -415,11 +399,7 @@ function _extract_prescriptions_time(
     end
 
     final_output = output_path === nothing ?
-        joinpath(
-            dirname(simulation_h5_path),
-            "prescriptions_measured",
-            "body_$(body_index).h5",
-        ) :
+        joinpath(run_directory, "prescriptions_measured", "body_$(body_index).h5") :
         String(output_path)
     mkpath(dirname(final_output))
 
@@ -441,7 +421,7 @@ end
 # periodic spline's domain matches the [0, 2π) wrapped phase queried at run time
 # — specs/bodies/fourier_cilium.md §Phase-Axis Calibration Support.
 function _extract_prescriptions_phase(
-    simulation_h5_path::AbstractString,
+    run_directory::AbstractString,
     body_index::Int,
     body_parameters_dict::AbstractDict,
     output_path::Union{Nothing, AbstractString},
@@ -452,44 +432,20 @@ function _extract_prescriptions_phase(
         "phase axis; got n_samples = $n_samples.",
     ))
 
-    sibling_path = _sibling_prescription_path(simulation_h5_path, body_index)
-    body_type, phase_dof_count_i, phase_state_count_i =
-        HDF5.h5open(sibling_path, "r") do file
-            stored = TOML.parse(read(HDF5.attributes(file["body"])["parameters"]))
-            _verify_body_parameters(stored, body_parameters_dict)
+    body_type, phase_dof_count_i, phase_state_count_i, recorded_phase, body_rows =
+        SimulationRun(run_directory) do run
+            record = _extraction_record(run, body_index, body_parameters_dict)
+            # The single-phase body exposes the first row of its phase-state
+            # block as its 2π-periodic phase axis.
+            phase_rows = read_phase_state(run; body = body_index)
             (
-                read(HDF5.attributes(file["body"])["type"]),
-                read(HDF5.attributes(file["body"])["phase_dof_count"]),
-                read(HDF5.attributes(file["body"])["phase_state_count"]),
+                record.kind,
+                length(record.generalised_force_rows),
+                length(record.phase_state_rows),
+                phase_rows[1, :],
+                read_generalised_forces(run; body = body_index),
             )
         end
-
-    # Offsets into the global Q and phase_state vectors: sums of prior bodies'
-    # phase_dof_count / phase_state_count, reconstructed from the sibling files.
-    q_offset = 0
-    phase_offset = 0
-    for j in 1:(body_index - 1)
-        prior_path = _sibling_prescription_path(simulation_h5_path, j)
-        HDF5.h5open(prior_path, "r") do file
-            q_offset += read(HDF5.attributes(file["body"])["phase_dof_count"])
-            phase_offset += read(HDF5.attributes(file["body"])["phase_state_count"])
-        end
-    end
-
-    recorded_phase, body_rows = HDF5.h5open(simulation_h5_path, "r") do file
-        haskey(file, "phase_state") || throw(ArgumentError(
-            "extract_prescriptions: phase-axis extraction requires a recorded " *
-            "`/phase_state`; add :phase_state to IOConfig.fields for the " *
-            "calibration run.",
-        ))
-        phase_all = read(file["phase_state"])
-        q_all = read(file["generalised_forces"])
-        # The single-phase body exposes phase_state row `phase_offset + 1` as its
-        # 2π-periodic phase axis.
-        phase_row = phase_all[phase_offset + 1, :]
-        rows = q_all[(q_offset + 1):(q_offset + phase_dof_count_i), :]
-        (phase_row, rows)
-    end
 
     issorted(recorded_phase) || throw(ArgumentError(
         "extract_prescriptions: recorded phase is not monotonic; the phase-axis " *
@@ -519,11 +475,7 @@ function _extract_prescriptions_phase(
     end
 
     final_output = output_path === nothing ?
-        joinpath(
-            dirname(simulation_h5_path),
-            "prescriptions_measured",
-            "body_$(body_index).h5",
-        ) :
+        joinpath(run_directory, "prescriptions_measured", "body_$(body_index).h5") :
         String(output_path)
     mkpath(dirname(final_output))
 
@@ -540,12 +492,24 @@ function _extract_prescriptions_phase(
     return nothing
 end
 
-function _sibling_prescription_path(
-    simulation_h5_path::AbstractString, body_index::Int
+"""
+    _extraction_record(run, body_index, body_parameters_dict) -> BodyRecord
+
+Look up a body's record in the run's index map and check the caller's body
+parameters against the ones the run was produced with, so a recovered `Q` can
+never be attached to a body it was not measured on.
+"""
+function _extraction_record(
+    run::SimulationRun, body_index::Int, body_parameters_dict::AbstractDict,
 )
-    return joinpath(
-        dirname(simulation_h5_path), "prescriptions", "body_$(body_index).h5",
-    )
+    records = body_records(run)
+    checkbounds(Bool, records, body_index) || throw(ArgumentError(
+        "extract_prescriptions: run has $(length(records)) bodies; " *
+        "asked for body $(body_index).",
+    ))
+    record = records[body_index]
+    _verify_body_parameters(record.parameters, body_parameters_dict)
+    return record
 end
 
 function _read_source(group::HDF5.Group)

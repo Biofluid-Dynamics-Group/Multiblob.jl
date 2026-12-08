@@ -1,5 +1,5 @@
 """
-    write_metadata!(writer::HDFXDMFWriter, sim, dt, t_end, gmres_kwargs)
+    write_metadata!(writer::SimulationWriter, sim, dt, t_end, gmres_kwargs)
         -> Nothing
 
 Write `metadata.toml` into the run directory at the start of `run!`. Captures
@@ -8,7 +8,7 @@ parameters so the dataset is self-describing — specs/data-handling/io.md
 §Output Configuration.
 """
 function write_metadata!(
-    writer::HDFXDMFWriter,
+    writer::SimulationWriter,
     sim,
     dt::Real,
     t_end::Real,

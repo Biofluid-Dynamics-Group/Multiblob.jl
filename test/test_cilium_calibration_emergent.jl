@@ -49,10 +49,10 @@ using Multiblob
             ),
         )
         run!(sim_cal, t_end; show_progress = false)
-        sim_h5_cal = joinpath(base_directory, "calibration", "simulation.h5")
+        run_dir_cal = joinpath(base_directory, "calibration")
 
         params = body_parameters(body_cal)
-        extract_prescriptions(sim_h5_cal, 1, params; axes = (PhaseStateAxis{1}(),))
+        extract_prescriptions(run_dir_cal, 1, params; axes = (PhaseStateAxis{1}(),))
         measured_path = joinpath(
             base_directory, "calibration",
             "prescriptions_measured", "body_1.h5",
@@ -74,23 +74,15 @@ using Multiblob
             ),
         )
         run!(sim_emg, t_end; show_progress = false)
-        sim_h5_emg = joinpath(base_directory, "emergent", "simulation.h5")
+        run_dir_emg = joinpath(base_directory, "emergent")
 
-        function read_blob_positions(f)
-            group = f["blob_positions"]
-            frames = sort(keys(group))
-            first_frame = read(group[frames[1]])
-            stacked = Array{T,3}(undef, size(first_frame)..., length(frames))
-            for (k, name) in enumerate(frames)
-                stacked[:, :, k] = read(group[name])
-            end
-            stacked
+        pos_cal, phase_cal, q_cal = SimulationRun(run_dir_cal) do run
+            (read_blob_field(run, :positions), read_phase_state(run),
+             read_generalised_forces(run))
         end
-        pos_cal, phase_cal, q_cal = HDF5.h5open(sim_h5_cal, "r") do f
-            (read_blob_positions(f), read(f["phase_state"]), read(f["generalised_forces"]))
-        end
-        pos_emg, phase_emg, q_emg = HDF5.h5open(sim_h5_emg, "r") do f
-            (read_blob_positions(f), read(f["phase_state"]), read(f["generalised_forces"]))
+        pos_emg, phase_emg, q_emg = SimulationRun(run_dir_emg) do run
+            (read_blob_field(run, :positions), read_phase_state(run),
+             read_generalised_forces(run))
         end
 
         @test size(pos_cal) == size(pos_emg)

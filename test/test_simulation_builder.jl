@@ -120,7 +120,7 @@ end
             fields = (:blob_positions, :blob_forces)
         )
         sim = Simulation(physics, solver, time_config, io_config)
-        @test sim.io isa HDFXDMFWriter
+        @test sim.io isa SimulationWriter
         @test sim.logger isa StepLogger{T}
         @test sim.logger.integrator_name == "ExplicitEulerIntegrator"
         @test sim.logger.mobility_name == "RPYMobility"
@@ -153,21 +153,18 @@ end
         # come every `stride` steps. With stride=2 and 5 completed steps, frames
         # land at step counts {2, 4} → frames {1, 2} on top of the initial
         # frame {0}, so 3 frames total.
-        h5_path = joinpath(base_directory, "run_e2e", "simulation.h5")
-        @test isfile(h5_path)
-        HDF5.h5open(h5_path, "r") do file
-            @test size(file["time"]) == (3,)
-            # blob_positions: a group with one `(3, n_blobs)` dataset per
-            # frame — specs/data-handling/io.md. n_frames = 3 (initial + 2
-            # strided); n_blobs = 12 from `_builder_test_bodies`.
-            @test sort(keys(file["blob_positions"])) ==
-                ["frame_00000", "frame_00001", "frame_00002"]
-            @test size(file["blob_positions/frame_00000"]) == (3, 12)
+        run_directory = joinpath(base_directory, "run_e2e")
+        @test isfile(joinpath(run_directory, "simulation.vtkhdf"))
+        SimulationRun(run_directory) do run
+            @test length(read_time(run)) == 3
+            # Blob positions come back as `(3, n_blobs, n_frames)`; n_frames = 3
+            # (initial + 2 strided), n_blobs = 12 from `_builder_test_bodies` —
+            # specs/data-handling/io.md.
+            @test size(read_blob_field(run, :positions)) == (3, 12, 3)
         end
-        @test isfile(joinpath(base_directory, "run_e2e", "simulation.xmf"))
         @test isfile(joinpath(base_directory, "run_e2e", "metadata.toml"))
-        @test isfile(joinpath(base_directory, "run_e2e", "log.csv")) ||
-              true  # CSV is opt-in; default off
+        # CSV logging is opt-in and not enabled here, so the file must be absent.
+        @test !isfile(joinpath(run_directory, "log.csv"))
 
         @test isfile(joinpath(base_directory, "run_e2e", "summary.toml"))
         summary_data = TOML.parsefile(

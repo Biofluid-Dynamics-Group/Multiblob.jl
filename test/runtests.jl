@@ -22,4 +22,5 @@ using Test
     include("test_frame_consistency.jl")
     include("test_calibration_emergent_loop.jl")
     include("test_cilium_calibration_emergent.jl")
+    include("test_emergent_cilia_coupling.jl")
 end

@@ -95,7 +95,10 @@ $$
 ## 3. Phase and kinematics
 
 The phase space is one-dimensional: $\boldsymbol{\psi} = (\psi)$, with $\psi
-\in \mathbb{T}^1 \cong [0, 2\pi)$ the beat phase, and a single phase velocity $\dot{\psi}$. This
+\in S^1$ the beat phase, and a single phase velocity $\dot{\psi}$. The shape is
+$2\pi$-periodic in $\psi$, so the phase is stored as its lift to $\mathbb{R}$,
+which keeps the beat count; it is reduced modulo $2\pi$ only where a periodic
+quantity is evaluated. This
 is the case of [theory/constrained_multiblob_method.md](../constrained_multiblob_method.md)
 §1.1 with a scalar phase.
 
@@ -251,9 +254,9 @@ Friedrich, 2022]: one scalar law $Q(\psi)$ shared by every cilium.
 
 ## 7. Future work
 
-- **Generalised elastic cilium coordinate.** A restoring energy $U$ on a
+- **Generalised elastic cilium coordinate.** A restoring energy $W$ on a
   body-owned coordinate (e.g. a base-twist or bending amplitude) contributes
-  $Q_{\text{elastic}} = -\partial U / \partial \boldsymbol{\psi}$ through the
+  $Q_{\text{elastic}} = -\partial W / \partial \boldsymbol{\psi}$ through the
   elastic-force interface ([specs/bodies/body.md](../../specs/bodies/body.md)
   §Elastic generalised force). This coordinate is planned to be shared across
   all cilium beats (the tangent-angle beat's base-twist $\psi_2$ is its first

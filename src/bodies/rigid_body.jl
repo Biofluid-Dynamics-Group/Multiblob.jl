@@ -6,7 +6,8 @@
 Rigid body with fixed material geometry and a 6-dimensional phase space.
 
 Fields:
-- centre_position: current centre-of-mass position in the spatial frame
+- centre_position: current position of the reference point x₀ (the body-frame origin)
+  in the spatial frame
 - orientation: current orientation as a unit quaternion
 - reference_blobs: material blob positions in the body frame (immutable after construction)
 - prescriptions: per-DOF prescription tuple (length 6) —

@@ -55,8 +55,8 @@ $$
 $$
 
 Here:
-- $\boldsymbol{v}_0$ is translational velocity,
-- $\mathbf{\omega}$ is angular velocity.
+- $\boldsymbol{v}_0$ is the spatial translational velocity of the reference point $\boldsymbol{x}_0$,
+- $\boldsymbol{\omega}$ is the angular velocity in the spatial frame.
 
 The generalised-force ordering follows the same split:
 

@@ -13,7 +13,7 @@ $$
   \mathbf{0} \\ -\mathbf{Q}
 \end{pmatrix} \text{.}
 $$
-Here, $\mathbf{M}$ is the grand mobility matrix, $\mathbf{K}$ is the grand kinematic matrix, $\mathbf{\Lambda}$ contains the forces on the blobs, $\dot{\mathbf{\psi}}$ contains the phase velocities (kinematic DOFs), and $\mathbf{Q}$ contains the generalised forces.
+Here, $\mathbf{M}$ is the grand mobility matrix, $\mathbf{K}$ is the grand kinematic matrix, $\mathbf{\Lambda}$ contains the forces the blobs exert on the fluid, $\dot{\mathbf{\psi}}$ contains the phase velocities (kinematic DOFs), and $\mathbf{Q}$ contains the generalised forces.
 
 For every phase variable, we must prescribe either its velocity $\dot{\psi}_k$ or its corresponding generalised force $Q_k$. We categorise the global problem into three cases based on these prescriptions.
 
@@ -102,4 +102,8 @@ This reduced saddle-point system is solved iteratively to find the blob forces $
 Finally, the unknown generalised forces $\mathbf{Q}_k$ required to maintain the prescribed known velocities are recovered by projecting the remaining block row of the original system:
 $$
   \mathbf{Q}_k = \mathbf{K}_k^T \mathbf{\Lambda} \text{.}
+$$
+This is the total generalised force on the known DOFs. Since $\mathbf{K}^T\mathbf{\Lambda} = \boldsymbol{Q}_{\text{active}} + \boldsymbol{Q}_{\text{elastic}}$ (`theory/constrained_multiblob_method.md` §2), the active forcing that sustains the prescribed motion is
+$$
+  \boldsymbol{Q}_{\text{active},k} = \mathbf{K}_k^T \mathbf{\Lambda} - \boldsymbol{Q}_{\text{elastic},k} \text{.}
 $$

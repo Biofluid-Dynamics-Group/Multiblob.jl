@@ -44,8 +44,14 @@ $$
 
 ## 4. Generalised Force
 
-Generalised force is represented in material configuration and corresponds to the total force and torque:
+Generalised force is represented in the spatial configuration and corresponds to the total force, and the total torque about $\boldsymbol{x}_0$, that the blobs exert on the fluid:
 
 $$
-\mathbf{Q} = (\boldsymbol{F}, \boldsymbol{T}).
+\mathbf{Q} = (\boldsymbol{F}, \boldsymbol{T}) \text{,}
+$$
+$$
+\boldsymbol{F} = \sum_\alpha \boldsymbol{\lambda}^\alpha \, \text{and}
+$$
+$$
+\boldsymbol{T} = \sum_\alpha (\boldsymbol{x}^{\alpha} - \boldsymbol{x}_{0}) \times \boldsymbol{\lambda}^\alpha \text{.}
 $$

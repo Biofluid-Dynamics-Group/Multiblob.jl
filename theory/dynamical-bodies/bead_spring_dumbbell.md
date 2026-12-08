@@ -48,7 +48,7 @@ where $[\times \boldsymbol{e}] \boldsymbol{\omega} = \boldsymbol{\omega} \times 
 
 ## 4. Generalised Force
 
-With blob forces $\boldsymbol{\lambda}^1, \boldsymbol{\lambda}^2$ on the two beads, the adjoint map $\mathbf{Q} = \mathbf{K}^T \mathbf{\Lambda}$ gives
+With the forces $\boldsymbol{\lambda}^1, \boldsymbol{\lambda}^2$ that the two beads exert on the fluid, the adjoint map $\mathbf{Q} = \mathbf{K}^T \mathbf{\Lambda}$ gives
 
 $$
 \boldsymbol{Q}_1 = \boldsymbol{\lambda}^1 + \boldsymbol{\lambda}^2,
@@ -65,13 +65,13 @@ using $(l [\times \boldsymbol{e}])^T \boldsymbol{\lambda}^2 = l [\boldsymbol{e} 
 The spring stores the elastic energy
 
 $$
-U(\boldsymbol{\psi}) = \frac{1}{2} k (l - l_0)^2 \text{,}
+W(\boldsymbol{\psi}) = \frac{1}{2} k (l - l_0)^2 \text{,}
 $$
 
 which depends on the phase only through $l$. The elastic generalised force is therefore
 
 $$
-\boldsymbol{Q}_{\text{elastic}} = -\frac{\partial U}{\partial \boldsymbol{\psi}} = \left(\boldsymbol{0}, \boldsymbol{0}, -k (l - l_0)\right) \text{,}
+\boldsymbol{Q}_{\text{elastic}} = -\frac{\partial W}{\partial \boldsymbol{\psi}} = \left(\boldsymbol{0}, \boldsymbol{0}, -k (l - l_0)\right) \text{,}
 $$
 
 and the generalised force balance of `theory/constrained_multiblob_method.md` §1.3 reads
@@ -129,3 +129,7 @@ $$
 $$
 
 where $\mu_{\text{self}} = 1/(6 \pi \mu a)$ is the self-mobility (`theory/mobility/rpy.md` §2.1) and $\mu_{\parallel}(l) = \boldsymbol{e} \cdot \boldsymbol{M}^{12}(l \boldsymbol{e}) \, \boldsymbol{e}$ is the parallel component of the RPY cross-mobility at separation $l$ (`theory/mobility/rpy.md` §2.2). Since the RPY mobility is positive definite, $\mu_{\text{self}} > \mu_{\parallel}(l)$ and the spring relaxes monotonically to $l_0$. This scalar ODE is the analytic regression target for the discrete implementation.
+
+## 8. As a composite body
+
+The dumbbell is a composite body ([theory/composite-bodies/composite_bodies.md](../composite-bodies/composite_bodies.md)) of a rigid parent and a *bead spring* child. The parent is a rigid body whose single blob, the first bead, sits at its reference point: $\boldsymbol{\psi}_p = (\boldsymbol{x}_1, \boldsymbol{q})$. The child carries the second bead on the spring: $\boldsymbol{\psi}_c = l$, $\tilde{\boldsymbol{\varphi}}_c = l\hat{\boldsymbol{e}}$ and $\boldsymbol{K}_c = \hat{\boldsymbol{e}}$, with the elastic energy $W$ of §5. With $\boldsymbol{X}_{pc} = \boldsymbol{0}$ and $\boldsymbol{q}_{pc} = 1$, the composite kinematic tensor (54) has the block rows of §3: the parent block at the second bead is the rigid-body kinematic tensor at $\boldsymbol{x}_2$, $\begin{pmatrix} \mathbf{I}_3 & l[\times \boldsymbol{e}] \end{pmatrix}$, and the child block is $\boldsymbol{R}(\boldsymbol{q})\hat{\boldsymbol{e}} = \boldsymbol{e}$.

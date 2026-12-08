@@ -71,8 +71,7 @@ examples/tuning/
 ```
 data/examples/tuning/
 ├── calibration/
-│   ├── simulation.h5
-│   ├── simulation.xmf
+│   ├── simulation.vtkhdf
 │   ├── metadata.toml
 │   ├── summary.toml
 │   ├── prescriptions/
@@ -80,8 +79,7 @@ data/examples/tuning/
 │   └── prescriptions_measured/
 │       └── body_1.h5             # output of extract_prescriptions: Q(ψ)
 ├── emergent/
-│   ├── simulation.h5
-│   ├── simulation.xmf
+│   ├── simulation.vtkhdf
 │   ├── metadata.toml
 │   ├── summary.toml
 │   └── prescriptions/

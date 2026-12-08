@@ -55,10 +55,10 @@ data/
 └── examples/
     └── <name>/
         ├── <simulation_1>/  # one directory per simulation in the tutorial
-        │   ├── simulation.h5
-        │   ├── simulation.xmf
+        │   ├── simulation.vtkhdf
         │   ├── metadata.toml
-        │   └── summary.toml
+        │   ├── summary.toml
+        │   └── prescriptions/
         ├── <simulation_2>/
         │   └── ...
         ├── <measurements>/  # if extract_prescriptions is used
@@ -68,24 +68,23 @@ data/
             └── paraview/    # ParaView screenshots, if any
 ```
 
-The per-simulation `simulation.h5` / `simulation.xmf` / `metadata.toml` /
-`summary.toml` layout is the standard output of `run!` — see
+The per-simulation `simulation.vtkhdf` / `metadata.toml` / `summary.toml` /
+`prescriptions/` layout is the standard output of `run!` — see
 [`data-handling/io.md`](../data-handling/io.md) §Output Configuration and
 [`interface/simulation_builder.md`](../interface/simulation_builder.md)
 §Output Directory Layout.
 
-### Commit policy
+### Regeneration policy
 
-Every artefact in `data/examples/<name>/` is committed to the repository,
-including HDF5 binaries. This makes the rendered tutorial immediately
-useful (a fresh clone can open the figures and the `.xmf` in ParaView
-without running anything) and lets diffs catch unintended output drift.
+Simulation output under `data/examples/<name>/` is **not** committed —
+`.gitignore` excludes `*.vtkhdf` and `*.h5`. Running the tutorial is the only
+way to obtain its data, so every tutorial **must** run quickly and at a small
+problem size: seconds to a minute on a laptop. Tutorials whose physics demands
+a larger problem belong in a separate repository — they are not part of this
+collection.
 
-The cost of this policy is repo size. Every tutorial **must** therefore
-run at a small problem size: target each `simulation.h5` ≪ 1 MB, with the
-combined `data/examples/` tree ≪ 10 MB. Tutorials whose physics demands
-a larger problem belong in a separate repository — they are not part of
-this collection.
+Figures (`.png`) are not excluded and may be committed, so the rendered
+tutorial reads correctly on a fresh clone even before anything is run.
 
 ## Required Conventions
 

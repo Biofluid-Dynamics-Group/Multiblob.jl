@@ -146,7 +146,7 @@ The constructor:
 
 1. Builds the workspace from `physics.bodies`.
 2. Constructs the saddle-point operator.
-3. If `io_config` is supplied, opens an `HDFXDMFWriter` (creates the run
+3. If `io_config` is supplied, opens a `SimulationWriter` (creates the run
    directory under `io_config.output_directory/io_config.simulation_name/`,
    opens `simulation.h5`, creates extendable datasets per
    `io_config.fields`).
@@ -181,27 +181,37 @@ Behaviour:
    driver calls `restart_history!(sim.integrator)` to drop AB2 back to
    Euler bootstrap for that step.
 8. In `finally`: finishes the progress meter, prints the run summary,
-   writes `summary.toml` next to the HDF5 file, and closes the writer.
+   writes `summary.toml` next to the store, and closes the writer. Closing
+   is what emits the VTKHDF `Steps` offset tables, so it must happen even on
+   a failed run — hence the `finally`.
 
 ## Output Directory Layout
 
 ```
 {output_directory}/{simulation_name}/
-├── simulation.h5
-├── simulation.xmf
-├── metadata.toml      # date, host, parameters, integrator, mobility
-├── summary.toml       # totals/averages from the run summary
-└── log.csv            # optional per-step CSV (only when StepLogger.log_csv_path is set)
+├── simulation.vtkhdf      # the canonical store; open this in ParaView
+├── metadata.toml          # date, host, parameters, integrator, mobility
+├── summary.toml           # totals/averages from the run summary
+├── log.csv                # optional per-step CSV (only when StepLogger.log_csv_path is set)
+├── prescriptions/
+│   └── body_<i>.h5        # one per body, written before the first timestep
+└── prescriptions_measured/
+    └── body_<i>.h5        # only if extract_prescriptions was run
 ```
+
+`export_hdf5(run_directory)` optionally adds `simulation.h5`, a plain-array
+copy for tools that want contiguous `(3, n_blobs, n_frames)` arrays.
 
 Detailed layout is in [data-handling/io.md](../data-handling/io.md).
 
 ## View Workflow
 
-ParaView opens `simulation.xmf` directly (no Julia code involved). Each
-frame appears as a `Polyvertex` topology with the selected fields attached
-as `Attribute`s. The XDMF references slabs of the chunked HDF5 datasets,
-so the file can be explored without copying data.
+ParaView opens `simulation.vtkhdf` directly (no Julia code involved, no
+descriptor file, no per-frame files). The whole time series lives in that one
+file. Each blob carries a `body_id`, so a `Threshold` filter isolates any
+single body; a `Glyph` filter renders the blobs as spheres. The exact filter
+settings, and the WSL/network-path caveat, are in
+[data-handling/io.md](../data-handling/io.md) §Viewing in ParaView.
 
 ## Out of Scope
 

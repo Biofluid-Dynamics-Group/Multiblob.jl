@@ -1,0 +1,24 @@
+# Project ignore rules. Personal and agent files are excluded per clone in
+# .git/info/exclude, not here.
+
+# Manifests are not committed; each environment resolves locally.
+Manifest.toml
+
+# Rendered tutorial output. Tutorial source lives in examples/<name>/.
+build/
+
+# Credentials
+.credentials.json
+credentials.json
+
+# Simulation output is regenerated, not committed: see data/README.md
+# §Regeneration Policy. Figures under data/examples/<name>/figures/ remain
+# committable.
+*.vtkhdf
+*.h5
+*.vtp
+*.vtu
+*.xmf
+*.pvd
+data/examples/**/metadata.toml
+data/examples/**/summary.toml

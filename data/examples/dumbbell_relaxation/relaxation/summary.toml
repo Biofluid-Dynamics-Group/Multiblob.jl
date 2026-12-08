@@ -1,8 +1,8 @@
-total_wall_clock_seconds = 0.04077919900000002
-average_mobility_wall_clock_seconds = 5.077375178316682e-6
+total_wall_clock_seconds = 0.037407912999999925
+average_mobility_wall_clock_seconds = 5.153459343794584e-6
 final_time = 14.0
 average_gmres_iterations = 23.20114122681883
 integrator = "ExplicitEulerIntegrator"
 mobility = "RPYMobility"
-total_mobility_wall_clock_seconds = 0.0035592399999999943
+total_mobility_wall_clock_seconds = 0.0036125750000000033
 n_steps = 701

@@ -30,7 +30,7 @@ initial_time = 0.0
 julia_version = "1.12.6"
 hostname = "DESKTOP-XXXXXXX"
 simulation_name = "relaxation"
-started_at = "2026-07-08T13:24:07.095"
+started_at = "2026-08-16T16:20:07.238"
 
 [solver]
 gmres_maxiter = 200

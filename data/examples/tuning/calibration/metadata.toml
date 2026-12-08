@@ -33,7 +33,7 @@ initial_time = 0.0
 julia_version = "1.12.6"
 hostname = "DESKTOP-XXXXXXX"
 simulation_name = "calibration"
-started_at = "2026-07-09T11:35:48.453"
+started_at = "2026-08-16T17:36:46.164"
 
 [solver]
 gmres_maxiter = 400

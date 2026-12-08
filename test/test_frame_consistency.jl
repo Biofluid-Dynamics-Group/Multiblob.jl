@@ -44,9 +44,9 @@ using Multiblob
     sim = Simulation(physics, solver, time_config, io_config)
     run!(sim, T(0.005); show_progress = false)
 
-    sim_h5 = joinpath(base_directory, "frame_consistency", "simulation.h5")
-    times, q_all = HDF5.h5open(sim_h5, "r") do file
-        (read(file["time"]), read(file["generalised_forces"]))
+    run_dir = joinpath(base_directory, "frame_consistency")
+    times, q_all = SimulationRun(run_dir) do run
+        (read_time(run), read_generalised_forces(run))
     end
 
     # 5 steps with t_end = 5·dt → initial frame + 5 in-loop frames = 6.

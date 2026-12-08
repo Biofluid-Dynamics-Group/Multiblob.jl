@@ -49,43 +49,52 @@ end
 """
     _rpb_image_velocity(x_α, x_β, f_β) -> SVector{3,T}
 
-Wall image-system action [T' + (1/6)T''] f_β for one blob pair, in
-nondimensional units (a = μ = 1) — theory/mobility/rpb.md §1, in the
-matrix-free form of specs/mobility/half_space_rpb.md §Kernel Structure.
+Wall image action [B_RPB(x_α, x_β) − G_RPY(x_α − x_β)] f_β for one blob pair, in
+nondimensional units (a = μ = 1) — theory/mobility/rpb.md §1, in the matrix-free
+form of specs/mobility/half_space_rpb.md §Kernel Structure:
 
-R = x_α - M x_β is the vector from the image of blob β to blob α, with
-R₃ = h_α + h_β and R* = M R (M the reflection tensor). No piecewise
-branch: physical blobs cannot penetrate the wall, so R > 2a always.
+    −G_RPY(R) + (2y₃² + 2/3) D(R) − 2y₃ S(R) − (2/3) S,₃(R) − (2/9) D,₃,₃(R)
+
+with R = x_α − P x_β the vector from the image of blob β to blob α, y₃ the height
+of blob β and P the reflection about the wall; the D,₃ terms of ΔD_RPY and ΔS_RPY
+cancel. D, S, S,₃ and D,₃,₃ end in P, so they act on g = P f_β. No piecewise
+branch: physical blobs cannot penetrate the wall, so ‖R‖ > 2a always.
 """
 @inline function _rpb_image_velocity(
     x_α::SVector{3,T}, x_β::SVector{3,T}, f_β::SVector{3,T},
 ) where {T<:AbstractFloat}
-    h_α = x_α[3]
-    h_β = x_β[3]
-    R = SVector{3,T}(x_α[1] - x_β[1], x_α[2] - x_β[2], h_α + h_β)
-    R_sq = dot(R, R)
-    R_norm = sqrt(R_sq)
-    R_star = SVector{3,T}(R[1], R[2], -R[3])
-    e_3 = SVector{3,T}(0, 0, 1)
-    Mf = SVector{3,T}(f_β[1], f_β[2], -f_β[3])
-    R_dot_f = dot(R, f_β)
-    Rs_dot_f = dot(R_star, f_β)
-    inv_8π = T(1) / (8 * T(π))
-    inv_4π = T(1) / (4 * T(π))
-    inv_R = 1 / R_norm
-    inv_R3 = inv_R / R_sq
-    # T' — theory/mobility/rpb.md §1, base image tensor
-    v = -inv_8π * inv_R * (f_β + R_dot_f / R_sq * R)
-    v -= h_α * h_β * inv_4π * inv_R3 * (Mf - 3 * Rs_dot_f / R_sq * R)
-    v += h_β * inv_4π * inv_R3 * (f_β[3] * R + Rs_dot_f * e_3)
-    # (1/6) T'' — theory/mobility/rpb.md §1, finite-size Laplacian correction
+    y_3 = x_β[3]
+    image = SVector{3,T}(x_β[1], x_β[2], -y_3)
+    R = x_α - image
     R_3 = R[3]
-    v += inv_8π * inv_R3 / 6 * (
-        -4 * f_β + 6 / R_sq * (R_dot_f * R + Rs_dot_f * R_star) +
-        12 * R_3^2 / R_sq * Mf - 60 * R_3^2 / R_sq^2 * Rs_dot_f * R +
-        12 * R_3 / R_sq * (Rs_dot_f * e_3 - f_β[3] * R)
+    g = SVector{3,T}(f_β[1], f_β[2], -f_β[3])
+    g_3 = g[3]
+    e_3 = SVector{3,T}(0, 0, 1)
+    R_dot_g = dot(R, g)
+    inv_R2 = 1 / dot(R, R)
+    inv_R3 = inv_R2 * sqrt(inv_R2)
+    inv_R5 = inv_R3 * inv_R2
+    inv_R7 = inv_R5 * inv_R2
+    inv_8π = T(1) / (8 * T(π))
+    # D(R)g and S(R)g — theory/mobility/rpb.md §0
+    D_g = inv_8π * (inv_R3 * g - 3 * R_dot_g * inv_R5 * R)
+    S_g = R_3 * D_g + inv_8π * inv_R3 * (g_3 * R - R_dot_g * e_3)
+    # S,₃(R)g and D,₃,₃(R)g — theory/mobility/rpb.md §1
+    S3_g = inv_8π * (
+        (inv_R3 - 3 * R_3^2 * inv_R5) * g +
+        (15 * R_3^2 * inv_R7 - 3 * inv_R5) * R_dot_g * R -
+        6 * R_3 * inv_R5 * g_3 * R
     )
-    return v
+    D33_g = inv_8π * (
+        (15 * R_3^2 * inv_R7 - 3 * inv_R5) * g - 6 * inv_R5 * g_3 * e_3 +
+        30 * R_3 * inv_R7 * (g_3 * R + R_dot_g * e_3) +
+        (15 - 105 * R_3^2 * inv_R2) * inv_R7 * R_dot_g * R
+    )
+    # B_RPB − G_RPY(x_α − x_β) — theory/mobility/rpb.md §1; the image
+    # Stokeslet reuses the RPY pair kernel at the image point
+    return -_rpy_pair_velocity(x_α, image, f_β) +
+        (2 * y_3^2 + T(2) / 3) * D_g - 2 * y_3 * S_g -
+        T(2) / 3 * S3_g - T(2) / 9 * D33_g
 end
 
 """
@@ -99,8 +108,8 @@ Flat array layout: blob α occupies indices
 3α-2, 3α-1, 3α — specs/array-layout/array_layout.md.
 Nondimensional RPB kernel (a = μ = 1) — theory/mobility/rpb.md §2,
 specs/mobility/half_space_rpb.md §Nondimensionalisation:
-  - self:  M^αα = (1/6π) diag(μ_∥, μ_∥, μ_⊥) with
-      μ_∥ = 1 - 9/(16h) + 1/(8h³),  μ_⊥ = 1 - 9/(8h) + 1/(2h³),  h = z_α
+  - self:  M^αα = (1/6π) diag(μ_∥, μ_∥, μ_⊥) with h = z_α and
+      μ_∥ = 1 - 9/(16h) + 1/(8h³) - 1/(16h⁵),  μ_⊥ = 1 - 9/(8h) + 1/(2h³) - 1/(8h⁵)
   - cross: M^αβ = free-space RPY (`_rpy_pair_velocity`) + wall image
     system (`_rpb_image_velocity`).
 
@@ -122,8 +131,8 @@ function apply_mobility!(
         f_α = SVector{3,T}(@view(blob_forces[rα]))
         # wall-corrected self-mobility — theory/mobility/rpb.md §2.1
         h = x_α[3]
-        μ_par = self_coeff * (1 - T(9) / (16 * h) + 1 / (8 * h^3))
-        μ_perp = self_coeff * (1 - T(9) / (8 * h) + 1 / (2 * h^3))
+        μ_par = self_coeff * (1 - T(9) / (16 * h) + 1 / (8 * h^3) - 1 / (16 * h^5))
+        μ_perp = self_coeff * (1 - T(9) / (8 * h) + 1 / (2 * h^3) - 1 / (8 * h^5))
         v_α = SVector{3,T}(μ_par * f_α[1], μ_par * f_α[2], μ_perp * f_α[3])
         for β in 1:n_blobs
             β == α && continue

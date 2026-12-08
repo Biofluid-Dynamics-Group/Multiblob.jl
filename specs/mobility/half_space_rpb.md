@@ -20,29 +20,33 @@ $$
 \boldsymbol{M}_{\mathrm{RPB}}^{\alpha\alpha}
 = \frac{1}{6\pi} \operatorname{diag}\left( \mu_\parallel, \mu_\parallel, \mu_\perp \right),
 \qquad
-\mu_\parallel = 1 - \frac{9}{16h} + \frac{1}{8h^3},
+\mu_\parallel = 1 - \frac{9}{16h} + \frac{1}{8h^3} - \frac{1}{16h^5},
 \qquad
-\mu_\perp = 1 - \frac{9}{8h} + \frac{1}{2h^3} \text{.}
+\mu_\perp = 1 - \frac{9}{8h} + \frac{1}{2h^3} - \frac{1}{8h^5} \text{.}
 $$
 
 **Cross-mobility** (theory §1, §2.2) for a pair $(\alpha, \beta)$:
 
 $$
-\boldsymbol{M}_{\mathrm{RPB}}^{\alpha\beta}
-= \boldsymbol{G}_{\mathrm{RPY}}(\boldsymbol{x}^\beta - \boldsymbol{x}^\alpha)
-+ \boldsymbol{T}' + \frac{1}{6} \boldsymbol{T}'' \text{,}
+\mathbf{M}^{\mathrm{RPB}}_{\alpha\beta}
+= \boldsymbol{G}_{\mathrm{RPY}}(\boldsymbol{x}^\alpha - \boldsymbol{x}^\beta)
+- \boldsymbol{G}_{\mathrm{RPY}}(\boldsymbol{R})
++ \left(2y_3^2 + \frac{2}{3}\right)\boldsymbol{D}(\boldsymbol{R})
+- 2y_3\boldsymbol{S}(\boldsymbol{R})
+- \frac{2}{3}\boldsymbol{S}_{,3}(\boldsymbol{R})
+- \frac{2}{9}\boldsymbol{D}_{,3,3}(\boldsymbol{R}) \text{,}
 $$
 
-with $\boldsymbol{T}'$ and $\boldsymbol{T}''$ as in theory §1 evaluated at $a = \mu = 1$: $\boldsymbol{R} = \boldsymbol{x}^\alpha - \boldsymbol{M}\boldsymbol{x}^\beta$ the vector from the image of $\beta$ to $\alpha$, $R_3 = h_\alpha + h_\beta$, $\boldsymbol{R}^* = \boldsymbol{M}\boldsymbol{R}$, and $\boldsymbol{M} = \boldsymbol{I} - 2\boldsymbol{e}_3 \otimes \boldsymbol{e}_3$ the reflection tensor.
+with $\boldsymbol{R} = \boldsymbol{x}^\alpha - \boldsymbol{P}\boldsymbol{x}^\beta$ the vector from the image of $\beta$ to $\alpha$, $y_3 = x_3^\beta$, $\boldsymbol{P} = \boldsymbol{I} - 2\boldsymbol{e}_3 \otimes \boldsymbol{e}_3$ the reflection, and $\boldsymbol{D}$, $\boldsymbol{S}$, $\boldsymbol{S}_{,3}$, $\boldsymbol{D}_{,3,3}$ the tensors of theory §0–§1 at $\mu = 1$. This is theory §1's $\boldsymbol{B}_{\mathrm{RPB}}$ at $a = 1$ once the $\boldsymbol{D}_{,3}$ terms of $\Delta\boldsymbol{D}_{\mathrm{RPY}}$ and $\Delta\boldsymbol{S}_{\mathrm{RPY}}$ cancel.
 
 ## Kernel Structure
 
 The action follows the free-space RPY kernel's traversal exactly (outer blob $\alpha$, inner blob $\beta$, flat-array layout per `array_layout.md`), with two structural differences:
 
 - the self term is the wall-corrected diagonal block above, not $\frac{1}{6\pi}\boldsymbol{I}$;
-- each cross pair accumulates the free-space RPY contribution (both its $r < 2$ and $r \geq 2$ branches, shared with the RPY kernel implementation) **plus** the image contribution $\boldsymbol{T}' + \frac{1}{6}\boldsymbol{T}''$, which needs no piecewise branch — physical blobs cannot penetrate the wall, so the image distance always exceeds $2a$ (theory §1).
+- each cross pair accumulates the free-space RPY contribution (both its $r < 2$ and $r \geq 2$ branches, shared with the RPY kernel implementation) **plus** the image contribution, the remaining terms above, which needs no piecewise branch — physical blobs cannot penetrate the wall, so the image distance always exceeds $2a$ (theory §1). The image Stokeslet $-\boldsymbol{G}_{\mathrm{RPY}}(\boldsymbol{R})$ reuses the RPY pair kernel at the image point $\boldsymbol{P}\boldsymbol{x}^\beta$.
 
-The image contribution is applied as an action on the force vector via dot products (e.g. $(\boldsymbol{R} \otimes \boldsymbol{R}^*)\boldsymbol{f} = (\boldsymbol{R}^* \cdot \boldsymbol{f})\,\boldsymbol{R}$); no $3 \times 3$ matrices are materialised.
+The image contribution is applied as an action on the force vector via dot products: the trailing reflection of $\boldsymbol{D}$, $\boldsymbol{S}$, $\boldsymbol{S}_{,3}$ and $\boldsymbol{D}_{,3,3}$ is applied to the force first, $\boldsymbol{g} = \boldsymbol{P}\boldsymbol{f}$, and dyads act as e.g. $(\boldsymbol{R} \otimes \boldsymbol{e}_3)\boldsymbol{g} = g_3\,\boldsymbol{R}$; no $3 \times 3$ matrices are materialised.
 
 ## Preconditions
 
@@ -121,7 +125,7 @@ CPU serial, CPU threaded, and GPU backends are all permitted as long as they pre
 
 ## Implementation Status
 
-Implemented: `RPBMobility{T}` dispatches through `PhysicsConfig(domain = HalfSpace())`, and `apply_mobility!` computes the matrix-free RPB action described above (`src/mobility/rpb_mobility.jl`). The free-space RPY pair block is shared with the RPY kernel implementation rather than duplicated. Correctness tests live in `test/test_rpb_pair.jl` (self-mobility coefficients, far-from-wall RPY limit, symmetry/PSD, $xy$ invariance, continuity at $r = 2a$, zero-allocation action).
+Implemented: `RPBMobility{T}` dispatches through `PhysicsConfig(domain = HalfSpace())`, and `apply_mobility!` computes the matrix-free RPB action described above (`src/mobility/rpb_mobility.jl`). The free-space RPY pair block is shared with the RPY kernel implementation rather than duplicated. Correctness tests live in `test/test_rpb_pair.jl` (self-mobility coefficients, cross block against an independent image reference, self block as the limit of the cross block, far-from-wall RPY limit, symmetry/PSD including a near-wall cluster, $xy$ invariance, continuity at $r = 2a$, zero-allocation action).
 
 ## References
 

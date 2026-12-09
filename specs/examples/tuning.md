@@ -96,9 +96,9 @@ the *recovered* periodic $Q(\psi)$ written by `extract_prescriptions`. Figures
 are produced by the tutorial itself.
 
 Per the collection-wide constraint in [`README.md`](README.md) §Commit Policy,
-the tutorial sizes its problem so each `simulation.h5` ≪ 1 MB. Whether the run
-outputs are committed is a repository-data decision made when the tutorial data
-is regenerated; the source script and this spec are the primary deliverables.
+the tutorial sizes its problem so each `simulation.vtkhdf` ≪ 1 MB. Run outputs
+are not committed, only figures ([`data/README.md`](../../data/README.md)); the
+source script and this spec are the primary deliverables.
 
 ## Tutorial Outline
 
@@ -157,7 +157,7 @@ The tutorial is considered shipped when:
 1. `examples/tuning/tuning.jl` runs to completion from a clean clone with
    `julia --project=examples/tuning` and produces every artefact in §Data and
    Ownership.
-2. Each `simulation.h5` is ≪ 1 MB.
+2. Each `simulation.vtkhdf` is ≪ 1 MB.
 3. `figures/driving_force.png` shows the recovered $Q(\psi)$ (a periodic curve
    through the calibration samples) with axes and labels.
 4. `figures/beating_cilium.png` shows the filament shapes over one cycle rooted
@@ -175,8 +175,8 @@ work — the tutorial and the test serve different audiences.
 
 ## Out of Scope
 
-- Multi-cilium interaction and metachronal waves. Tracked separately in
-  `PLAN.md` (Phase 4).
+- Multi-cilium interaction and metachronal waves: see
+  [`emergent_cilia.md`](emergent_cilia.md).
 - ParaView walkthrough + screenshots. Deferred (Track I / TUT-D); the runtime
   VTK output still ships.
 - Documenter.jl integration. Deferred to a separate design pass.

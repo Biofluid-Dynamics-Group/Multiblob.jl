@@ -3,7 +3,7 @@
 Two bead-spring dumbbells — one stretched, one compressed — relax in their
 self-generated Stokes flow. The tutorial builds a fully passive multi-body
 simulation (motion driven entirely by each body's elastic energy), reads the
-spring-length time series back from `simulation.h5`, and validates it against
+spring-length time series back from `simulation.vtkhdf`, and validates it against
 the closed-form isolated-dumbbell relaxation ODE; the residual deviation is
 the hydrodynamic interaction between the two bodies.
 

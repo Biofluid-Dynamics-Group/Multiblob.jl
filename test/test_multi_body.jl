@@ -3,7 +3,7 @@ using LinearAlgebra
 using StaticArrays
 using Multiblob
 
-# Multi-body regression tests — closes the test gap noted in PLAN.md Step 5.
+# Multi-body regression tests.
 #
 # The per-body zero-fill at src/solver/advance_timestep.jl prevents stale tail
 # entries from leaking between bodies; the indexing partition built by

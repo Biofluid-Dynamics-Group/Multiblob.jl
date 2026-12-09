@@ -28,8 +28,8 @@ A tutorial is a triple:
    Heavy tutorial-only deps stay out of the top-level `Project.toml`'s
    `[extras]` / `[targets.test]`.
 3. A produced-data tree `data/examples/<name>/<simulation>/...` holding
-   every artefact the tutorial generates: HDF5, XDMF, `metadata.toml`,
-   `summary.toml`, prescription records, and figures.
+   every artefact the tutorial generates: the `simulation.vtkhdf` store,
+   `metadata.toml`, `summary.toml`, prescription records, and figures.
 
 Source lives under `examples/`; produced data lives under `data/`.
 
@@ -115,7 +115,7 @@ A new tutorial is accepted into the collection only if it satisfies:
    tutorial-only deps (e.g. `CairoMakie`) out of the test-time
    classpath. Physics assertions stay in dedicated `test/test_<topic>.jl`
    files.
-7. **Output budget respected.** Each `simulation.h5` ≪ 1 MB; the full
+7. **Output budget respected.** Each `simulation.vtkhdf` ≪ 1 MB; the full
    `data/examples/<name>/` tree well under the per-collection budget
    above.
 
@@ -129,8 +129,8 @@ julia scripts/build_examples.jl <name>
 ```
 
 It activates `examples/<name>/Project.toml`, runs the literate source
-to completion (this also produces the committed output artefacts under
-`data/examples/<name>/`), then runs `Literate.markdown(...)` to emit
+to completion (this also produces the output artefacts under
+`data/examples/<name>/`, of which only figures are committed), then runs `Literate.markdown(...)` to emit
 the rendered tutorial into a gitignored `build/examples/<name>/`.
 One Julia process per tutorial. Documenter.jl consumption is deferred
 (see the design pass that fixed this taxonomy); the same emitted

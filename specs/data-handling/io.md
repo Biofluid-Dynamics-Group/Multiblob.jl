@@ -162,7 +162,7 @@ This is the substrate that replaces hand-computed row blocks. Consumers must not
 
 ### Generalised forces
 
-The `:generalised_forces` field exports the full generalised-force vector $\boldsymbol{Q}$ at every output frame, with shape $(d, T)$ where $d$ is the total number of local phase DOFs across all bodies, in the global ordering of [indexing_and_state.md](../array-layout/indexing_and_state.md). The u-type rows reproduce the prescribed force values supplied by the user; the k-type rows deliver the reaction generalised forces $\boldsymbol{Q}_k = -\mathbf{K}_k^\top \mathbf{\Lambda}$ derived from the solve. This is the workflow primitive that lets a calibration run hand off forces to an emergent run — see [prescriptions.md](prescriptions.md) §Reaction-Force Recovery.
+The `:generalised_forces` field exports the active generalised-force vector $\boldsymbol{Q}_{\text{active}}$, on every row, at every output frame, with shape $(d, T)$ where $d$ is the total number of local phase DOFs across all bodies, in the global ordering of [indexing_and_state.md](../array-layout/indexing_and_state.md). The u-type rows reproduce the prescribed active forces supplied by the user; the k-type rows deliver the recovered $\boldsymbol{Q}_{\text{active},k} = \mathbf{K}_k^\top \mathbf{\Lambda} - \boldsymbol{Q}_{\text{elastic},k}$ that sustained the prescribed motion. The elastic part is never stored: a body recomputes it from its state, so the total $\boldsymbol{Q}$ differs from the export only for bodies with an elastic energy. This is the workflow primitive that lets a calibration run hand off forces to an emergent run — see [prescriptions.md](prescriptions.md) §Reaction-Force Recovery.
 
 ## Prescription files
 

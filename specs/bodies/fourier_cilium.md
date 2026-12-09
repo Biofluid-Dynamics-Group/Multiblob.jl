@@ -405,7 +405,7 @@ Recorded for the future maintainer (the `Cilium{Beat}` choice of §Module Split)
    semantics, not just the shape function.
 2. **Why `Cilium{Beat}` and not a standalone `FourierCilium`.** The planned
    generalised elastic cilium coordinate — a body-owned coordinate carrying a
-   restoring energy $U$, shared across beat families (the tangent-angle beat's
+   restoring energy $W$, shared across beat families (the tangent-angle beat's
    base-twist is its first instance) — lives on the *body*. Keeping the body
    and beat as separate modules, with the body as owner, lets every beat family
    inherit that coordinate instead of re-implementing it.

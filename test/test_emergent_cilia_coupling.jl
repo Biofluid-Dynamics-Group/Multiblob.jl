@@ -134,9 +134,9 @@ using Multiblob
         # one of them stalling or reversing. Bound the three-period mean rate
         # rather than pin it: this window is the violent part of the transient,
         # where the measured means are 0.988, 0.936, 0.946 and the per-period
-        # rates span 0.922–1.004. (The ≈ 0.996 settled rate quoted in
-        # specs/examples/emergent_cilia.md is a 60-period average, reached only
-        # after the row coordinates — it is not the right scale here.)
+        # rates span 0.922–1.004. (The ≈ 0.993 settled rate quoted in
+        # specs/examples/emergent_cilia.md holds only after the row
+        # coordinates — it is not the right scale here.)
         for i in 1:n_cilia
             mean_rate = (emergent[i][end] - emergent[i][1]) / (ω * t_end)
             @test T(0.90) < mean_rate < T(1.05)

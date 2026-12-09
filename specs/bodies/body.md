@@ -90,15 +90,16 @@ The action is **selective**: callers pass the index set of local DOFs they want
 computed (`selected_local_dofs`) alongside the buffer, and the body must compute
 only those entries. The contract is partition-agnostic: the saddle-point operator
 passes u-type indices to build the residual; the post-solve reaction-recovery
-step passes k-type indices to build $\mathbf{Q}_k = -\mathbf{K}_k^T
-\mathbf{\Lambda}$. Computing the unselected rows would be wasted work in mixed-DOF
+step passes k-type indices to build $\mathbf{K}_k^T \mathbf{\Lambda}$, from which
+$\mathbf{Q}_{\text{active},k} = \mathbf{K}_k^T \mathbf{\Lambda} - \mathbf{Q}_{\text{elastic},k}$
+is recovered. Computing the unselected rows would be wasted work in mixed-DOF
 problems and a hot-path cost in larger systems. The selective contract lets the
 body skip blob-level computations whose results target only the discarded rows.
 An empty selected set is permitted: the body must return without modifying the
 output buffer.
 
 ### Elastic generalised force
-A body whose configuration stores an elastic energy $U(\boldsymbol{\psi})$ must expose
+A body whose configuration stores an elastic energy $W(\boldsymbol{\psi})$ must expose
 the corresponding generalised force:
 
 ```julia
@@ -108,7 +109,7 @@ add_elastic_generalised_force!(generalised_force, body) -> Nothing
 This action **accumulates** (`+=`) the elastic generalised force
 
 $$
-\mathbf{Q}_{\text{elastic}} = -\frac{\partial U}{\partial \boldsymbol{\psi}}
+\mathbf{Q}_{\text{elastic}} = -\frac{\partial W}{\partial \boldsymbol{\psi}}
 $$
 
 into the caller's local generalised-force buffer, over **all** local DOFs — the
@@ -181,7 +182,7 @@ The dictionary lists the parameters the user supplied at construction (e.g. for 
 
 ### Phase State Packing
 The body must support packing its current full phase state into a flat output
-buffer (e.g. for the `:phase_state` I/O field — `simulation.h5` schema in
+buffer (e.g. for the `:phase_state` I/O field — `simulation.vtkhdf` schema in
 [io.md](../data-handling/io.md)):
 
 ```

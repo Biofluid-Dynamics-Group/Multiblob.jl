@@ -243,9 +243,7 @@ small.
 
 The evaluator must be allocation-free under
 [BenchmarkTools.@btime](https://juliaci.github.io/BenchmarkTools.jl/)
-measurement across all three source kinds; the regression test for this
-is part of the verification plan in
-[PLAN.md](../../PLAN.md).
+measurement across all three source kinds.
 
 ## Storage Format
 
@@ -381,7 +379,7 @@ first timestep regardless of source kinds. The file lives at
 {output_directory}/{simulation_name}/prescriptions/body_<i>.h5
 ```
 
-alongside `simulation.h5`. The serialisation verb is
+alongside `simulation.vtkhdf`. The serialisation verb is
 
 ```
 save_prescriptions(path::AbstractString, body, time_axis::AbstractRange) -> Nothing
@@ -410,11 +408,11 @@ user without adding a configuration knob.
 
 ## Reaction-Force Recovery
 
-The I/O field `:generalised_forces` emits the *full* generalised-force
-vector at every output frame, including the rows that correspond to
-k-type DOFs — i.e. the reaction generalised forces
-$\mathbf{Q}_k = -\mathbf{K}_k^\top \mathbf{\Lambda}$ that drove the
-prescribed kinematics. This is the workflow primitive: a calibration
+The I/O field `:generalised_forces` emits the active generalised-force
+vector on *every* row at every output frame, including the rows that
+correspond to k-type DOFs — i.e. the recovered active generalised forces
+$\mathbf{Q}_{\text{active},k} = \mathbf{K}_k^\top \mathbf{\Lambda} -
+\mathbf{Q}_{\text{elastic},k}$ that drove the prescribed kinematics. This is the workflow primitive: a calibration
 run prescribes the velocities and records what generalised forces the
 solve produced; a downstream emergent run loads those forces and runs
 the same body force-free in the prescribed directions.
@@ -424,8 +422,10 @@ framework calls `apply_adjoint_kinematics!` with the body's *k-type*
 local DOF index set — the complement of the u-type subset already used
 by the saddle-point operator
 ([saddle_point_system.jl:90-105](../../src/solver/saddle_point_system.jl)).
-This yields the reaction rows $\mathbf{Q}_k = -\mathbf{K}_k^\top
-\mathbf{\Lambda}$ and nothing else. The u-type rows are *not* recomputed
+This yields $\mathbf{K}_k^\top \mathbf{\Lambda}$ on the k-type rows and
+nothing else; subtracting the elastic part gives the stored
+$\mathbf{Q}_{\text{active},k} = \mathbf{K}_k^\top \mathbf{\Lambda} -
+\mathbf{Q}_{\text{elastic},k}$. The u-type rows are *not* recomputed
 via the adjoint: the saddle-point lower block enforces $-\mathbf{K}_u^\top
 \mathbf{\Lambda} = -\mathbf{Q}_u$ at convergence, so the values are
 already known from the prescription evaluated at RHS-assembly time.
@@ -435,17 +435,17 @@ length $\sum_i d_i$. Each step, the buffer is zeroed at RHS-assembly time;
 `_write_prescribed_generalised_forces!` writes u-type values into their slots
 during the same tuple walk that writes `-Q_u` into the saddle-point RHS;
 post-solve, `apply_adjoint_kinematics!` on each body's k-type subset
-accumulates $K_k^\top \Lambda$ into a per-body scratch buffer which is then
-scattered (negated) into the assembled buffer's k-type slots. The per-body
+accumulates $K_k^\top \Lambda$ into a per-body scratch buffer; the elastic part
+is subtracted and the result scattered into the assembled buffer's k-type slots. The per-body
 offset into the assembled buffer is `first(body_phase_ranges[i]) - 1`. The
 output is an HDF5 dataset of shape $(d, n_{\text{frames}})$ in the same
-`simulation.h5` as the rest of the spatial fields ([io.md](io.md)).
+`simulation.vtkhdf` as the rest of the run's fields ([io.md](io.md)).
 
 The post-run helper
 
 ```julia
 extract_prescriptions(
-    simulation_h5_path::AbstractString,
+    run_directory::AbstractString,
     body_index::Int,
     body_parameters_dict::AbstractDict;
     axes = (TimeAxis(),),
@@ -455,14 +455,16 @@ extract_prescriptions(
 ```
 
 reads body `body_index`'s rows of the recorded $\mathbf{Q}$ vector from
-`simulation.h5/generalised_forces` and writes a fresh prescriptions HDF5
+the run's store (`/multiblob/generalised_forces` in `simulation.vtkhdf`) and
+writes a fresh prescriptions HDF5
 file consumable by `load_prescriptions`. Each output DOF is encoded as
 `PrescribedGeneralisedForce(TabulatedSource(...))` with the `original`
 attribute set to `"measured"` — the helper does not partition rows by
 k-type vs u-type. The recorded vector contains both: k-type rows are the
-on-the-fly recovered generalised forces $\mathbf{Q}_k = \mathbf{K}_k^\top
-\mathbf{\Lambda}$ (theory/saddle-point/resistance_mobility.md §3 eq.
-(Q_k)), u-type rows are the originally-prescribed values
+on-the-fly recovered active generalised forces
+$\mathbf{Q}_{\text{active},k} = \mathbf{K}_k^\top \mathbf{\Lambda} -
+\mathbf{Q}_{\text{elastic},k}$ (theory/saddle-point/resistance_mobility.md
+§3), u-type rows are the originally-prescribed values
 cached during RHS assembly. The choice of which extracted DOFs to
 actually prescribe in a downstream simulation lives at use-site, in the
 construction of the next body's prescription tuple.
@@ -471,17 +473,13 @@ construction of the next body's prescription tuple.
 parameters via the same key-level diff used by `load_prescriptions`
 (symmetric gating; the user is the source of truth on body identity).
 
-The per-body row offset into the global $\mathbf{Q}$ vector is the
-load-time analogue of `workspace.body_phase_ranges`: the helper
-reconstructs it by scanning the sibling files
-`prescriptions/body_<j>.h5` (j = 1 .. body_index − 1) written at
-run-start and summing their `phase_dof_count` attributes. The
-simulation does not record per-body offsets directly in `simulation.h5`
-this pass.
+The per-body row offsets into the global $\mathbf{Q}$ and phase-state
+vectors are read from the store's per-body index map ([io.md](io.md)
+§Per-body index map).
 
 `output_path` defaults to
-`joinpath(dirname(simulation_h5_path), "prescriptions_measured", "body_<body_index>.h5")`,
-sibling to the input run directory. The parent directory is created if
+`joinpath(run_directory, "prescriptions_measured", "body_<body_index>.h5")`,
+inside the run directory. The parent directory is created if
 absent. An explicit `output_path` overrides the default.
 
 `n_samples` controls the output time grid: when `nothing`, the helper
@@ -496,9 +494,9 @@ simulation never produced.
 
 `axes` accepts `(TimeAxis(),)` (the default, recovering $Q(t)$) and
 `(PhaseStateAxis{1}(),)` (recovering a periodic $Q(\psi)$). The phase-axis
-form reads `/phase_state` for the body's recorded phase sweep (offset by the
-prior bodies' `phase_state_count`, read from the sibling files, which now
-record it) and `/generalised_forces` for its Q rows, then builds a periodic
+form reads `/phase_state` for the body's recorded phase sweep and
+`/generalised_forces` for its Q rows, both located through the index map,
+then builds a periodic
 `TabulatedSource` over one period so the emergent run reads $Q$ at each
 cilium's own phase. It requires the calibration to have recorded
 `:phase_state` and to sweep exactly one period with monotonically increasing

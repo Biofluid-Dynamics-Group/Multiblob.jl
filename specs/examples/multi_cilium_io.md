@@ -1,8 +1,8 @@
 # Tutorial: Multi-Cilium I/O and Visualisation
 
 This specification defines the `multi_cilium_io` tutorial: a row of four driven
-`Cilium` bodies on a wall, used to demonstrate the I/O layer at the body count
-the emergent-cilia work will reach — reading a run back per body, exporting it
+`Cilium` bodies on a wall, used to demonstrate the I/O layer on several bodies —
+reading a run back per body, exporting it
 for external tools, and rendering it in ParaView with each cilium individually
 selectable.
 
@@ -20,8 +20,8 @@ no worked example at all.
 This tutorial is the demonstration. It is deliberately an **I/O** tutorial and
 not a physics one: the cilia are driven at a prescribed phase rate, so the
 answer is known in closed form and the readers can be checked against it. The
-physics of emergent metachronal coordination belongs to the sequel of
-[`tuning.md`](tuning.md).
+physics of emergent metachronal coordination is the subject of
+[`emergent_cilia.md`](emergent_cilia.md).
 
 ## Core Idea
 
@@ -111,15 +111,14 @@ belongs in the package — if it needs one, that is a gap in the reader API.
 ## Out of Scope
 
 - **Emergent coordination.** The phases here are imposed, not solved. Metachronal
-  waves arising from hydrodynamic coupling are the sequel to
-  [`tuning.md`](tuning.md), and require the calibrated $Q(\psi)$ that tutorial
-  produces.
+  waves arising from hydrodynamic coupling are the subject of
+  [`emergent_cilia.md`](emergent_cilia.md), which drives the cilia with the
+  calibrated $Q(\psi)$ of [`tuning.md`](tuning.md).
 - **Phase space-time analysis.** Kymographs, metachronal wavelength and speed,
   and phase defects are cilia-specific analysis that belongs in the planned
   sister package, not in core or in this tutorial.
-- **Colouring by phase in ParaView.** The store carries `body_id` but no
-  per-point phase array; per-body phase is read through the Julia API instead.
-  Adding it later is additive and changes no layout
+- **Colouring by phase in ParaView.** Demonstrated by
+  [`emergent_cilia.md`](emergent_cilia.md) through the `blob_phase` point array
   ([`data-handling/io.md`](../data-handling/io.md) §Colouring).
 
 ## References

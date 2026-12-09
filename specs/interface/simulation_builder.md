@@ -148,7 +148,7 @@ The constructor:
 2. Constructs the saddle-point operator.
 3. If `io_config` is supplied, opens a `SimulationWriter` (creates the run
    directory under `io_config.output_directory/io_config.simulation_name/`,
-   opens `simulation.h5`, creates extendable datasets per
+   opens `simulation.vtkhdf`, creates extendable datasets per
    `io_config.fields`).
 4. If `log == true` (default when I/O is attached), creates a `StepLogger`
    named after the integrator and mobility types.
@@ -219,15 +219,10 @@ The following are tracked in the backlog and are not part of this builder:
 
 - Periodic domains (would extend the `domain` dispatch with a
   parameterised `PeriodicBox` and a corresponding mobility).
-- Half-space body-initial-condition validation (rejecting bodies whose
-  blobs lie below the wall at construction time).
-- The analytical Rotne-Prager-Blake kernel: the half-space mobility
-  type and its dispatch surface ship now; `apply_mobility!` on
-  `RPBMobility` is a typed stub pending the formula.
 - Preconditioner selection (would extend `SolverConfig`).
 - Composite bodies (theory in
-  [theory/composite-bodies/composite_bodies.md](../../theory/composite-bodies/composite_bodies.md)
-  is currently a TODO stub).
+  [theory/composite-bodies/composite_bodies.md](../../theory/composite-bodies/composite_bodies.md);
+  not implemented).
 
 ## References
 

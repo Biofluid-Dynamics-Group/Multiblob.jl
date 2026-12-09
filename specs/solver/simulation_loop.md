@@ -63,7 +63,7 @@ At each timestep, the simulation:
 - evaluates prescribed data at the new `sim.time[]`,
 - assembles the packed right-hand side,
 - solves the matrix-free saddle-point system (operator is reused, not rebuilt),
-- recovers the full generalised-force vector $\mathbf{Q}$ (u-type rows cached during RHS assembly, k-type rows recovered via the adjoint).
+- recovers the active generalised-force vector $\mathbf{Q}_{\text{active}}$ on every row (u-type rows cached during RHS assembly, k-type rows recovered via the adjoint).
 
 After this sequence the workspace holds a consistent snapshot — body state, blob positions, and $\mathbf{Q}$ — at the new `sim.time[]`. The I/O writer, if attached, then writes one frame at that time. This ordering makes every recorded frame a single-time snapshot.
 
@@ -104,7 +104,7 @@ On the lower block, $\mathbf{Q}_u$ is the total generalised force on the u-type 
 $$
 \mathbf{Q}_u = \mathbf{Q}_{\text{active},u} + \mathbf{Q}_{\text{elastic},u},
 \qquad
-\mathbf{Q}_{\text{elastic}} = -\frac{\partial U}{\partial \boldsymbol{\psi}}
+\mathbf{Q}_{\text{elastic}} = -\frac{\partial W}{\partial \boldsymbol{\psi}}
 $$
 
 (theory/constrained_multiblob_method.md §1.3). Assembly walks each body's prescription tuple ([prescriptions.md](../data-handling/prescriptions.md)) once and dispatches on the per-DOF tag:
@@ -149,7 +149,7 @@ The recovered vector is exported to HDF5 when the I/O config requests `:generali
 
 ### Frame Invariant
 
-Every recorded frame at recorded time `t` reflects the simulation at `t`: body state (and therefore `blob_positions`, `phase_state`), the assembled generalised-force vector $\mathbf{Q}$, and any other exported field are all evaluated at the same `simulation_time` = `t`. This invariant is the load-bearing semantic of the calibration → emergent workflow: a `TabulatedSource` rebuilt from the recorded `(time, generalised_forces)` series, when consumed by an emergent run, returns the correct $\mathbf{Q}$ value at every `simulation_time` the emergent integrator queries.
+Every recorded frame at recorded time `t` reflects the simulation at `t`: body state (and therefore `blob_positions`, `phase_state`), the assembled active generalised-force vector $\mathbf{Q}_{\text{active}}$, and any other exported field are all evaluated at the same `simulation_time` = `t`. This invariant is the load-bearing semantic of the calibration → emergent workflow: a `TabulatedSource` rebuilt from the recorded `(time, generalised_forces)` series, when consumed by an emergent run, returns the correct $\mathbf{Q}$ value at every `simulation_time` the emergent integrator queries.
 
 ## Data and Ownership
 

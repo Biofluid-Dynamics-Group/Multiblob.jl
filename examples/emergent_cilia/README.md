@@ -48,9 +48,9 @@ is what produces it.
 
 Measured outcome: the splay run starts at `(Δψ₂₁, Δψ₃₁)/2π = (0.333, 0.667)`
 and the offset run at `(0.143, 0.255)`; both settle at `(0.227, 0.396)`,
-agreeing to about `0.001` of a cycle. The row also runs about `0.4%` slow
-against an isolated cilium — the extra viscous load of the neighbours, which
-survives time-step refinement.
+agreeing to about `0.001` of a cycle. Once coordinated, the row also runs about
+`0.7%` slow against an isolated cilium (`0.993 ω`) — the extra viscous load of
+the neighbours, which survives time-step refinement.
 
 ## In ParaView
 

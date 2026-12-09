@@ -9,8 +9,8 @@ with each cilium individually selectable.
 The cilia are *driven*, not emergent — every phase advances at a prescribed
 rate, so the initial offsets are simply carried along. That is deliberate: the
 subject is the I/O layer, and a prescribed beat gives a closed-form answer to
-check the readers against. Emergent metachronal coordination is the sequel to
-[`tuning/`](../tuning/).
+check the readers against. Emergent metachronal coordination is the subject of
+[`emergent_cilia/`](../emergent_cilia/).
 
 ## Prerequisites
 

@@ -11,7 +11,7 @@
 # along. That is deliberate: the subject is the I/O layer, and a prescribed
 # beat gives a known answer to check the readers against. Emergent
 # metachronal coordination, where the offsets are produced by hydrodynamics
-# rather than imposed, is the subject of the tuning tutorial's sequel.
+# rather than imposed, is the subject of the `emergent_cilia` tutorial.
 #
 # For background see
 # [`specs/data-handling/io.md`](../../specs/data-handling/io.md) and

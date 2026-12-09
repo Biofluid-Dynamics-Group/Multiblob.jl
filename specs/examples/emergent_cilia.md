@@ -6,8 +6,6 @@ cilia with that one law and lets the shared hydrodynamics coordinate them. The
 cilia start out of phase; nothing imposes a relationship between their phases at
 any point after $t = 0$.
 
-This is the headline example of Phase 4 (`PLAN.md`, item C5).
-
 ## Purpose
 
 [`tuning.md`](tuning.md) closes the calibration → measured → emergent loop for
@@ -93,10 +91,11 @@ period, $\Delta\psi_{21}/2\pi$ at period $20$ is $0.2419$, $0.2404$, $0.2405$,
 $0.2399$ — agreement to $\approx 0.002$ across an eightfold refinement, so the
 trajectory is resolved and not an integration artefact.
 
-The same refinement shows the coupled cilia run at $0.996\,\omega$, converging as
-the step shrinks: the $\approx 0.4\%$ phase-rate deficit against an isolated
-cilium is **physical** (the extra viscous load of the neighbours), not Euler
-error. The tutorial reports it.
+The same refinement gives cilium 1 a 60-period mean rate of $0.9954$, $0.9946$,
+$0.9945$ and $0.9944\,\omega$, converging as the step shrinks; once coordinated,
+the row runs at $0.993\,\omega$. The $\approx 0.7\%$ phase-rate deficit against
+an isolated cilium is **physical** (the extra viscous load of the neighbours),
+not Euler error. The tutorial reports it.
 
 ### The coordinated state
 
@@ -265,11 +264,11 @@ directory to the Windows filesystem first
 
 - **Wall geometry in the output.** Prose-only by decision; see §Viewing in
   ParaView. A domain-geometry exporter remains a candidate, and is the natural
-  companion to the `.pvsm` state file tracked as TUT-D in `PLAN.md`.
+  companion to a ParaView `.pvsm` state file.
 - **The mirror attractor.** Recorded in §The coordinated state, not run.
 - **More than three cilia, and metachronal-wavelength analysis.** Kymographs and
-  wave-speed extraction belong to the phase space-time tooling tracked for the
-  `MultiblobCilia` sister package (`PLAN.md` Track I).
+  wave-speed extraction belong to phase space-time tooling planned for a
+  cilia-specific sister package.
 - **Beat-cycle wall clearance over the free phase evolution.** The RPB guard
   checks the initial configuration only; the chosen $(L, \texttt{num\_blobs})$
   pair is the validated one, and a phase-grid sweep is tracked separately.

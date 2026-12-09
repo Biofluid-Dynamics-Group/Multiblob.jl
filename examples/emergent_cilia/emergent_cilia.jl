@@ -230,9 +230,10 @@ for (key, result) in pairs(results)
 end
 
 # The cilia also run slightly slow. An isolated cilium driven by this `Q(ψ)`
-# turns at exactly `ω`; three of them turn at about `0.996 ω`, because each now
-# drags against its neighbours' flow as well as the wall. That deficit survives
-# time-step refinement, so it is viscous load and not integration error.
+# turns at exactly `ω`; three of them, once coordinated, turn at about `0.993 ω`,
+# because each now drags against its neighbours' flow as well as the wall. That
+# deficit survives time-step refinement, so it is viscous load and not
+# integration error.
 
 const mean_rate = let (times, phases) = results.splay
     (phases[1][end] - phases[1][1]) / (ω * (times[end] - times[1]))
@@ -317,9 +318,9 @@ const snapshot_positions = SimulationRun(run_directories.splay) do run
 end
 const snapshot_times = results.splay[1]
 
-# `batlowK` is the categorical default (PLAN.md §Scientific visualisation
-# standardisation); sampling `n_cilia + 2` levels and dropping the extremes
-# avoids the near-white and near-black ends, which do not read as a series.
+# `batlowK` is the categorical colourmap; sampling `n_cilia + 2` levels and
+# dropping the extremes avoids the near-white and near-black ends, which do not
+# read as a series.
 const cilium_colours =
     cgrad(:batlowK, n_cilia + 2; categorical = true)[2:(n_cilia + 1)]
 

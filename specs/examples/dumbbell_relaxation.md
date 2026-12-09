@@ -20,7 +20,7 @@ demonstrates the passive-body workflow end-to-end on the public API:
 - a multi-body free-space simulation via the grouped-builder API with no
   prescribed forcing — motion driven entirely by each body's elastic energy,
 - reading the per-body phase-state time series (`:phase_state`) back from
-  `simulation.h5`,
+  `simulation.vtkhdf`,
 - plot-led physical validation against theory
   ([`theory/dynamical-bodies/bead_spring_dumbbell.md`](../../theory/dynamical-bodies/bead_spring_dumbbell.md) §7).
 
@@ -78,7 +78,7 @@ Nondimensional free-space units (`a = μ = 1`, RPY — [`theory/mobility/rpy.md`
   branch (and the closed-form $\mu_\parallel$) applies throughout.
 - All 14 DOFs carry the default all-u-type zero prescription: fully passive.
 - Explicit Euler, $\Delta t = 0.02$, $t_{\text{end}} = 14 \approx 4\tau_A$,
-  output stride 2 (~350 frames; `simulation.h5` well under the 1 MB budget).
+  output stride 2 (~350 frames; `simulation.vtkhdf` well under the 1 MB budget).
 - GMRES relative tolerance $10^{-10}$, so the deviation panel's floor is set
   by physics (hydrodynamic coupling), not solver error.
 
@@ -124,7 +124,7 @@ figures. No solver internals, no test helpers.
 ## Acceptance Criteria
 
 1. Runs to completion via `scripts/build_examples.jl dumbbell_relaxation`.
-2. `data/examples/dumbbell_relaxation/relaxation/simulation.h5` ≪ 1 MB.
+2. `data/examples/dumbbell_relaxation/relaxation/simulation.vtkhdf` ≪ 1 MB.
 3. `relaxation.png`: both $l(t)$ curves visibly relax monotonically to their
    resting lengths and visually overlay their isolated-ODE references; the
    deviation panel sits well above $10^{-10}$ (interaction, not solver noise)

@@ -87,7 +87,6 @@ The central architectural rule is the **separation of physical meaning from runt
 Project-specific conventions not obvious from the code alone:
 
 - **Type stability is strict**: no abstract types in struct fields; no global variables.
-- **Data layout**: Use `StructArrays.jl` for collections of physical entities — preserves OOP-style readability while giving Struct-of-Arrays memory performance. Defer to the relevant `specs/` file.
 - **No-allocation linear algebra**: matrix multiplications and linear transformations should be written as the action on a vector (in-place into a preallocated output) where useful.
 - **Notation in docs/specs**: `$\boldsymbol{v}$` for mathematical vectors/tensors; `$\mathbf{v}$` for computational vector arrays/matrices. Maintain this distinction in spec writing.
 - **Quaternion construction**: `Orientation(q0, qv)` normalizes; `orientation_from_unit_quaternion(q0, qv)` does not. Prefer the latter inside hot paths (exp map, quaternion products) where unit norm is already guaranteed — see [src/utils/orientation.jl](src/utils/orientation.jl).

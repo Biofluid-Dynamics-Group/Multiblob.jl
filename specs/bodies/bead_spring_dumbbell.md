@@ -98,7 +98,7 @@ The action is selective per [body.md](body.md) §Adjoint kinematics: the impleme
 
 ## Elastic Generalised Force
 
-The spring energy $U = \frac{1}{2} k (l - l_0)^2$ yields (theory note §5):
+The spring energy $W = \frac{1}{2} k (l - l_0)^2$ yields (theory note §5):
 
 ```julia
 add_elastic_generalised_force!(generalised_force, body)  # generalised_force[7] += -k * (l - l₀)

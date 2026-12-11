@@ -95,3 +95,4 @@ Project-specific conventions not obvious from the code alone:
 
 - Keep changes incremental. Scaffold a minimal module + tests before fleshing out a large feature.
 - After writing, double-check that the implementation is consistent with its spec and theory references.
+- If aiding in the development of this repository, disclose it in the README by adding the name of your model to the LLM disclosure section.

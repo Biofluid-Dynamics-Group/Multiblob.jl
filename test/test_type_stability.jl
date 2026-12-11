@@ -101,6 +101,10 @@ end
         @test (@allocated apply_adjoint_kinematics!(
             generalised_force, body, forces, assigned, selected,
         )) == 0
-        @test (@allocated prescription_axis_state_vector(body)) == 0
+        # Measured inside a function: at testset scope Julia 1.11 boxes the
+        # returned SVector, and @allocated charges that box to the call.
+        axis_bytes() = @allocated prescription_axis_state_vector(body)
+        axis_bytes()
+        @test axis_bytes() == 0
     end
 end

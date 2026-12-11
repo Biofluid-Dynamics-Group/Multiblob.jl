@@ -17,6 +17,7 @@ Entry points for orientation:
 - Start REPL: `julia --project`
 - Run all tests: `julia --project -e 'using Pkg; Pkg.test()'`
 - Run a single test file in the REPL: `include("test/test_orientation.jl")` (each file activates its own test set; `runtests.jl` is just an aggregator).
+- Run an example: `julia --project=examples/<name> -e 'using Pkg; Pkg.instantiate()'`, then `julia --project=examples/<name> examples/<name>/<name>.jl`. `test/Project.toml` and every example environment find the package in this checkout through `[sources]`, which needs Julia ≥ 1.11.
 
 ## Documentation as source of truth
 

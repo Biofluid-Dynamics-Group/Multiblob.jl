@@ -101,12 +101,13 @@ using Multiblob
         @test (@inferred beat_phase_gradient(beat, s̃, ψ)) isa SVector{3,T}
         @test (@inferred beat_arclength_gradient(beat, s̃, ψ)) isa SVector{3,T}
 
-        beat_reference_position(beat, s̃, ψ)   # warm up before measuring
-        beat_phase_gradient(beat, s̃, ψ)
-        beat_arclength_gradient(beat, s̃, ψ)
-        @test (@allocated beat_reference_position(beat, s̃, ψ)) == 0
-        @test (@allocated beat_phase_gradient(beat, s̃, ψ)) == 0
-        @test (@allocated beat_arclength_gradient(beat, s̃, ψ)) == 0
+        # Measure inside a function: at testset scope Julia 1.11 boxes the
+        # returned SVector, and @allocated charges that box to the call.
+        count_bytes(f) = @allocated f(beat, s̃, ψ)
+        for f in (beat_reference_position, beat_phase_gradient, beat_arclength_gradient)
+            count_bytes(f)                     # warm up before measuring
+            @test count_bytes(f) == 0
+        end
     end
 
     @testset "Single precision" begin

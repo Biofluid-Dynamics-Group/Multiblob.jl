@@ -50,12 +50,14 @@ Output is controlled by `IOConfig`, which is plain data: no file handles, no all
 
 ```julia
 const ALLOWED_IO_FIELDS = (
-    :phase_state, :blob_positions, :blob_velocities, :blob_forces,
-    :blob_phase, :generalised_forces,
+    :phase_state, :phase_velocities, :blob_positions, :blob_velocities,
+    :blob_forces, :blob_phase, :generalised_forces,
 )
 ```
 
 A frame is written every `stride` completed timesteps, plus one frame at run start before the first step.
+
+The two velocity fields are the solution's motion, not solver internals. `:phase_velocities` is the phase velocity $\dot{\boldsymbol{\psi}}$: prescribed on k-type rows, solved on u-type rows. `:blob_velocities` is the physical velocity of every blob, $\mathbf{U} = \mathbf{K}\dot{\boldsymbol{\psi}}$, which equals $\mathbf{M}\mathbf{\Lambda}$ to the solver tolerance ([simulation_loop.md](../solver/simulation_loop.md) §7).
 
 ## Canonical store: `simulation.vtkhdf`
 
@@ -119,6 +121,7 @@ With $N$ = `n_blobs` and $T$ = number of saved frames:
 /multiblob                   @n_bodies @n_blobs @schema_version
   time                       (T,)      T
   phase_state                (Σ nᵢ, T) T       if :phase_state selected
+  phase_velocities           (Σ dᵢ, T) T       if :phase_velocities selected
   generalised_forces         (Σ dᵢ, T) T       if :generalised_forces selected
   bodies/
     body_<i>                 @kind @parameters @blob_first @blob_last
@@ -134,6 +137,18 @@ VTKHDF addresses arrays through the offsets in `Steps`, so an array written **on
 
 This is what keeps the per-frame cost proportional to the data that actually changes. It is verified in the test suite by reading `body_id` back at several timesteps and asserting it is unchanged and correct.
 
+### Crash safety
+
+A run killed by the scheduler, the OOM killer or a power cut never reaches `close`, so nothing the reader needs may be deferred to it. Every index entry the schema marks "appended per frame" (`@NSteps`, every `Steps` offset table, every `NumberOf*` count) is appended in `write_frame!` **after** that frame's data, and the file is then flushed. The store on disk is therefore complete after every frame. A run killed between frames leaves a file that ParaView, `h5py` and the reader open as-is, holding every complete frame. `close` only closes the file.
+
+Three details make this hold:
+
+- **The index follows the data.** The index never points at data that is not yet in the file.
+- **No open-for-write flag.** Superblock v0 ([HDF5 format version](#hdf5-format-version)) has none, so a file left by a killed writer needs no `h5clear` before it opens.
+- **What the guarantee does not cover.** HDF5 keeps no journal, so a kill *during* the roughly 1 ms frame write can still leave that frame, or the file's metadata, inconsistent.
+
+The test suite copies a store between frames, which captures exactly what a kill leaves on disk, and reads the full index from the copy. Without the per-frame flush such a copy does not open at all ("bad object header version").
+
 ### `body_id` and masking by body
 
 `body_id` is a static `Int32` point array assigning each blob the 1-based index of its owning body, built from `SystemWorkspace.body_blob_ranges`. It is the mechanism for **masking by body** in ParaView: a `Threshold` filter on `body_id` isolates any single body — one cilium out of an array, or the cilia off a sphere.
@@ -146,9 +161,9 @@ It also fills the "body IDs" role this specification has always listed under exp
 
 ### Per-body index map
 
-`phase_state` and `generalised_forces` remain **flat** $(d, T)$ datasets: one contiguous append per frame regardless of body count, so an array of $M$ cilia does not become $M$ small writes per frame.
+`phase_state`, `phase_velocities` and `generalised_forces` remain **flat** $(d, T)$ datasets: one contiguous append per frame regardless of body count, so an array of $M$ cilia does not become $M$ small writes per frame.
 
-What changes is that the per-body row blocks are now **recorded** rather than re-derived. Each `/multiblob/bodies/body_<i>` group carries its body's `kind` (the Julia type name), `parameters` (the TOML-encoded `body_parameters` dictionary), its blob range, and its first row and row count in *both* flat datasets.
+What changes is that the per-body row blocks are now **recorded** rather than re-derived. Each `/multiblob/bodies/body_<i>` group carries its body's `kind` (the Julia type name), `parameters` (the TOML-encoded `body_parameters` dictionary), its blob range, and its first row and row count in *both* row layouts: the state rows of `phase_state`, and the per-DOF rows that `phase_velocities` and `generalised_forces` share.
 
 Two counts are needed because they differ per body type and neither derives from the other:
 
@@ -186,6 +201,7 @@ read_time(run)                                    # (T,)
 read_blob_field(run, :positions; body = nothing)  # (3, N, T) or (3, nᵢ, T)
                                                   # also :velocities, :forces
 read_phase_state(run; body = nothing)             # (Σnᵢ, T) or (nᵢ, T)
+read_phase_velocities(run; body = nothing)        # (Σdᵢ, T) or (dᵢ, T)
 read_generalised_forces(run; body = nothing)      # (Σdᵢ, T) or (dᵢ, T)
 body_records(run)                                 # kind, parameters, ranges per body
 ```
@@ -202,6 +218,7 @@ body_records(run)                                 # kind, parameters, ranges per
 /blob_velocities     (3, N, T)
 /blob_forces         (3, N, T)
 /phase_state         (Σ nᵢ, T)
+/phase_velocities    (Σ dᵢ, T)
 /generalised_forces  (Σ dᵢ, T)
 /bodies/body_<i>     same index-map attributes as /multiblob/bodies/body_<i>
 ```
@@ -224,7 +241,7 @@ $$
 
 where $B$ is the per-chunk byte target. Two constraints bound it, and they pull the same way:
 
-- **$B$ must stay within libhdf5's raw-data chunk cache**, which defaults to 1 MB. A single frame is a *partial* write of a $k$-frame chunk, so it is serviced through the cache and flushed once the chunk fills; a chunk larger than the cache cannot be held there and degrades into a read-modify-write per frame. A previous revision of this specification set $B$ to 64 MB — 64× the cache, exactly this failure mode.
+- **$B$ must stay within libhdf5's raw-data chunk cache**, which defaults to 1 MB. A single frame is a *partial* write of a $k$-frame chunk, so it is serviced through the cache, where it stays until the chunk fills (the per-frame flush of [Crash safety](#crash-safety) also writes the partial chunk to disk); a chunk larger than the cache cannot be held there and degrades into a read-modify-write per frame. A previous revision of this specification set $B$ to 64 MB — 64× the cache, exactly this failure mode.
 - **HDF5 allocates whole chunks**, so an over-deep chunk wastes file space on any run shorter than one chunk. This dominates at small blob counts, where a frame is small and $k$ is correspondingly large.
 
 `benchmark/io_write.jl` measures both. File size as a multiple of payload:
@@ -251,8 +268,12 @@ I/O is not part of the matrix-free hot path, but on scale-out runs it is the dif
 
 Two regression tests defend the invariants:
 
-- **Per-frame allocation budget.** `write_frame!` allocates only the handles libhdf5 and `HDF5.jl` create internally for dataspace selection. The test pins a ceiling and flips RED on an order-of-magnitude regression.
+- **Per-frame allocation budget.** `write_frame!` allocates only the handles libhdf5 and `HDF5.jl` create internally for dataspace selection, about 670 B per append. The test configuration makes 7 data and 19 index appends per frame (median 17.4 KB). The test pins a ceiling and flips RED on an order-of-magnitude regression.
 - **I/O time fraction.** On a representative multi-body configuration, write wall-clock must remain a small fraction of step wall-clock. This is the direct expression of obligation 1. Write timing is accumulated **on the writer**, not on `SystemWorkspace`: instrumentation belongs to the component being instrumented, and solver state is not an I/O scratchpad.
+
+### Measured cost
+
+With the per-frame index and flush, `benchmark/io_write.jl` measures 0.9–1.5 ms per frame from 2 × 12 to 64 × 50 blobs. Splitting `write_frame!` puts about 0.3 ms in the data appends, 0.44 ms in the 19 index appends and 0.15 ms in the flush. Writing takes 0.15% and 0.03% of a full run at 4 × 50 and 16 × 50 blobs. For runs whose steps take well under a millisecond, such as a few small cilia, writing every step costs about as much as the step itself; a `stride` above one makes it negligible again.
 
 ### GPU backend seam
 

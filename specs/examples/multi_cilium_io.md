@@ -51,8 +51,10 @@ Bases sit at $y = 0, 30, 60, 90$ — far enough apart that the filaments never
 approach one another. The domain is `HalfSpace()` (RPB wall mobility).
 
 One beat period, $t_{\text{end}} = 2\pi/\omega$ with $\omega = 1$, over 60
-steps, `stride = 1`. All five `IOConfig` fields are recorded: this is the I/O
-tutorial, so the store must exercise every field the writer offers.
+steps, `stride = 1`. Every `IOConfig` field except `:blob_phase` is recorded:
+this is the I/O tutorial, so the store must exercise the fields the writer
+offers. `:blob_phase` is a colouring aid, demonstrated by
+[`emergent_cilia.md`](emergent_cilia.md) (§Out of Scope).
 
 ### Produced output
 
@@ -75,7 +77,7 @@ figures/
 
 1. **A row of cilia.** The beat, the shared geometry, the per-cilium initial
    phase offset, and the constant-rate `PrescribedPhaseVelocity`.
-2. **The run.** `HalfSpace()`, one period, every field recorded.
+2. **The run.** `HalfSpace()`, one period, every field but `:blob_phase` recorded.
 3. **Reading it back, one body at a time.** `body_records` lists what the store
    holds; `read_phase_state(run; body = i)` and
    `read_blob_field(run, :positions; body = i)` slice per body. The recovered

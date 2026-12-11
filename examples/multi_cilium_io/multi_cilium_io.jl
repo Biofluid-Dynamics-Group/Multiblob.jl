@@ -66,7 +66,8 @@ end
 #
 # The cilia beat near a wall, so the half-space domain (`HalfSpace()` → the RPB
 # wall mobility) applies. One full beat period, and every field the writer
-# offers — this is the I/O tutorial, so we store the lot.
+# offers but the `blob_phase` colouring aid, which the emergent-cilia tutorial
+# demonstrates — this is the I/O tutorial, so we store the lot.
 
 const num_steps = 60
 const time_step = T(2π) / (ω * num_steps)
@@ -81,7 +82,7 @@ simulation = Simulation(
         output_directory = output_directory, stride = 1,
         fields = (
             :blob_positions, :blob_velocities, :blob_forces,
-            :phase_state, :generalised_forces,
+            :phase_state, :phase_velocities, :generalised_forces,
         ),
         overwrite = true,
     ),

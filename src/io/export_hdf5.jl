@@ -14,6 +14,7 @@ purpose is to hand a run to tools that expect one contiguous array per field:
 /blob_velocities     (3, n_blobs, n_frames)
 /blob_forces         (3, n_blobs, n_frames)
 /phase_state         (n_state_scalars, n_frames)
+/phase_velocities    (n_phase_dofs, n_frames)
 /generalised_forces  (n_phase_dofs, n_frames)
 /bodies/body_<i>     the run's per-body index map, carried across
 ```
@@ -53,6 +54,8 @@ function export_hdf5(
 
             haskey(run.store, "multiblob/phase_state") &&
                 (file["phase_state"] = read_phase_state(run))
+            haskey(run.store, "multiblob/phase_velocities") &&
+                (file["phase_velocities"] = read_phase_velocities(run))
             haskey(run.store, "multiblob/generalised_forces") &&
                 (file["generalised_forces"] = read_generalised_forces(run))
 

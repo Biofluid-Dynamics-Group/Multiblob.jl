@@ -216,3 +216,16 @@ read_generalised_forces(run::SimulationRun; body::Union{Nothing,Int} = nothing) 
         run, "generalised_forces", "generalised forces",
         r -> r.generalised_force_rows, body,
     )
+
+"""
+    read_phase_velocities(run; body = nothing) -> Matrix
+
+Read the phase velocity ψ̇ as `(n_phase_dofs, n_frames)`, or, when `body` is
+given, that body's rows alone. The rows are those of the generalised forces:
+k-type rows carry the prescribed velocity, u-type rows the solved one.
+"""
+read_phase_velocities(run::SimulationRun; body::Union{Nothing,Int} = nothing) =
+    _read_flat(
+        run, "phase_velocities", "phase velocities",
+        r -> r.generalised_force_rows, body,
+    )

@@ -36,7 +36,7 @@ tutorial is what produces it.
 
 | Artefact | What it is |
 |---|---|
-| `row/simulation.vtkhdf` | the canonical store: 32 blobs × 62 frames, all five fields |
+| `row/simulation.vtkhdf` | the canonical store: 32 blobs × 62 frames, every field but `blob_phase` |
 | `row/simulation.h5` | the `export_hdf5` plain-array copy, `(3, 32, 62)` per blob field |
 | `figures/travelling_wave.png` | per-cilium phase and tip height against time |
 | `figures/row_snapshot.png` | the four filaments in the beat plane at one instant |

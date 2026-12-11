@@ -9,8 +9,8 @@ Fields:
 - output_directory: base directory for runs (default `"./data"`).
 - stride: write a frame every `stride` completed timesteps.
 - fields: tuple of `Symbol`s naming which datasets to write. Must be a subset
-  of `(:phase_state, :blob_positions, :blob_velocities, :blob_forces,
-  :blob_phase, :generalised_forces)`.
+  of `(:phase_state, :phase_velocities, :blob_positions, :blob_velocities,
+  :blob_forces, :blob_phase, :generalised_forces)`.
 - overwrite: if `false` (default), constructing a writer over an existing run
   directory is an error; if `true`, the directory is reused.
 
@@ -30,8 +30,8 @@ struct IOConfig{N}
 end
 
 const ALLOWED_IO_FIELDS = (
-    :phase_state, :blob_positions, :blob_velocities, :blob_forces,
-    :blob_phase, :generalised_forces
+    :phase_state, :phase_velocities, :blob_positions, :blob_velocities,
+    :blob_forces, :blob_phase, :generalised_forces,
 )
 
 """

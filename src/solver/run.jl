@@ -51,7 +51,8 @@ function run!(
     end
 
     # Pre-loop priming solve: fills the workspace (phase_velocity_u,
-    # assembled_generalised_forces, blob_forces) at the initial simulation_time
+    # assembled_generalised_forces, assembled_phase_velocities, blob_forces,
+    # blob_velocities) at the initial simulation_time
     # so that (a) the first `advance_timestep!`'s state advance has a valid
     # phase velocity to consume, and (b) the initial recorded frame is a
     # consistent (state, Q) snapshot at t = sim.time[] rather than holding

@@ -72,17 +72,19 @@ function apply_saddle_point!(
     copyto!(ws.blob_forces, @view x[packed_blob_range(ws)])
     fill!(@view(y[packed_unknown_range(ws)]), zero(T))
 
-    # Upper block step 1: M·Λ → blob_velocities (overwrites). Instrumented for
-    # logging — specs/solver/logging.md §Mobility instrumentation.
+    # Upper block step 1: M·Λ, written straight into the output's upper block
+    # (overwrites). The operator keeps no velocity buffer of its own, so no
+    # workspace array ever holds a Krylov-vector image between steps.
+    # Instrumented for logging — specs/solver/logging.md §Mobility
+    # instrumentation.
+    upper_block = @view y[packed_blob_range(ws)]
     mobility_start_ns = time_ns()
-    apply_mobility!(ws.blob_velocities, A.mobility, ws.blob_positions, ws.blob_forces)
+    apply_mobility!(upper_block, A.mobility, ws.blob_positions, ws.blob_forces)
     ws.mobility_wall_clock_ns[] += time_ns() - mobility_start_ns
 
-    # Upper block step 2: accumulate -K_u·ψ̇_u into blob_velocities
-    # (apply_kinematics! accumulates, so passing negated ψ̇_u_local gives M·Λ - K_u·ψ̇_u)
-    _accumulate_unknown_kinematics!(ws, x, N3, Val(length(ws.bodies)))
-
-    copyto!(@view(y[packed_blob_range(ws)]), ws.blob_velocities)
+    # Upper block step 2: accumulate -K_u·ψ̇_u (apply_kinematics! accumulates,
+    # so passing negated ψ̇_u_local gives M·Λ - K_u·ψ̇_u)
+    _accumulate_unknown_kinematics!(upper_block, ws, x, N3, Val(length(ws.bodies)))
 
     # Lower block: -K_u^T·Λ. The selective adjoint computes only the entries
     # indexed by `unknown_local`, so no per-blob work is wasted on prescribed-DOF
@@ -93,12 +95,13 @@ function apply_saddle_point!(
 end
 
 @inline function _accumulate_unknown_kinematics!(
-    ::SystemWorkspace, ::AbstractVector, ::Int, ::Val{0}
+    ::AbstractVector, ::SystemWorkspace, ::AbstractVector, ::Int, ::Val{0}
 )
     return nothing
 end
 
 @inline function _accumulate_unknown_kinematics!(
+    upper_block::AbstractVector,
     ws::SystemWorkspace{T},
     x::AbstractVector,
     N3::Int,
@@ -112,9 +115,9 @@ end
         ws.local_phase_velocity[local_dof] = -x[N3 + packed_start + k - 1]
     end
     apply_kinematics!(
-        ws.blob_velocities, body, ws.local_phase_velocity, ws.body_blob_ranges[I]
+        upper_block, body, ws.local_phase_velocity, ws.body_blob_ranges[I]
     )
-    return _accumulate_unknown_kinematics!(ws, x, N3, Val(I - 1))
+    return _accumulate_unknown_kinematics!(upper_block, ws, x, N3, Val(I - 1))
 end
 
 @inline function _accumulate_unknown_adjoint!(

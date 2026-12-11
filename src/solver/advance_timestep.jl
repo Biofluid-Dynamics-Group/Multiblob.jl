@@ -73,6 +73,33 @@ end
 end
 
 """
+    _write_phase_velocity!(
+        destination, ws, body_index, body, simulation_time
+    ) -> Nothing
+
+Write the full local phase velocity ψ̇ of body `body_index` into `destination`:
+k-type DOFs evaluated from their prescriptions at `simulation_time`, u-type DOFs
+copied from the last solve's `ws.phase_velocity_u`. This is the one place a
+body's ψ̇ is assembled; the state advance and the recorded ψ̇ and Kψ̇ both use
+it, so they cannot disagree — specs/solver/simulation_loop.md.
+"""
+@inline function _write_phase_velocity!(
+    destination::AbstractVector{T},
+    ws,
+    body_index::Int,
+    body,
+    simulation_time::T,
+) where {T<:AbstractFloat}
+    _write_prescribed_velocities!(destination, body, simulation_time)
+    unknown_local = ws.body_unknown_local_dof_indices[body_index]
+    packed_start = ws.body_unknown_packed_start[body_index]
+    for (k, local_dof) in enumerate(unknown_local)
+        destination[local_dof] = ws.phase_velocity_u[packed_start + k - 1]
+    end
+    return nothing
+end
+
+"""
     _write_prescribed_generalised_forces!(
         rhs, assembled_q, body_phase_offset, body, simulation_time,
         rhs_index_by_local_dof
@@ -163,6 +190,9 @@ current body-owned state — specs/solver/simulation_loop.md:
      `ws.assembled_generalised_forces` via `apply_adjoint_kinematics!` on each
      body's `body_known_local_dof_indices` subset —
      specs/solver/simulation_loop.md §6 (stored Q is uniformly active-only).
+  6. Record the solution's phase velocity ψ̇ in
+     `ws.assembled_phase_velocities` and the blob velocities it produces,
+     U = Kψ̇, in `ws.blob_velocities` — specs/solver/simulation_loop.md §7.
 
 Does **not** advance body state, and does **not** modify `sim.time[]`. The
 state advance is `_advance_state!`; the two are kept separate so the per-step
@@ -263,6 +293,18 @@ function _solve_saddle!(
         end
     end
 
+    # The blob velocities are Kψ̇ of the solution, not the operator's upper
+    # block, which at convergence carries only the prescribed part K_k·ψ̇_k.
+    fill!(ws.blob_velocities, zero(T))
+    for i in eachindex(ws.bodies)
+        body = ws.bodies[i]
+        phase_velocity = @view ws.assembled_phase_velocities[ws.body_phase_ranges[i]]
+        _write_phase_velocity!(phase_velocity, ws, i, body, simulation_time)
+        apply_kinematics!(
+            ws.blob_velocities, body, phase_velocity, ws.body_blob_ranges[i],
+        )
+    end
+
     return (
         gmres_iterations = gmres_iterations,
         gmres_residual = gmres_residual,
@@ -274,11 +316,16 @@ end
 
 Advance each body's persistent state by `dt` using the phase velocity left in
 the workspace by the **previous** `_solve_saddle!` call — specs/solver/
-simulation_loop.md. Reconstructs each body's merged local phase velocity by
-re-evaluating its prescribed k-type velocities at `simulation_time = sim.time[]`
-(pre-advance) and merging with the solved u-type entries cached in
-`ws.phase_velocity_u`, then calls the time integrator's `step!`. Finally ticks
-`sim.time[] += dt`.
+simulation_loop.md. Reconstructs each body's merged local phase velocity with
+`_write_phase_velocity!` (prescribed k-type velocities re-evaluated at
+`simulation_time = sim.time[]`, pre-advance, merged with the solved u-type
+entries cached in `ws.phase_velocity_u`), then calls the time integrator's
+`step!`. Finally ticks `sim.time[] += dt`.
+
+Re-evaluating the k-type prescriptions, rather than reading the recorded
+`ws.assembled_phase_velocities`, keeps the first step of a caller that drives
+`advance_timestep!` without a priming solve on its prescribed velocities; after
+a solve at the same state and time the two agree exactly.
 
 The pre-advance `simulation_time` is the time at which the previous solve was
 performed, so the velocity used here is `ψ̇` at that time — correct for
@@ -294,15 +341,7 @@ function _advance_state!(
 
     for i in eachindex(ws.bodies)
         body = ws.bodies[i]
-        _write_prescribed_velocities!(
-            ws.local_phase_velocity, body, simulation_time,
-        )
-        unknown_local = ws.body_unknown_local_dof_indices[i]
-        packed_start = ws.body_unknown_packed_start[i]
-        for (k, local_dof) in enumerate(unknown_local)
-            ws.local_phase_velocity[local_dof] =
-                ws.phase_velocity_u[packed_start + k - 1]
-        end
+        _write_phase_velocity!(ws.local_phase_velocity, ws, i, body, simulation_time)
         step!(integrator, body, i, ws.local_phase_velocity, dt)
     end
 
@@ -327,9 +366,10 @@ Per-step order — specs/solver/simulation_loop.md:
      previous solve (in `ws.phase_velocity_u` + prescribed k-type values at
      `simulation_time` = pre-advance). Tick `sim.time[]` by `dt`.
   2. At the new state and new `sim.time[]`, build the spatial configuration,
-     assemble the RHS, solve the saddle-point system, and recover the full
-     generalised-force vector Q. The workspace then holds `(state, Q)`
-     consistent at the new `simulation_time`.
+     assemble the RHS, solve the saddle-point system, recover the active
+     generalised forces Q, and record ψ̇ and the blob velocities Kψ̇. The
+     workspace then holds `(state, Q, ψ̇)` consistent at the new
+     `simulation_time`.
   3. Dispatch metrics to logger and I/O. A frame written by I/O at this point
      reflects a single consistent snapshot at `sim.time[]`.
 

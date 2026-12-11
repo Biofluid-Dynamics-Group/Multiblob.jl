@@ -63,15 +63,16 @@ At each timestep, the simulation:
 - evaluates prescribed data at the new `sim.time[]`,
 - assembles the packed right-hand side,
 - solves the matrix-free saddle-point system (operator is reused, not rebuilt),
-- recovers the active generalised-force vector $\mathbf{Q}_{\text{active}}$ on every row (u-type rows cached during RHS assembly, k-type rows recovered via the adjoint).
+- recovers the active generalised-force vector $\mathbf{Q}_{\text{active}}$ on every row (u-type rows cached during RHS assembly, k-type rows recovered via the adjoint),
+- records the phase velocity $\dot{\boldsymbol{\psi}}$ and the blob velocities $\mathbf{K}\dot{\boldsymbol{\psi}}$.
 
-After this sequence the workspace holds a consistent snapshot — body state, blob positions, and $\mathbf{Q}$ — at the new `sim.time[]`. The I/O writer, if attached, then writes one frame at that time. This ordering makes every recorded frame a single-time snapshot.
+After this sequence the workspace holds a consistent snapshot — body state, blob positions, $\mathbf{Q}$, $\dot{\boldsymbol{\psi}}$ and the blob velocities — at the new `sim.time[]`. The I/O writer, if attached, then writes one frame at that time. This ordering makes every recorded frame a single-time snapshot.
 
 ### Initial Frame
 
 Before the first timestep `run!` performs a **priming solve** at the initial `sim.time[]`: build spatial configuration, assemble RHS, solve, recover $\mathbf{Q}$. This serves two purposes:
 
-- it fills `phase_velocity_u` and `assembled_generalised_forces` with values at the initial time, so the first timestep's state advance consumes a valid phase velocity rather than the workspace's zero-initialised buffers,
+- it fills `phase_velocity_u`, `assembled_generalised_forces`, `assembled_phase_velocities` and `blob_velocities` with values at the initial time, so the first timestep's state advance consumes a valid phase velocity rather than the workspace's zero-initialised buffers,
 - it makes the initial recorded frame (at $t = 0$) a consistent snapshot at the initial time, matching the per-step frames written thereafter.
 
 The priming solve runs whether or not I/O is attached — the state advance in the first `advance_timestep!` requires it.
@@ -146,6 +147,18 @@ Storage: a workspace-resident `assembled_generalised_forces` buffer of length $\
 These generalised forces are the workflow primitive of the prescription system: a calibration run prescribes velocities and records the generalised forces the solve produced; a downstream emergent run loads those forces and runs the same body force-free in the prescribed directions ([prescriptions.md](../data-handling/prescriptions.md) §Reaction-Force Recovery).
 
 The recovered vector is exported to HDF5 when the I/O config requests `:generalised_forces` ([io.md](../data-handling/io.md)). The post-run helper `extract_prescriptions` converts the recorded trajectory into a `prescriptions.h5` file consumable by a later run.
+
+### 7. Record phase and blob velocities
+
+The solve's phase velocity is assembled into a workspace-resident `assembled_phase_velocities` buffer of length $\sum_i d_i$, in the same rows as `assembled_generalised_forces`: prescribed values on k-type rows (evaluated at the solve's `simulation_time`), solved $\dot{\boldsymbol{\psi}}_u$ on u-type rows. The blob velocities are then written into `blob_velocities` as
+
+$$
+\mathbf{U} = \mathbf{K}\dot{\boldsymbol{\psi}},
+$$
+
+the physical velocity of every blob, by the bodies' own `apply_kinematics!`. At convergence $\mathbf{U} = \mathbf{M}\mathbf{\Lambda}$ to the solver tolerance. $\mathbf{K}\dot{\boldsymbol{\psi}}$ is used because it holds exactly for any tolerance, matches the motion the integrator applies, and costs one kinematic pass rather than a mobility product. The saddle-point operator keeps no velocity buffer of its own: it writes $\mathbf{M}\mathbf{\Lambda} - \mathbf{K}_u\dot{\boldsymbol{\psi}}_u$ straight into its output, so no workspace array holds the image of a Krylov vector.
+
+A body's merged $\dot{\boldsymbol{\psi}}$ is assembled by one helper, `_write_phase_velocity!`, shared with the state advance of step 1, so the recorded velocities and the applied motion cannot disagree.
 
 ### Frame Invariant
 

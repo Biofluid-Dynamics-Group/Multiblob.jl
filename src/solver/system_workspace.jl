@@ -11,7 +11,9 @@ struct SystemWorkspace{T<:AbstractFloat, Bodies}
     bodies::Bodies
     blob_positions::Vector{T}    # length 3N — current spatial configuration
     blob_forces::Vector{T}       # length 3N — solved Λ (blob forces)
-    blob_velocities::Vector{T}   # length 3N — scratch for mobility action
+    # length 3N — the blob velocities Kψ̇ of the last solve (equal to MΛ up to
+    # the solver tolerance). Written after the solve, never used as scratch.
+    blob_velocities::Vector{T}
     phase_velocity_u::Vector{T}  # length d_u — solved ψ̇_u (unknown phase velocities)
     # length 3N + d_u — right-hand side of saddle-point system
     rhs::Vector{T}
@@ -32,8 +34,8 @@ struct SystemWorkspace{T<:AbstractFloat, Bodies}
     # Per body: local DOF indices that are k-type (velocity prescribed, force solved).
     # Populated alongside `body_unknown_local_dof_indices`; consumed during
     # generalised-force recovery via `apply_adjoint_kinematics!` on the k-type
-    # subset to compute Q_k = K_k^T Λ — theory/saddle-point/resistance_mobility.md
-    # §3 eq. (Q_k).
+    # subset to compute Q_active,k = K_kᵀΛ - Q_elastic,k —
+    # specs/solver/simulation_loop.md §6.
     body_known_local_dof_indices::Vector{Vector{Int}}
     # Per body: length-d vector where entry j is the absolute index into `rhs` at
     # which the body's local DOF j's u-type prescription writes its value (or 0
@@ -48,14 +50,18 @@ struct SystemWorkspace{T<:AbstractFloat, Bodies}
     # Total local phase DOF count across bodies — d_total = Σ_i d_i. Sizes the
     # assembled generalised-force buffer and the `:generalised_forces` I/O dataset.
     total_phase_dof_count::Int
-    # Assembled generalised-force vector (length `total_phase_dof_count`). Filled
-    # each step: u-type slots written by `_write_prescribed_generalised_forces!`
-    # at RHS assembly (the un-negated prescription value); k-type slots written
-    # by `apply_adjoint_kinematics!` on the k-type subset after the GMRES solve
-    # (Q_k = K_k^T Λ — theory/saddle-point/resistance_mobility.md §3 eq. (Q_k)).
+    # Assembled active generalised-force vector (length `total_phase_dof_count`).
+    # Filled each step: u-type slots written by
+    # `_write_prescribed_generalised_forces!` at RHS assembly (the un-negated
+    # prescription value); k-type slots written after the GMRES solve as
+    # Q_active,k = K_kᵀΛ - Q_elastic,k — specs/solver/simulation_loop.md §6.
     # Read once per output frame by the I/O writer —
     # specs/data-handling/prescriptions.md §Reaction-Force Recovery.
     assembled_generalised_forces::Vector{T}
+    # Assembled phase velocity ψ̇ of the last solve (length
+    # `total_phase_dof_count`, same rows as `assembled_generalised_forces`):
+    # k-type slots the prescribed values, u-type slots the solved ones.
+    assembled_phase_velocities::Vector{T}
     # Per-step accumulator — reset by `advance_timestep!` at the start of
     # each step, incremented inside the saddle-point operator's
     # `apply_mobility!` call site. Logged by `StepLogger` —
@@ -157,7 +163,7 @@ function SystemWorkspace(bodies::Tuple, ::Type{T}=Float64) where {T<:AbstractFlo
         bodies,
         zeros(T, 3 * n_blobs),     # blob_positions
         zeros(T, 3 * n_blobs),     # blob_forces
-        zeros(T, 3 * n_blobs),     # blob_velocities
+        zeros(T, 3 * n_blobs),     # blob_velocities (Kψ̇)
         zeros(T, n_unknown_dofs),  # phase_velocity_u
         zeros(T, n_solve),         # rhs
         zeros(T, n_solve),         # solve_vector (warm-start initial guess)
@@ -174,6 +180,7 @@ function SystemWorkspace(bodies::Tuple, ::Type{T}=Float64) where {T<:AbstractFlo
         n_unknown_dofs,
         total_phase_dof_count,
         zeros(T, total_phase_dof_count),  # assembled_generalised_forces
+        zeros(T, total_phase_dof_count),  # assembled_phase_velocities
         Base.RefValue{UInt64}(0)
     )
 end

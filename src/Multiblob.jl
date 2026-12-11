@@ -2,7 +2,6 @@ module Multiblob
 
 using LinearAlgebra
 using StaticArrays
-using StructArrays
 using IterativeSolvers
 using QuadGK
 using HDF5

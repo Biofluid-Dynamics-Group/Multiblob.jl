@@ -190,7 +190,7 @@ Behaviour:
 ```
 {output_directory}/{simulation_name}/
 ├── simulation.vtkhdf      # the canonical store; open this in ParaView
-├── metadata.toml          # date, host, parameters, integrator, mobility
+├── metadata.toml          # date, parameters, integrator, mobility
 ├── summary.toml           # totals/averages from the run summary
 ├── log.csv                # optional per-step CSV (only when StepLogger.log_csv_path is set)
 ├── prescriptions/

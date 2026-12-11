@@ -13,7 +13,7 @@ data/
     └── <tutorial>/
         ├── <simulation>/
         │   ├── simulation.vtkhdf  # canonical store; open this in ParaView
-        │   ├── metadata.toml      # run start, host, parameters, integrator, mobility
+        │   ├── metadata.toml      # run start, parameters, integrator, mobility
         │   ├── summary.toml       # totals/averages, written at the end of run!
         │   └── prescriptions/     # per-body prescription record, one file per body
         ├── prescriptions_measured/

@@ -19,7 +19,6 @@ function write_metadata!(
         "run" => Dict(
             "simulation_name" => writer.config.simulation_name,
             "started_at" => string(Dates.now()),
-            "hostname" => gethostname(),
             "julia_version" => string(VERSION)
         ),
         "physics" => Dict(

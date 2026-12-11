@@ -37,12 +37,9 @@ end
 @testset "Stokes drag" begin
     T = Float32
     refinement_levels = (12, 42, 162, 642)
-    convergence_dir = joinpath(@__DIR__, "convergence")
-    isdir(convergence_dir) || mkdir(convergence_dir)
 
     translational_errors = Float64[]
     rotational_errors = Float64[]
-    radii = Float64[]
 
     @testset "Benchmark A: translational drag" begin
         for num_blobs in refinement_levels
@@ -58,7 +55,6 @@ end
             theory_translational = T(1) / (T(6π) * sphere_radius)
             error_translational = relative_error(measured_velocity_x, theory_translational)
             push!(translational_errors, Float64(error_translational))
-            push!(radii, Float64(sphere_radius))
 
             # Coarse acceptance: translational mobility within 25% of Stokes law at
             # coarsest level.
@@ -94,17 +90,6 @@ end
         end
         for i in 2:length(refinement_levels)
             @test rotational_errors[i] <= rotational_errors[i - 1]
-        end
-    end
-
-    # Write convergence data for inspection / plotting (not a test artefact).
-    open(joinpath(convergence_dir, "stokes_drag.csv"), "w") do io
-        println(io, "num_blobs,sphere_radius,error_translational,error_rotational")
-        for (i, num_blobs) in enumerate(refinement_levels)
-            println(
-                io,
-                "$num_blobs,$(radii[i]),$(translational_errors[i]),$(rotational_errors[i])"
-            )
         end
     end
 

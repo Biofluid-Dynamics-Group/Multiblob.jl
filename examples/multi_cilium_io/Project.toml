@@ -2,3 +2,6 @@
 CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
 Multiblob = "2e2b1ec8-188e-47b2-97ff-54aad121606b"
 StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
+
+[sources]
+Multiblob = {path = "../.."}

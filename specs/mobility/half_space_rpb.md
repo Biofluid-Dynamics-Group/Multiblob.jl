@@ -54,7 +54,7 @@ The kernel assumes every blob satisfies $z > 0$ (strictly inside the fluid domai
 
 ## Validation
 
-Initial conditions are validated once, at `Simulation` construction: when the simulation's mobility is `RPBMobility`, every blob of the initial configuration must satisfy $z \geq a$ ($= 1$ nondimensionally). A violation throws an `ArgumentError` naming the body index, the blob index within the body, and the offending $z$ value. Validation dispatches on the mobility type, not on `AbstractDomain` — the domain selector is already resolved into a mobility by `PhysicsConfig`, and the mobility is what fixes the Green's function.
+Initial conditions are validated once, at `Simulation` construction: when the simulation's mobility is `RPBMobility`, every blob of the initial configuration must satisfy $z \geq a$ ($= 1$ nondimensionally). A violation throws an `ArgumentError` naming the body index, the blob index within the body, and the offending $z$ value. The grouped constructor validates before it opens the I/O writer, so a rejected configuration creates no run directory. Validation dispatches on the mobility type, not on `AbstractDomain` — the domain selector is already resolved into a mobility by `PhysicsConfig`, and the mobility is what fixes the Green's function.
 
 Runtime wall-penetration monitoring (blobs crossing $z = a$ during a run) is out of scope here; it belongs to the blob-overlap diagnostic design (backlog item A6.8).
 

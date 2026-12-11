@@ -82,6 +82,32 @@ end
         )
     end
 
+    @testset "A rejected configuration leaves nothing on disk" begin
+        # The check runs before the writer opens, so a failed construction
+        # creates no run directory and leaves no open store behind. A valid
+        # configuration with the same I/O still opens its store.
+        base_directory = mktempdir()
+        io_config(name) = IOConfig(
+            name; output_directory = base_directory, stride = 1,
+            fields = (:blob_positions,),
+        )
+        below_wall = PhysicsConfig(
+            bodies = _domain_test_bodies(T, zero(T)), domain = HalfSpace(),
+        )
+        @test_throws ArgumentError Simulation(
+            below_wall, solver, time_config, io_config("below_wall"),
+        )
+        @test !isdir(joinpath(base_directory, "below_wall"))
+
+        above_wall = PhysicsConfig(
+            bodies = _domain_test_bodies(T, _test_sphere_radius(T) + T(1.5)),
+            domain = HalfSpace(),
+        )
+        sim = Simulation(above_wall, solver, time_config, io_config("above_wall"))
+        @test isfile(joinpath(base_directory, "above_wall", "simulation.vtkhdf"))
+        close(sim.io)
+    end
+
     @testset "Valid half-space configuration constructs" begin
         bodies = _domain_test_bodies(T, _test_sphere_radius(T) + T(1.5))
         physics = PhysicsConfig(bodies = bodies, domain = HalfSpace())

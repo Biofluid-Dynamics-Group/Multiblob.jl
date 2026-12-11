@@ -145,14 +145,19 @@ Simulation(
 The constructor:
 
 1. Builds the workspace from `physics.bodies`.
-2. Constructs the saddle-point operator.
+2. Validates the initial blob configuration against the mobility (for
+   `HalfSpace`, every blob at $z \geq a$ —
+   [half_space_rpb.md](../mobility/half_space_rpb.md) §Validation). This runs
+   before anything touches disk, so a rejected configuration leaves no run
+   directory behind.
 3. If `io_config` is supplied, opens a `SimulationWriter` (creates the run
    directory under `io_config.output_directory/io_config.simulation_name/`,
    opens `simulation.vtkhdf`, creates extendable datasets per
    `io_config.fields`).
 4. If `log == true` (default when I/O is attached), creates a `StepLogger`
    named after the integrator and mobility types.
-5. Caches `time_config.dt` as `sim.dt` and `solver` as
+5. Constructs the saddle-point operator.
+6. Caches `time_config.dt` as `sim.dt` and `solver` as
    `sim.solver_config` so `run!` does not need to re-thread them.
 
 ## `run!` Driver
@@ -181,9 +186,10 @@ Behaviour:
    driver calls `restart_history!(sim.integrator)` to drop AB2 back to
    Euler bootstrap for that step.
 8. In `finally`: finishes the progress meter, prints the run summary,
-   writes `summary.toml` next to the store, and closes the writer. Closing
-   is what emits the VTKHDF `Steps` offset tables, so it must happen even on
-   a failed run — hence the `finally`.
+   writes `summary.toml` next to the store, and closes the writer, so a
+   failed run releases its file handle — hence the `finally`. The store does
+   not depend on it: its index is complete on disk after every frame
+   ([io.md](../data-handling/io.md) §Crash safety).
 
 ## Output Directory Layout
 

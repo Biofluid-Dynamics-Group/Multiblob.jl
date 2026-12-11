@@ -116,6 +116,10 @@ function Simulation(
     log::Bool = io_config !== nothing
 ) where {T<:AbstractFloat}
     workspace = SystemWorkspace(physics.bodies, T)
+    # Validate before the writer creates the run directory and opens the store,
+    # so a rejected configuration leaves nothing on disk. The inner constructor
+    # repeats the check for the positional path; it is idempotent and O(N).
+    _validate_initial_blob_positions!(workspace, physics.mobility)
     writer = io_config === nothing ? nothing : SimulationWriter(io_config, workspace)
     logger = if log
         StepLogger{T}(

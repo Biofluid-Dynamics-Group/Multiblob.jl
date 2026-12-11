@@ -88,29 +88,45 @@ function _write_ascii_attribute!(parent, name::AbstractString, value::AbstractSt
 end
 
 """
+    StepCount
+
+One per-frame `Int64` table of the VTKHDF index: a `Steps` offset table or a
+`NumberOf*` count. Every such entry is affine in the frame number —
+`PartOffsets` is `frame - 1`, `PointOffsets` is `(frame - 1) * n_blobs`, the cell
+counts are constant because the topology is static — so a table is its dataset
+plus `constant + slope * (frame - 1)`.
+"""
+struct StepCount
+    values::HDF5.Dataset
+    constant::Int64
+    slope::Int64
+end
+
+"""
     VTKHDFBookkeeping
 
 The VTKHDF machinery that is not itself simulation data: the point coordinates,
-the per-frame time values, and the handles needed to emit the `Steps` offset
-tables.
+the per-frame time values, and the index that tells a reader where each frame
+lives.
 
-Only `points` and `step_values` are touched per frame. **Every other `Steps`
-entry is a function of the frame count alone** — `PartOffsets` is `0:T-1`,
-`PointOffsets` is `(0:T-1) * n_blobs`, the cell tables are constant because the
-topology is static — so they are computed and written once in `close`, keeping
-per-frame cost proportional to the data that actually changes. `run!` closes
-the writer from a `finally` block, so this survives a failed run.
+The index — `NSteps`, every `Steps` offset table, every `NumberOf*` count — is
+appended **every frame**, after the frame's data, and the file is then flushed.
+A run killed between frames therefore leaves a store that opens and reads up
+to its last complete frame; it never depends on `close` running —
+specs/data-handling/io.md §Crash safety.
 """
 struct VTKHDFBookkeeping
-    root::HDF5.Group
-    steps::HDF5.Group
-    point_data_offsets::HDF5.Group
     points::HDF5.Dataset
     step_values::HDF5.Dataset
-    # PointData arrays appended once per frame; their offsets stride by n_blobs.
-    streamed_point_data::Vector{String}
-    # PointData arrays written once and re-read at offset 0 every step.
-    static_point_data::Vector{String}
+    # Every one-entry-per-frame Int64 table of the index.
+    step_counts::Vector{StepCount}
+    # `CellOffsets` and `ConnectivityIdOffsets`: one zero column per frame
+    # (`(NSteps, NTopologies)` on disk), since the topology never changes.
+    topology_offsets::NTuple{2,HDF5.Dataset}
+    zero_column::Vector{Int64}
+    # The `Steps/@NSteps` attribute, rewritten every frame from `n_steps_value`.
+    n_steps::HDF5.Attribute
+    n_steps_value::Base.RefValue{Int64}
     n_blobs::Int
 end
 
@@ -282,6 +298,14 @@ function _build_vtkhdf!(
     block_chunk = _chunk_frames(3 * n_blobs, T) * n_blobs
     points = _create_appendable(root, "Points", T, (3,), block_chunk)
 
+    # The index tables start empty and gain one entry per frame.
+    step_counts = StepCount[]
+    count_table(group, name, constant, slope) = push!(step_counts, StepCount(
+        _create_appendable(group, name, Int64, (), _SCALAR_CHUNK_FRAMES),
+        constant, slope,
+    ))
+    count_table(root, "NumberOfPoints", n_blobs, 0)
+
     for name in _VTKHDF_TOPOLOGIES
         group = HDF5.create_group(root, name)
         populated = name == "Vertices"
@@ -290,6 +314,9 @@ function _build_vtkhdf!(
         # a one-element offsets array.
         group["Offsets"] = populated ? collect(Int64, 0:n_blobs) : Int64[0]
         group["Connectivity"] = populated ? collect(Int64, 0:(n_blobs - 1)) : Int64[]
+        cell_count = populated ? n_blobs : 0
+        count_table(group, "NumberOfCells", cell_count, 0)
+        count_table(group, "NumberOfConnectivityIds", cell_count, 0)
     end
 
     point_data = HDF5.create_group(root, "PointData")
@@ -298,16 +325,30 @@ function _build_vtkhdf!(
     point_data["body_id"] = _body_id_array(workspace)
 
     steps = HDF5.create_group(root, "Steps")
+    HDF5.attributes(steps)["NSteps"] = Int64(0)
+    n_steps = HDF5.open_attribute(steps, "NSteps")
     step_values = _create_appendable(steps, "Values", T, (), _SCALAR_CHUNK_FRAMES)
-    point_data_offsets = HDF5.create_group(steps, "PointDataOffsets")
+    count_table(steps, "PartOffsets", 0, 1)
+    count_table(steps, "NumberOfParts", 1, 0)
+    count_table(steps, "PointOffsets", 0, n_blobs)
+    topology_offsets = ntuple(2) do index
+        name = ("CellOffsets", "ConnectivityIdOffsets")[index]
+        _create_appendable(
+            steps, name, Int64, (length(_VTKHDF_TOPOLOGIES),), _SCALAR_CHUNK_FRAMES,
+        )
+    end
 
-    streamed_point_data = String[]
+    # A streamed point array's frames stride by n_blobs; `body_id`, written
+    # once, is re-read at offset 0 every step.
+    point_data_offsets = HDF5.create_group(steps, "PointDataOffsets")
+    count_table(point_data_offsets, "body_id", 0, 0)
+
     point_fields = ()
     for field in (:blob_velocities, :blob_forces)
         field in config.fields || continue
         name = String(field)
         values = _create_appendable(point_data, name, T, (3,), block_chunk)
-        push!(streamed_point_data, name)
+        count_table(point_data_offsets, name, 0, n_blobs)
         point_fields = (point_fields..., PointFieldWriter{field}(values))
     end
 
@@ -317,7 +358,7 @@ function _build_vtkhdf!(
         values = _create_appendable(
             point_data, "blob_phase", T, (), _chunk_frames(n_blobs, T) * n_blobs,
         )
-        push!(streamed_point_data, "blob_phase")
+        count_table(point_data_offsets, "blob_phase", 0, n_blobs)
         point_fields = (
             point_fields...,
             ScalarPointFieldWriter{:blob_phase,T}(values, Vector{T}(undef, n_blobs)),
@@ -325,8 +366,8 @@ function _build_vtkhdf!(
     end
 
     bookkeeping = VTKHDFBookkeeping(
-        root, steps, point_data_offsets, points, step_values,
-        streamed_point_data, ["body_id"], n_blobs,
+        points, step_values, step_counts, topology_offsets,
+        zeros(Int64, length(_VTKHDF_TOPOLOGIES)), n_steps, Ref(zero(Int64)), n_blobs,
     )
     return (bookkeeping, point_fields)
 end
@@ -343,12 +384,14 @@ function _build_flat_fields!(
         )
         writers = (writers..., FlatFieldWriter{:phase_state}(dataset))
     end
-    if :generalised_forces in config.fields
+    # Phase velocities and generalised forces share the per-DOF rows.
+    for field in (:phase_velocities, :generalised_forces)
+        field in config.fields || continue
         dataset = _create_appendable(
-            multiblob, "generalised_forces", T, (total_phase_dof_count,),
+            multiblob, String(field), T, (total_phase_dof_count,),
             _chunk_frames(total_phase_dof_count, T),
         )
-        writers = (writers..., FlatFieldWriter{:generalised_forces}(dataset))
+        writers = (writers..., FlatFieldWriter{field}(dataset))
     end
     return writers
 end
@@ -474,6 +517,13 @@ end
 end
 
 @inline function _write_flat_field!(
+    field::FlatFieldWriter{:phase_velocities}, workspace, _buffer, frame::Int,
+)
+    _append_column!(field.values, workspace.assembled_phase_velocities, frame)
+    return nothing
+end
+
+@inline function _write_flat_field!(
     field::FlatFieldWriter{:phase_state}, workspace, buffer::Vector, frame::Int,
 )
     offset = 0
@@ -495,13 +545,33 @@ function _write_vtkhdf_frame!(
     return nothing
 end
 
+# The index entries for one frame. Called after the frame's data is written, so
+# the index never points at data that is not yet in the file.
+_append_vtkhdf_index!(::Nothing, ::Int) = nothing
+function _append_vtkhdf_index!(bookkeeping::VTKHDFBookkeeping, frame::Int)
+    for count in bookkeeping.step_counts
+        _append_scalar!(count.values, frame, count.constant + count.slope * (frame - 1))
+    end
+    for offsets in bookkeeping.topology_offsets
+        _append_column!(offsets, bookkeeping.zero_column, frame)
+    end
+    bookkeeping.n_steps_value[] = frame
+    HDF5.API.h5a_write(
+        bookkeeping.n_steps, HDF5.hdf5_type_id(Int64), bookkeeping.n_steps_value,
+    )
+    return nothing
+end
+
 """
     write_frame!(writer::SimulationWriter, simulation_time) -> Nothing
 
 Append one frame at the given simulation time. Every selected field gains one
 frame's worth of data, appended to a dataset that already exists; the source
-data is read directly from the workspace's flat global arrays. Increments
-`writer.frame_counter` and accumulates the write wall clock.
+data is read directly from the workspace's flat global arrays. The VTKHDF
+index then gains the frame's entries and the file is flushed, so the store on
+disk is complete and readable after every frame — specs/data-handling/io.md
+§Crash safety. Increments `writer.frame_counter` and accumulates the write wall
+clock.
 """
 function write_frame!(
     writer::SimulationWriter{T}, simulation_time::Real,
@@ -524,6 +594,8 @@ function write_frame!(
         writer.flat_fields, workspace, writer.phase_state_buffer, frame,
         Val(length(writer.flat_fields)),
     )
+    _append_vtkhdf_index!(writer.bookkeeping, frame)
+    flush(writer.store)
 
     writer.write_wall_clock_ns += time_ns() - start_ns
     return nothing
@@ -532,47 +604,11 @@ end
 """
     close(writer::SimulationWriter) -> Nothing
 
-Emit the `Steps` offset tables — every entry of which is a function of the
-frame count — and close the underlying HDF5 file. Idempotent.
+Close the underlying HDF5 file. The index is already complete — every frame
+appends its own entries — so closing finalises nothing. Idempotent.
 """
 function Base.close(writer::SimulationWriter)
-    if HDF5.isopen(writer.store)
-        _finalise_vtkhdf!(writer.bookkeeping, writer.frame_counter)
-        HDF5.close(writer.store)
-    end
-    return nothing
-end
-
-_finalise_vtkhdf!(::Nothing, _n_frames::Int) = nothing
-function _finalise_vtkhdf!(bookkeeping::VTKHDFBookkeeping, n_frames::Int)
-    n_blobs = bookkeeping.n_blobs
-    frame_index = collect(Int64, 0:(n_frames - 1))
-    point_offsets = frame_index .* n_blobs
-
-    HDF5.attributes(bookkeeping.steps)["NSteps"] = Int64(n_frames)
-    bookkeeping.steps["PartOffsets"] = frame_index
-    bookkeeping.steps["NumberOfParts"] = ones(Int64, n_frames)
-    bookkeeping.steps["PointOffsets"] = point_offsets
-    # Julia `(4, n_frames)` presents on disk as `(NSteps, NTopologies)`. Zero
-    # throughout: the topology is static, so every step reads it from the start.
-    bookkeeping.steps["CellOffsets"] =
-        zeros(Int64, length(_VTKHDF_TOPOLOGIES), n_frames)
-    bookkeeping.steps["ConnectivityIdOffsets"] =
-        zeros(Int64, length(_VTKHDF_TOPOLOGIES), n_frames)
-
-    bookkeeping.root["NumberOfPoints"] = fill(Int64(n_blobs), n_frames)
-    for name in _VTKHDF_TOPOLOGIES
-        count = name == "Vertices" ? Int64(n_blobs) : zero(Int64)
-        bookkeeping.root[name]["NumberOfCells"] = fill(count, n_frames)
-        bookkeeping.root[name]["NumberOfConnectivityIds"] = fill(count, n_frames)
-    end
-
-    for name in bookkeeping.streamed_point_data
-        bookkeeping.point_data_offsets[name] = point_offsets
-    end
-    for name in bookkeeping.static_point_data
-        bookkeeping.point_data_offsets[name] = zeros(Int64, n_frames)
-    end
+    HDF5.isopen(writer.store) && HDF5.close(writer.store)
     return nothing
 end
 

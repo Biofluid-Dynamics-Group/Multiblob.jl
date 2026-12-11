@@ -1,5 +1,6 @@
 using Test
 using HDF5
+using LinearAlgebra
 using StaticArrays
 using Multiblob
 
@@ -498,9 +499,11 @@ const _VTKHDF_NAME = "simulation.vtkhdf"
     @testset "write_frame! per-frame allocation budget" begin
         # The VTKHDF layout creates every dataset once at construction, so a
         # frame is a pure extend-and-assign: the only expected allocation is
-        # the handles libhdf5/HDF5.jl build for dataspace selection. Pin the
-        # ceiling so a layout change that reintroduces per-frame dataset
-        # creation flips RED — specs/data-handling/io.md §Performance.
+        # the handles libhdf5/HDF5.jl build for dataspace selection, about
+        # 670 B per append. This configuration appends 7 data and 19 index
+        # entries per frame (measured median 17.4 KB). Pin the ceiling so a
+        # layout change that reintroduces per-frame dataset creation flips
+        # RED — specs/data-handling/io.md §Performance.
         base_directory = mktempdir()
         config = IOConfig(
             "alloc_budget";
@@ -524,7 +527,7 @@ const _VTKHDF_NAME = "simulation.vtkhdf"
         end
         close(writer)
         median_bytes = sort(allocations)[length(allocations) ÷ 2 + 1]
-        @test median_bytes <= 8000
+        @test median_bytes <= 24000
     end
 
     @testset "Store uses a ParaView-compatible (oldest) HDF5 format version" begin
@@ -599,7 +602,7 @@ const _VTKHDF_NAME = "simulation.vtkhdf"
             output_directory = base_directory, stride = 1,
             fields = (
                 :blob_positions, :blob_velocities, :blob_forces,
-                :phase_state, :generalised_forces,
+                :phase_state, :phase_velocities, :generalised_forces,
             ),
         )
         bodies, workspace = _build_multibody_io_workspace(T)
@@ -627,6 +630,8 @@ const _VTKHDF_NAME = "simulation.vtkhdf"
             @test all(read(file["blob_positions"])[:, :, 2] .≈ T(2))
             @test all(read(file["blob_forces"])[:, :, 3] .≈ T(30))
             @test size(file["generalised_forces"]) ==
+                (workspace.total_phase_dof_count, n_frames)
+            @test size(file["phase_velocities"]) ==
                 (workspace.total_phase_dof_count, n_frames)
             @test size(file["phase_state"], 2) == n_frames
 
@@ -664,6 +669,7 @@ const _VTKHDF_NAME = "simulation.vtkhdf"
             @test "blob_positions" in keys(file)
             @test !("blob_velocities" in keys(file))
             @test !("phase_state" in keys(file))
+            @test !("phase_velocities" in keys(file))
             @test !("generalised_forces" in keys(file))
         end
     end
@@ -680,5 +686,119 @@ const _VTKHDF_NAME = "simulation.vtkhdf"
         write_frame!(writer, T(0))
         close(writer)
         @test close(writer) === nothing
+    end
+
+    @testset "Every frame leaves a complete index on disk (crash safety)" begin
+        # A killed run never reaches `close`. A copy of the store taken between
+        # frames is exactly what a kill would leave on disk, so every Steps
+        # table and NumberOf* count must already cover every written frame —
+        # specs/data-handling/io.md §Crash safety.
+        base_directory = mktempdir()
+        config = IOConfig(
+            "crash_safe";
+            output_directory = base_directory, stride = 1,
+            fields = (:blob_positions, :blob_forces),
+        )
+        _, workspace = _build_io_test_workspace(T)
+        n = workspace.n_blobs
+        writer = SimulationWriter(config, workspace)
+        for k in 1:3
+            write_frame!(writer, T(k))
+        end
+        snapshot = joinpath(base_directory, "snapshot.vtkhdf")
+        cp(joinpath(base_directory, "crash_safe", _VTKHDF_NAME), snapshot)
+
+        table(group, name) = haskey(group, name) ? read(group[name]) : nothing
+        HDF5.h5open(snapshot, "r") do file
+            root = file["VTKHDF"]
+            steps = root["Steps"]
+            attributes = HDF5.attributes(steps)
+            @test haskey(attributes, "NSteps") && read(attributes["NSteps"]) == 3
+            @test table(steps, "Values") == T[1, 2, 3]
+            @test table(steps, "PartOffsets") == [0, 1, 2]
+            @test table(steps, "NumberOfParts") == [1, 1, 1]
+            @test table(steps, "PointOffsets") == [0, n, 2n]
+            @test table(steps, "CellOffsets") == zeros(Int64, 4, 3)
+            @test table(steps, "ConnectivityIdOffsets") == zeros(Int64, 4, 3)
+            @test table(root, "NumberOfPoints") == [n, n, n]
+            for name in ("Vertices", "Lines", "Polygons", "Strips")
+                count = name == "Vertices" ? n : 0
+                @test table(root[name], "NumberOfCells") == fill(count, 3)
+                @test table(root[name], "NumberOfConnectivityIds") == fill(count, 3)
+            end
+            offsets = steps["PointDataOffsets"]
+            @test table(offsets, "blob_forces") == [0, n, 2n]
+            @test table(offsets, "body_id") == [0, 0, 0]
+        end
+        close(writer)
+    end
+end
+
+# A free sphere with one velocity-prescribed (k-type) DOF and five
+# force-prescribed (u-type) DOFs, one of them a torque, so both halves of ψ̇
+# are non-trivial and the sphere spins.
+function _mixed_dof_sphere(::Type{T}) where {T<:AbstractFloat}
+    zero_force = PrescribedGeneralisedForce(ConstantSource(zero(T)))
+    return RigidSphere(
+        42, T(0.6) * sqrt(T(42)), SVector{3,T}(0, 0, 0), Orientation{T}(),
+        (
+            PrescribedPhaseVelocity(ConstantSource(T(0.5))),     # V_x
+            PrescribedGeneralisedForce(ConstantSource(T(10))),   # F_y
+            zero_force, zero_force, zero_force,
+            PrescribedGeneralisedForce(ConstantSource(T(100))),  # τ_z
+        ),
+    )
+end
+
+function _run_mixed_dof_sphere(::Type{T}, name, fields) where {T<:AbstractFloat}
+    base_directory = mktempdir()
+    sphere = _mixed_dof_sphere(T)
+    simulation = Simulation(
+        PhysicsConfig(bodies = (sphere,), domain = FreeSpace()),
+        SolverConfig{T}(gmres_reltol = T(1e-10)),
+        TimeConfig(ExplicitEulerIntegrator(), T(0.1)),
+        IOConfig(name; output_directory = base_directory, stride = 1, fields = fields),
+    )
+    run!(simulation, T(0.3); show_progress = false)
+    return simulation, sphere, joinpath(base_directory, name)
+end
+
+@testset "Recorded velocities" begin
+    T = Float64
+
+    @testset "blob_velocities records the blob velocities Kψ̇ of the solution" begin
+        # The last frame is written right after the last solve, so the solved
+        # ψ̇ and the body state still in memory describe that frame. For a rigid
+        # body Kψ̇ gives every blob V + ω × (x - x₀).
+        simulation, sphere, run_directory = _run_mixed_dof_sphere(
+            T, "kinematic_velocities", (:blob_positions, :blob_velocities),
+        )
+        phase_velocity_u = simulation.workspace.phase_velocity_u
+        V = SVector{3,T}(0.5, phase_velocity_u[1], phase_velocity_u[2])
+        ω = SVector{3,T}(phase_velocity_u[3], phase_velocity_u[4], phase_velocity_u[5])
+        @test norm(ω) > 1e-2                     # the torque really spins it
+
+        recorded, positions = SimulationRun(run_directory) do run
+            read_blob_field(run, :velocities), read_blob_field(run, :positions)
+        end
+        last_frame = size(recorded, 3)
+        expected = similar(recorded, 3, size(recorded, 2))
+        for blob in axes(expected, 2)
+            arm = SVector{3,T}(positions[:, blob, last_frame]) - sphere.centre_position
+            expected[:, blob] = V + cross(ω, arm)
+        end
+        @test isapprox(recorded[:, :, last_frame], expected; rtol = 1e-12)
+    end
+
+    @testset "phase_velocities records the solution's ψ̇" begin
+        simulation, _, run_directory = _run_mixed_dof_sphere(
+            T, "phase_velocities", (:phase_state, :phase_velocities),
+        )
+        recorded = SimulationRun(run_directory) do run
+            read_phase_velocities(run; body = 1)
+        end
+        @test size(recorded) == (6, 4)           # initial frame + three steps
+        @test all(recorded[1, :] .== T(0.5))     # k-type row: the prescription
+        @test recorded[2:6, end] == simulation.workspace.phase_velocity_u
     end
 end

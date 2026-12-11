@@ -155,13 +155,17 @@ current-step phase velocity is then copied into the integrator's history
 buffer so that the next call has access to $\boldsymbol{\Omega}^{0}$ /
 $\boldsymbol{v}^{0}$ as $\dot{\boldsymbol{\psi}}^{n-1}$.
 
+The bootstrap is tracked **per body**. One integrator advances every body of
+a simulation, with one `step!` call per body per timestep, so each body
+bootstraps on its own first call.
+
 ## Variable Step Size
 
 The blending coefficients $(3/2, -1/2)$ assume a constant timestep. Under
 variable $\Delta t$ the AB2 history is stale and the order drops. The
 integrator therefore exposes a `restart_history!` operation that the
 top-level driver may call when $\Delta t$ changes (e.g. final truncated
-step in `run!`); the next call then bootstraps as Euler again.
+step in `run!`); each body's next call then bootstraps as Euler again.
 
 ## Interface Role
 

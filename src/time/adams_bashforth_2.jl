@@ -16,19 +16,21 @@ in the spec).
 Fields:
 - previous_phase_velocity: per-body history of the previous-step phase velocity.
 - effective_phase_velocity: per-body scratch buffer for the blended velocity.
-- steps_taken: counter; the first call (steps_taken == 0) bootstraps as Euler.
+- has_history: per-body flag; a body whose flag is `false` bootstraps as Euler.
+  It is per body because `step!` runs once per body per timestep, so a shared
+  counter would let only the first body bootstrap.
 
 `HistoryStorage` is the concrete container type for the per-body history;
 defaulting to `Vector{Vector{T}}` keeps storage variable-sized across
 heterogeneous bodies while remaining type-stable inside `step!` (the inner
 buffer type is `Vector{T}`).
 """
-mutable struct AdamsBashforth2Integrator{
+struct AdamsBashforth2Integrator{
     T<:AbstractFloat, HistoryStorage
 } <: AbstractTimeIntegrator
     previous_phase_velocity::HistoryStorage
     effective_phase_velocity::HistoryStorage
-    steps_taken::Int
+    has_history::Vector{Bool}
 end
 
 """
@@ -37,8 +39,8 @@ end
 
 Construct an AB2 integrator sized for `bodies`. Each body gets two
 preallocated `Vector{T}` buffers (history + effective-velocity scratch),
-each of length `phase_dof_count(body)`. `steps_taken` starts at zero so the
-first call to `step!` bootstraps as explicit Euler.
+each of length `phase_dof_count(body)`. No body has a history yet, so each
+body's first `step!` bootstraps as explicit Euler.
 """
 function AdamsBashforth2Integrator(
     bodies::Tuple, ::Type{T}=Float64
@@ -46,19 +48,19 @@ function AdamsBashforth2Integrator(
     previous_phase_velocity = [zeros(T, phase_dof_count(body)) for body in bodies]
     effective_phase_velocity = [zeros(T, phase_dof_count(body)) for body in bodies]
     return AdamsBashforth2Integrator{T,Vector{Vector{T}}}(
-        previous_phase_velocity, effective_phase_velocity, 0
+        previous_phase_velocity, effective_phase_velocity, fill(false, length(bodies))
     )
 end
 
 """
     restart_history!(integrator::AdamsBashforth2Integrator) -> Nothing
 
-Reset the bootstrap counter so the next `step!` call uses explicit Euler. Use
-this when the timestep size changes (the AB2 (3/2, -1/2) coefficients assume
-constant dt).
+Discard every body's history so each body's next `step!` uses explicit Euler.
+Use this when the timestep size changes (the AB2 (3/2, -1/2) coefficients
+assume constant dt).
 """
 function restart_history!(integrator::AdamsBashforth2Integrator)
-    integrator.steps_taken = 0
+    fill!(integrator.has_history, false)
     return nothing
 end
 
@@ -73,7 +75,8 @@ end
 
 Advance `body` by one AB2 step.
 
-On the bootstrap call (`integrator.steps_taken == 0`) this is explicit Euler:
+On the body's bootstrap call (no history yet, or none since
+`restart_history!`) this is explicit Euler:
 `update_state!(body, phase_velocity, dt)`. On subsequent calls the integrator
 forms the AB2-blended phase velocity
 `(3/2) * phase_velocity - (1/2) * previous_phase_velocity[body_index]`
@@ -91,14 +94,14 @@ function step!(
 ) where {T<:AbstractFloat}
     previous = integrator.previous_phase_velocity[body_index]
     n_dofs = length(previous)
-    if integrator.steps_taken == 0
-        update_state!(body, phase_velocity, dt)
-    else
+    if integrator.has_history[body_index]
         effective = integrator.effective_phase_velocity[body_index]
         @views @. effective = T(3//2) * phase_velocity[1:n_dofs] - T(1//2) * previous
         update_state!(body, effective, dt)
+    else
+        update_state!(body, phase_velocity, dt)
     end
     @views previous .= phase_velocity[1:n_dofs]
-    integrator.steps_taken += 1
+    integrator.has_history[body_index] = true
     return nothing
 end

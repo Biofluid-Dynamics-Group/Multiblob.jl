@@ -70,6 +70,43 @@ end
         @test body_ab2.orientation.qv ≈ body_reference.orientation.qv
     end
 
+    @testset "Every body bootstraps as Euler, also after restart_history!" begin
+        # One integrator advances all bodies, one `step!` call per body per
+        # timestep, so each body's first step (and its first step after a
+        # restart) must be the Euler step — specs/time/adams_bashforth_2.md
+        # §Startup.
+        bodies = (_make_rigid_body(T), _make_rigid_body(T))
+        references = (_make_rigid_body(T), _make_rigid_body(T))
+        integrator = AdamsBashforth2Integrator(bodies, T)
+        dt = T(0.1)
+
+        function euler_step_everywhere!(velocities)
+            for index in 1:2
+                step!(integrator, bodies[index], index, velocities[index], dt)
+                update_state!(references[index], velocities[index], dt)
+            end
+        end
+        function matches_reference(index)
+            body, reference = bodies[index], references[index]
+            return body.centre_position == reference.centre_position &&
+                body.orientation.q0 == reference.orientation.q0 &&
+                body.orientation.qv == reference.orientation.qv
+        end
+
+        euler_step_everywhere!((
+            T[0.5, 0.2, -0.1, 0.0, 0.0, 0.3], T[-0.3, 0.4, 0.2, 0.1, 0.0, -0.2],
+        ))
+        @test matches_reference(1)
+        @test matches_reference(2)
+
+        restart_history!(integrator)
+        euler_step_everywhere!((
+            T[0.1, -0.6, 0.3, 0.2, 0.1, 0.0], T[0.7, 0.0, -0.5, 0.0, 0.3, 0.1],
+        ))
+        @test matches_reference(1)
+        @test matches_reference(2)
+    end
+
     @testset "O(dt^2) convergence on time-varying Stokes drag" begin
         # Linearly time-varying force F_x(t) = t produces v(t) = M_blob * t and
         # x(t) = M_blob * t^2 / 2 (translational mobility of an isotropic sphere

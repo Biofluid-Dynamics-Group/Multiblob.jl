@@ -86,6 +86,11 @@ bodies' element type:
 | `FreeSpace()` | `RPYMobility{T}()` | [mobility/free_space_rpy.md](../mobility/free_space_rpy.md) |
 | `HalfSpace()` | `RPBMobility{T}()` | [mobility/half_space_rpb.md](../mobility/half_space_rpb.md) |
 
+For the run file, a domain reports `parameters(domain)`
+([io.md](../data-handling/io.md) §Settings): `FreeSpace()` gives
+`"name" => "free space"`; `HalfSpace()` gives `"name" => "half space"` and
+`"wall" => "no-slip plane at z = 0; fluid in z > 0"`.
+
 Users never name the mobility type directly under this path. Future
 domains (periodic boxes, FCM-style fast methods) will extend the
 dispatch table without touching the public API — this is the single
@@ -121,6 +126,11 @@ GMRES tolerances and limits.
 - `gmres_abstol::T` (default `0`)
 - `gmres_maxiter::Int` (default `200`)
 - `gmres_restart::Int` (default `50`)
+
+For the run file it reports `parameters(solver)`: `"method" => "GMRES"`,
+`"preconditioner" => "none"`, and its four settings under plain names:
+`"relative_tolerance"`, `"absolute_tolerance"`, `"max_iterations"` and
+`"restart"`.
 
 ### `TimeConfig{IntegratorT,T}`
 

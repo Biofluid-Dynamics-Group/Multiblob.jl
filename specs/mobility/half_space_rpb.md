@@ -71,6 +71,12 @@ It does not cover:
 - the analytical RPB kernel itself — see [theory/mobility/rpb.md](../../theory/mobility/rpb.md),
 - periodic domains.
 
+## Reported Settings
+
+For the run file the mobility reports `"method" => "Rotne-Prager-Blake"` and
+`"blob_radius" => 1` ([abstract_mobility.md](abstract_mobility.md) §Interface).
+The wall's position is reported by the domain, `HalfSpace`.
+
 ## Spatial Role
 
 Identical to free-space RPY: the RPB action depends only on the current spatial configuration. Body hierarchy is already resolved into the global spatial position array before the mobility action is called. The wall position is fixed structurally by the type (`HalfSpace` is a singleton) — it is not carried as runtime data and does not appear in the function signature.

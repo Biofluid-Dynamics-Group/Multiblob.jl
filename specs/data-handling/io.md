@@ -278,11 +278,15 @@ datasets under `/blobs`, with the same names and shapes.
 The domain, the mobility, the saddle-point solver configuration and the time
 integrator each report their own settings through one function,
 `parameters(component) -> Dict{String, Any}`, the way bodies report
-`body_parameters`: a `"method"` entry and every setting that changes the
-result, e.g. `"preconditioner"` and the tolerances for a solver. The writer
-stores what they report as attributes, so a user-supplied mobility, solver or
-preconditioner is recorded without changing the writer. A component that does
-not implement the function is recorded by its type name.
+`body_parameters`. A domain is physics, not a method: it reports its `"name"`
+and where its walls are. The other components report their `"method"` and every
+setting that changes the result, e.g. `"preconditioner"` and the tolerances for
+a solver. Values are strings, numbers or vectors of numbers, which every reader
+parses natively. The writer stores what they report as attributes, so a
+user-supplied domain, mobility, solver or preconditioner is recorded without
+changing the writer. A component that does not implement the function is
+recorded by its type name, as its `"name"` or `"method"`. Each component's spec
+lists what it reports.
 
 ### Diagnostics
 

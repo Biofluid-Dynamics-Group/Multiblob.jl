@@ -23,6 +23,11 @@ It does not cover:
 - periodic domains,
 - wall-bounded domains
 
+## Reported Settings
+
+For the run file the mobility reports `"method" => "Rotne-Prager-Yamakawa"` and
+`"blob_radius" => 1` ([abstract_mobility.md](abstract_mobility.md) §Interface).
+
 ## Spatial Role
 
 The RPY action depends only on the current spatial configuration. It does not depend on body-local material descriptions directly. Any body hierarchy or material geometry has already been resolved into the global spatial position array before the mobility action is called. This is an important architectural point: the mobility kernel acts on spatial blob data only.

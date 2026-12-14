@@ -1,351 +1,596 @@
-# Data I/O
+# Simulation Data: the Run File
 
-This specification defines the output format and output policy for simulation data.
+This specification defines what a simulation writes, where it writes it, and how
+the result is read.
 
 ## Purpose
 
-The I/O layer records simulation state for analysis, debugging, and visualisation without changing the internal architecture of the solver. It has three obligations, in priority order:
+A simulation is a dynamical system, so its data are functions of time: each
+body's phase state, phase velocity and generalised force, and each blob's
+position, velocity and force. The output has four obligations:
 
-1. **It must not become the bottleneck.** Simulations scale out to many bodies and long runs, and the mobility operator is expected to move to a GPU backend. Writing must stay a bounded fraction of step cost, allocation-free on the data path, and free of per-frame file or dataset creation.
-2. **The data must be manipulable.** A run must be easy to analyse afterwards from Julia, Python, or MATLAB, without the reader needing to know the solver's internal index arithmetic.
-3. **It must render in ParaView.** Every blob visible as a sphere or marker, colourable by its own velocity or force, and maskable by the body it belongs to.
+1. **It must not slow the simulation down.** Writing stays a small fraction of
+   a step, and the time spent writing is recorded.
+2. **Any language reads it.** Julia, Python (`h5py`) and MATLAB read one body's
+   $\psi(t)$ in a few lines. Names, spaces and parameters are stored in the file
+   as plain values: no string parsing, no Julia required.
+3. **ParaView opens it directly.** Every blob can be drawn, coloured by its
+   velocity, its force or its body's phase, and selected by body.
+4. **It records what was simulated.** Physical and numerical settings, every
+   body's parameters and prescriptions, the package version and the run's
+   history are in the run directory, and a run killed by a time limit can be
+   resumed.
 
-A single format satisfies all three: **VTKHDF**.
+## Definitions
 
-## File format: VTKHDF
+- **Step**: one time step of the integrator, of size `dt`.
+- **Frame**: one saved snapshot at one simulation time.
+- **Stride**: the number of steps between frames (stride 4 saves every 4th step).
+- **Blob stride**: the number of steps between frames that also save the blob
+  fields. It is a multiple of the stride, so every blob frame is also a frame.
+- **Body series**: the per-body time series: phase state $\boldsymbol{\psi}$,
+  phase velocity $\dot{\boldsymbol{\psi}}$, active generalised force
+  $\boldsymbol{Q}$.
+- **Blob fields**: per-blob position, velocity and force.
+- **Phase variable**: one named part of a body's phase state together with the
+  space it lives in ([phase_variables.md](../bodies/phase_variables.md)), e.g. a
+  cilium's `phase` (an angle of period $2\pi$), a rigid body's `position`
+  ($\mathbb{R}^3$) and `orientation` (a unit quaternion).
+- **Unwrapped angle**: an angle stored as a real number that keeps counting past
+  its period, so differences and rates stay smooth. Its point on the circle is
+  the value modulo the period.
+- **Group, member**: a set of bodies whose body series share one array; each body
+  in it is a member.
+- **Run file**: `simulation.vtkhdf`, the one HDF5 file a run writes.
+- **ParaView part**: the `/VTKHDF` group of the run file, in the layout ParaView
+  reads.
+- **Colouring array**: a value derived only for colouring in ParaView. It is
+  labelled as such and never read back as data.
+- **Attribute, dataset**: an HDF5 attribute is a small named value attached to a
+  group or dataset; a dataset is an array that can be read in part.
+- **Hard link**: a second name for the same HDF5 dataset. Nothing is copied.
+- **Batch**: frames held in memory and written to the file together.
+- **Launch**: one start of the program on a run — the first start, then each
+  resume after a kill.
 
-VTKHDF is an HDF5 layout that ParaView reads natively. It is a documented arrangement of plain HDF5 groups and datasets, so it is written with `HDF5.jl` alone — no VTK dependency, and no XML.
-
-This resolves what used to be a genuine conflict. Earlier revisions of this specification carried three parallel outputs: HDF5 for storage, XDMF to describe it to ParaView, and a `WriteVTK` `.pvd`/`.vtp` series because ParaView 6.1.0's XDMF reader is unreliable. The `.vtp` series wrote one whole XML file per frame from inside the simulation loop. All three are retired; see [Retired formats](#retired-formats).
-
-### One file, all timesteps
-
-Classical VTK XML practice is one file per timestep plus a `.pvd` collection. VTKHDF's transient support (VTK 9.3 / ParaView 5.12) instead flattens every timestep into single growing datasets and records read offsets in a `Steps` group. ParaView's `VTKHDFReader` also supports a file-series mode — *"if more than one file is specified, the reader will switch to file series mode and provide one file per time step"* — which this project deliberately declines.
-
-Single-file transient is the whole point: the runtime writer performs a **plain append into pre-existing datasets**, with no file creation, no dataset creation, and no XML serialisation per frame.
-
-### Canonical, not exported
-
-The VTKHDF file is the *canonical* store, not a rendering copy. Its `Points` dataset doubles as the analysis array (see [On-disk orientation](#on-disk-orientation)), so ParaView support costs no duplicated bytes and no post-processing step. Data that has no place in a point cloud — phase state, generalised forces, per-body metadata — lives in a sibling root group that the reader ignores.
-
-## Run directory layout
+## Run Directory
 
 ```text
 {output_directory}/{simulation_name}/
-├── simulation.vtkhdf          canonical store (this document)
-├── metadata.toml              run/physics/time/io/solver record, written at run start
-├── summary.toml               totals and averages, written at run end
-├── log.csv                    optional per-step CSV (StepLogger.log_csv_path)
+├── simulation.vtkhdf   the run file (this document)
+├── metadata.toml       copy of the run file's settings, for reading by eye
+├── summary.toml        copy of the run summary, for reading by eye
 └── prescriptions/
-    └── body_<i>.h5            one per body, written before the first timestep
+    └── body_<i>.h5     what drove body i (prescriptions.md), one file per body
 ```
 
-`export_hdf5` optionally adds `simulation.h5` — see [Plain-array export](#plain-array-export).
+`metadata.toml` and `summary.toml` are written from the same values as the run
+file and are never read back. The prescription files stay one per body until
+composite bodies make bodies numerous; they then move into the run file
+([prescriptions.md](prescriptions.md) §Run-Start Record).
 
-## Output configuration
+## Output Configuration
 
-Output is controlled by `IOConfig`, which is plain data: no file handles, no allocations. The runtime resource — the open file and its dataset handles — lives on the writer.
-
-`IOConfig` specifies the run name and output directory, the save stride, whether an existing run directory may be reused, and which optional fields to write. The selectable fields are:
+`IOConfig` is plain data — no file handles. The open file lives on the writer.
 
 ```julia
-const ALLOWED_IO_FIELDS = (
-    :phase_state, :phase_velocities, :blob_positions, :blob_velocities,
-    :blob_forces, :blob_phase, :generalised_forces,
+IOConfig(
+    simulation_name;
+    output_directory = "./data",
+    stride = 1,
+    blob_stride = stride,
+    exclude = (),
+    existing = :error,
 )
 ```
 
-A frame is written every `stride` completed timesteps, plus one frame at run start before the first step.
+- `stride` — steps between frames.
+- `blob_stride` — steps between blob frames; a positive multiple of `stride`.
+- `exclude` — optional parts to leave out, any of `:phase_velocities`,
+  `:generalised_forces`, `:blob_positions`, `:blob_velocities`, `:blob_forces`,
+  `:colouring`. The phase state, `time` and `step` are always written: replay
+  and resume need them.
+- `existing` — what to do when the run directory exists: `:error`; `:replace`,
+  which deletes the directory and starts again; or `:resume`, which continues
+  the run in it (§Resume).
 
-The two velocity fields are the solution's motion, not solver internals. `:phase_velocities` is the phase velocity $\dot{\boldsymbol{\psi}}$: prescribed on k-type rows, solved on u-type rows. `:blob_velocities` is the physical velocity of every blob, $\mathbf{U} = \mathbf{K}\dot{\boldsymbol{\psi}}$, which equals $\mathbf{M}\mathbf{\Lambda}$ to the solver tolerance ([simulation_loop.md](../solver/simulation_loop.md) §7).
+The constructor throws `ArgumentError` for a stride below 1, a blob stride that
+is not a multiple of the stride, an unknown name in `exclude`, an unknown
+`existing`, and a `simulation_name` that is empty, contains a path separator, or
+is `.` or `..` — the last because `:replace` deletes the run directory.
 
-## Canonical store: `simulation.vtkhdf`
+## The Run File
 
-### On-disk orientation
+### Array order
 
-Julia is column-major; libhdf5 stores rows-fast and `HDF5.jl` does not transpose. **Every multidimensional shape in this specification is stated in Julia dims, and presents to VTK, Python, and MATLAB reversed.**
+Julia stores arrays column-major; HDF5 stores them row-major, and `HDF5.jl` does
+not transpose. Every shape in this document is Julia's. Python sees it reversed;
+MATLAB sees it as Julia does. `phase_state` of shape $(n, M, T)$ reads in `h5py`
+as $(T, M, n)$.
 
-| Julia dims | on disk / what VTK sees |
-|---|---|
-| $(3, N \cdot T)$ | $(N \cdot T, 3)$ — the canonical list-of-3D-points layout |
-| $(4, T)$ | $(T, 4)$ — `(NSteps, NTopologies)` |
-
-This reversal is the most error-prone part of the writer and is asserted directly in the test suite by reading shapes back, not inferred.
-
-Because the blob count $N$ is constant in time, the concatenated `Points` dataset *is* the analysis array under a reshape:
-
-```julia
-reshape(points, 3, N, T)                     # Julia:  (3, N, T)
-```
-```python
-f['VTKHDF/Points'][:].reshape(T, N, 3)       # Python: (T, N, 3)
-```
-
-### Schema
-
-With $N$ = `n_blobs` and $T$ = number of saved frames:
+### Layout
 
 ```text
-/VTKHDF                      @Version = Int64[2,0]
-                             @Type    = "PolyData"  (fixed-length ASCII)
-  NumberOfPoints             (T,)      Int64   N, appended per frame
-  Points                     (3, N*T)  T       appended per frame
-  Vertices/                                    one Verts cell per blob
-    NumberOfCells            (T,)      Int64   N, appended per frame
-    NumberOfConnectivityIds  (T,)      Int64   N, appended per frame
-    Offsets                  (N+1,)    Int64   0:N       written once
-    Connectivity             (N,)      Int64   0:N-1     written once
-  Lines/ Polygons/ Strips/                     mandatory, empty
-    NumberOfCells            (T,)      Int64   zeros
-    NumberOfConnectivityIds  (T,)      Int64   zeros
-    Offsets                  (1,)      Int64   [0]       written once
-    Connectivity             (0,)      Int64             written once
-  PointData/
-    blob_velocities          (3, N*T)  T       per frame, if selected
-    blob_forces              (3, N*T)  T       per frame, if selected
-    blob_phase               (N*T,)    T       per frame, if selected
-    body_id                  (N,)      Int32   STATIC, written once
-  Steps/                     @NSteps = T
-    Values                   (T,)      T       simulation times
-    PartOffsets              (T,)      Int64   0, 1, 2, …
-    NumberOfParts            (T,)      Int64   ones
-    PointOffsets             (T,)      Int64   (step-1)*N
-    CellOffsets              (4, T)    Int64   zeros
-    ConnectivityIdOffsets    (4, T)    Int64   zeros
-    PointDataOffsets/
-      blob_velocities        (T,)      Int64   (step-1)*N
-      blob_forces            (T,)      Int64   (step-1)*N
-      blob_phase             (T,)      Int64   (step-1)*N
-      body_id                (T,)      Int64   zeros
-
-/multiblob                   @n_bodies @n_blobs @schema_version
-  time                       (T,)      T
-  phase_state                (Σ nᵢ, T) T       if :phase_state selected
-  phase_velocities           (Σ dᵢ, T) T       if :phase_velocities selected
-  generalised_forces         (Σ dᵢ, T) T       if :generalised_forces selected
-  bodies/
-    body_<i>                 @kind @parameters @blob_first @blob_last
-                             @phase_state_first @phase_state_count
-                             @generalised_force_first @phase_dof_count
+/
+  time    (T,)  Float64      time of each frame
+  step    (T,)  Int64        step number of each frame
+  run/          @name @run_id @status @created @finished @script
+    launches/   started_at, first_frame, t_end, status,
+                julia_version, multiblob_version          one entry per launch
+  physics/      @viscosity @units
+    domain/     what the domain reports (§Settings)
+  numerics/     @float_type
+    mobility/             what the mobility reports
+    saddle_point_solver/  what the solver configuration reports
+    time_integrator/      what the integrator reports, plus @dt @initial_time
+  output/       @stride @blob_stride @excluded
+  bodies/       @n_bodies @n_blobs
+    body_group  (n_bodies,)  String   group of each body, PhysicsConfig order
+    body_member (n_bodies,)  Int64    its member index inside that group
+    <group>/    @body_type @phase_state_names @phase_dof_names
+      variables/<name>/                    one per phase variable
+      phase_state                    (n_state, M, T)
+      phase_velocities               (n_dof, M, T)     excludable
+      generalised_forces             (n_dof, M, T)     excludable
+      previous_step_phase_velocities (n_dof, M, T)     integrators with history
+      dof_prescription               (n_dof, M)  String
+      body_index, blob_first, blob_count   (M,)  Int64
+      parameters/<key>               (…, M)
+  diagnostics/  steps, solver_iterations, solver_residual_max,
+                mobility_seconds, step_seconds, write_seconds        (T,)
+  blobs/        hard links into /VTKHDF: time, positions, velocities,
+                forces, body_index
+/VTKHDF         the ParaView part, one entry per blob frame (§ParaView Part)
 ```
 
-**All four topology groups are mandatory** for `PolyData` even when empty; the reader errors on a missing group. Only `Vertices` is populated, giving one `Verts` cell per blob — a point cloud.
+### Frames and time
 
-### Static-array reuse
+A frame is written at the start of a run (step 0), every `stride` steps, and at
+the end of `run!` when the last step was not on the stride. `time` and `step`
+hold one entry per frame, and the number of frames is `length(time)`. After a
+kill, other datasets can hold one batch more than `time` (§Crash Safety);
+readers use `length(time)`.
 
-VTKHDF addresses arrays through the offsets in `Steps`, so an array written **once** and referenced with offset `0` at every step is valid and is re-read for each timestep. Connectivity and `body_id` exploit this: they are written at construction and never touched again.
+### Bodies and groups
 
-This is what keeps the per-frame cost proportional to the data that actually changes. It is verified in the test suite by reading `body_id` back at several timesteps and asserting it is unchanged and correct.
+Body $b$ (in the order of `PhysicsConfig.bodies`) is member `body_member[b]` of
+the group named `body_group[b]`. A group's body series are arrays with one
+column per member, so its members must have the same body type and the same
+phase variables; the writer checks this when it is built.
+
+The writer does not decide the groups. It takes a **group table** from the body
+model — a list of (group name, member bodies) entries in which every body
+appears exactly once:
+
+- **Today**, without composite bodies, every body is its own group, named
+  `body_1`, `body_2`, … in PhysicsConfig order.
+- **Composite bodies** (roadmap) will supply nested names. A composite's parent
+  and children have different phase variables, so each kind of part is its own
+  group, side by side under the composite's name:
+
+  ```text
+  bodies/ciliate_1/cell     1 member:    position, orientation
+  bodies/ciliate_1/cilia    300 members: phase
+  bodies/ciliate_2/cell     1 member:    position, orientation
+  bodies/ciliate_2/cilia    300 members: phase
+  ```
+
+  The file layout does not change; only the table does.
+
+The writer copies each group's values every frame, so the file does not depend
+on how the solver stores its bodies.
+
+Per group:
+
+- `@body_type` — the Julia type name of the members.
+- `variables/<name>/` — one subgroup per phase variable, in the body's order:
+  `@space` (`"euclidean"`, `"circle"` or `"unit_quaternion"`), `@period`
+  (circles only), `@state_rows` and `@dof_rows` (first and last row, 1-based),
+  `@state_names` and `@dof_names`. `@phase_state_names` and `@phase_dof_names`
+  on the group list every row's name.
+- `phase_state` — $\boldsymbol{\psi}$ as the body packs it
+  ([body.md](../bodies/body.md) §Phase State Packing). Angles are unwrapped.
+- `phase_velocities` — $\dot{\boldsymbol{\psi}}$ of the solution at the frame's
+  time: the prescribed value on DOFs whose velocity is prescribed, the solved
+  value elsewhere.
+- `generalised_forces` — the active $\boldsymbol{Q}$: the prescribed value on
+  DOFs whose force is prescribed, the recovered value elsewhere. The elastic part
+  is never stored ([prescriptions.md](prescriptions.md) §Reaction-Force
+  Recovery).
+- `previous_step_phase_velocities` — $\dot{\boldsymbol{\psi}}$ one step before
+  the frame, as the time integrator holds it. Written only for integrators that
+  keep history (Adams–Bashforth 2). `NaN` where the integrator holds none: at
+  the first step, and at a frame produced by a shortened final step, whose
+  history would not match `dt`. Resume reads it (§Resume).
+- `dof_prescription` — `"phase_velocity"` or `"generalised_force"`: which of
+  the two was prescribed on that DOF.
+- `body_index`, `blob_first`, `blob_count` — each member's body index and its
+  blob range in the blob fields.
+- `parameters/<key>` — every key of `body_parameters(body)`, one column per
+  member: a scalar parameter is $(M,)$, a vector of length $L$ is $(L, M)$,
+  strings are string arrays. Datasets rather than attributes, because the run
+  file uses the oldest HDF5 format (§HDF5 Format), where one attribute holds at
+  most 64 KB, and 300 cilia × 48 beat coefficients exceed that.
+
+**Fields over the members.** A group's member axis is a sampled coordinate, and
+its parameters give the coordinate's values. For a row of cilia in one group,
+`phase_state[1, :, :]` is every cilium's phase over time and
+`parameters/base_position[2, :]` is where each cilium stands along the row:
+plotting one against the other gives the kymograph. Until composite bodies
+exist, each cilium is its own group and the kymograph first joins their arrays.
+
+### Blob fields
+
+Blob positions, velocities and forces are written once, inside `/VTKHDF`,
+because ParaView reads them only there and only in its layout: each blob frame's
+$N$ blobs follow the previous frame's, giving shape $(3, N \cdot T_b)$.
+
+The `/blobs` group gives the same datasets plain names through hard links:
+
+| name | same dataset as |
+|---|---|
+| `/blobs/positions` | `/VTKHDF/Points` |
+| `/blobs/velocities` | `/VTKHDF/PointData/velocities` |
+| `/blobs/forces` | `/VTKHDF/PointData/forces` |
+| `/blobs/body_index` | `/VTKHDF/PointData/body_index` |
+| `/blobs/time` | `/VTKHDF/Steps/Values` |
+
+Nothing is copied: `h5py` reports each pair as the same object, and VTK's HDF
+reader returns identical points and arrays at every step of a file carrying
+these links (VTK 9.7.2, 2026-12-13).
+
+Because $N$ is constant in time, one reshape gives the natural array:
+
+```julia
+reshape(read(file["blobs/positions"]), 3, n_blobs, :)        # (3, N, T_b)
+```
+```python
+f["blobs/positions"][:].reshape(-1, n_blobs, 3)              # (T_b, N, 3)
+```
+```matlab
+reshape(h5read(file, '/blobs/positions'), 3, n_blobs, [])    % (3, N, T_b)
+```
+
+with `n_blobs` the attribute of `/bodies`. The velocities are the physical blob
+velocities $\mathbf{U} = \mathbf{K}\dot{\boldsymbol{\psi}}$, equal to
+$\mathbf{M}\mathbf{\Lambda}$ to the solver tolerance
+([simulation_loop.md](../solver/simulation_loop.md) §7); the forces are
+$\mathbf{\Lambda}$.
+
+A blob frame is written at the start of a run, every `blob_stride` steps, and
+at the end of `run!`. Leaving out `:blob_positions` removes the ParaView part,
+since there are no points to draw; any remaining blob fields are then ordinary
+datasets under `/blobs`, with the same names and shapes.
+
+### Settings: run, physics, numerics, output
+
+- `run/` — `@name`; `@run_id`, a random UUID identifying the run;
+  `@status` (`"running"`, then `"completed"` or `"failed: <error>"` — a killed
+  run stays `"running"`); `@created` and `@finished` (UTC, ISO 8601); `@script`,
+  the file name of the Julia script, without its directory.
+- `run/launches/` — one entry per launch, in datasets of equal length:
+  `started_at`, `first_frame`, `t_end`, `status`, `julia_version`,
+  `multiblob_version`.
+- `physics/` — `@viscosity` (1) and `@units`, the nondimensional units of
+  [nondimensionalisation.md](../foundations/nondimensionalisation.md); and
+  `domain/`.
+- `numerics/` — `@float_type`; `mobility/`, `saddle_point_solver/` and
+  `time_integrator/` (the latter also `@dt` and `@initial_time`).
+- `output/` — `@stride`, `@blob_stride`, `@excluded`.
+
+The domain, the mobility, the saddle-point solver configuration and the time
+integrator each report their own settings through one function,
+`component_parameters(component) -> Dict{String, Any}`, the way bodies report
+`body_parameters`: a `"method"` entry and every setting that changes the
+result, e.g. `"preconditioner"` and the tolerances for a solver. The writer
+stores what they report as attributes, so a user-supplied mobility, solver or
+preconditioner is recorded without changing the writer. A component that does
+not implement the function is recorded by its type name.
+
+### Diagnostics
+
+`diagnostics/` holds, per frame, values over the steps since the previous frame:
+`steps`, `solver_iterations` (sum), `solver_residual_max`, `mobility_seconds`,
+`step_seconds` and `write_seconds` (sums). At the first frame the window is
+empty and every value is zero. `write_seconds` is the time spent in the writer,
+so the cost of output is measured in every run.
+
+### Data stays independent of code
+
+The run file describes itself: names, spaces, roles, parameters and settings
+are in it, so any reader — bundled with Multiblob, or written ad hoc from this
+document or from the file itself — needs nothing else. No layout version number
+or source commit is stamped into the file; the package version in
+`run/launches` is the only reference to code.
+
+### HDF5 format
+
+The run file is written with `libver_bounds = (:earliest, v"1.10")`, the
+oldest universally readable on-disk format (superblock version 0). `HDF5_jll`
+follows recent libhdf5 (2.x today), and HDF5's compatibility runs one way only:
+a newer library reads older files, but the older HDF5 bundled with ParaView
+cannot read a newer format. Every feature used here (chunked, extendable
+datasets; hard links) exists in that format. The test suite asserts
+superblock version 0.
+
+## The ParaView Part
+
+`/VTKHDF` is a VTKHDF `PolyData` point cloud ([VTKHDF format
+specification](https://docs.vtk.org/en/latest/vtk_file_formats/vtkhdf_file_format/vtkhdf_specifications.html)),
+one VTK time step per blob frame, with $N$ blobs:
+
+```text
+/VTKHDF                  @Version = Int64[2,0]   @Type = "PolyData" (fixed-length ASCII)
+  NumberOfPoints         (T_b,)     N per blob frame
+  Points                 (3, N·T_b) blob positions
+  Vertices/              one vertex cell per blob
+    NumberOfCells, NumberOfConnectivityIds   (T_b,)
+    Offsets (N+1,) = 0:N, Connectivity (N,) = 0:N-1       written once
+  Lines/ Polygons/ Strips/                   mandatory, empty
+  PointData/
+    velocities           (3, N·T_b)            excludable
+    forces               (3, N·T_b)            excludable
+    body_index           (N,)  Int32           written once
+    <circle variable>    (N·T_b,) Float32      colouring arrays (§Colouring)
+  Steps/                 @NSteps = T_b
+    Values               (T_b,)  blob-frame times
+    PartOffsets, NumberOfParts, PointOffsets             (T_b,)
+    CellOffsets, ConnectivityIdOffsets                   (4, T_b)
+    PointDataOffsets/<array>                             (T_b,)
+```
+
+- **All four topology groups are mandatory**, even when empty; the reader fails
+  on a missing one. Only `Vertices` is populated.
+- **Static arrays are written once.** VTKHDF finds each step's data through the
+  `Steps` offsets, so an array written once and given offset 0 at every step is
+  re-read for each step. Connectivity and `body_index` use this, so a frame
+  costs only the data that changes.
+- **Everything outside `/VTKHDF` is ignored by the reader**, so the analysis
+  groups and the `/blobs` links cost ParaView nothing (checked with VTK 9.7.2).
+- **Every index entry is affine in the blob-frame number** — `PointOffsets` is
+  $(k-1)N$, the cell counts are constant — so the writer computes a batch's
+  index entries rather than storing them.
+
+### Colouring
+
+For every circle variable name among the bodies (a cilium's `phase`, for
+example), the ParaView part carries a colouring array of that name: each blob
+holds its body's value of the variable, wrapped to $[0, \text{period})$, as
+`Float32`; blobs of bodies without that variable hold `NaN`, which ParaView
+draws in its NaN colour rather than at one end of the colour map. The array has
+the attribute `colouring_array` saying what it is, and nothing reads it back:
+the unwrapped values are in `phase_state`.
+
+No method exists for oscillators: a body without circle variables adds no
+colouring array, and a body with two angles adds two. The choice of which to
+colour by is made in ParaView's "Color by" list. `exclude = (:colouring,)`
+leaves them all out.
+
+## Writing
+
+### Batches
+
+`write_frame!` copies a frame into buffers prepared when the writer is built:
+no memory is allocated per frame, and this copy is where a future GPU run moves
+data to the CPU. A batch is written to the file
+
+- when its buffers are full (they hold up to 1 MiB of frames, at least one),
+- when its oldest frame is at least 1 s old, or
+- when the writer closes.
+
+Writing a batch appends the data first, then `time`, `step`, the ParaView index
+and `NSteps`, and then flushes the file.
+
+Measured with `benchmark/io_write.jl`'s rigid-sphere configurations, writing
+positions, velocities, forces, phase state and generalised forces, on the
+development machine (2026-12-13; repeated runs differ by up to about 50% at the
+largest size):
+
+| configuration (bodies × blobs) | frame size | per frame, written alone | per frame, batched (1 MiB) |
+|---|---|---|---|
+| 2 × 12 | 1.9 KB | 0.70 ms | 0.012 ms |
+| 4 × 50 | 14.5 KB | 0.86 ms | 0.06–0.13 ms |
+| 16 × 50 | 58 KB | 0.85 ms | 0.21 ms |
+| 64 × 50 | 231 KB | 1.0–1.3 ms | 1.3–1.7 ms |
+
+Small frames gain 10–60×, because the cost of a frame written alone is the
+number of HDF5 calls, not its bytes. Large frames are limited by write
+bandwidth either way; there a step costs far more than a millisecond, and
+`blob_stride` is the lever that reduces the bytes.
 
 ### Crash safety
 
-A run killed by the scheduler, the OOM killer or a power cut never reaches `close`, so nothing the reader needs may be deferred to it. Every index entry the schema marks "appended per frame" (`@NSteps`, every `Steps` offset table, every `NumberOf*` count) is appended in `write_frame!` **after** that frame's data, and the file is then flushed. The store on disk is therefore complete after every frame. A run killed between frames leaves a file that ParaView, `h5py` and the reader open as-is, holding every complete frame. `close` only closes the file.
+A run killed by a scheduler, the OOM killer or a power cut never reaches
+`close`. Because each batch is written in full, index last, and then flushed:
 
-Three details make this hold:
+- every frame older than about one second is on disk, and the run file opens in
+  ParaView, `h5py` and Julia as it is;
+- a kill during a batch write (about 1 ms per second of running) can leave some
+  datasets one batch longer than `time`, which readers ignore by using
+  `length(time)`; HDF5 keeps no journal, so a kill inside a write can, rarely,
+  also damage the file's metadata;
+- the oldest file format has no open-for-writing flag, so a file left by a
+  killed writer needs no `h5clear` before it opens.
 
-- **The index follows the data.** The index never points at data that is not yet in the file.
-- **No open-for-write flag.** Superblock v0 ([HDF5 format version](#hdf5-format-version)) has none, so a file left by a killed writer needs no `h5clear` before it opens.
-- **What the guarantee does not cover.** HDF5 keeps no journal, so a kill *during* the roughly 1 ms frame write can still leave that frame, or the file's metadata, inconsistent.
+### Chunking
 
-The test suite copies a store between frames, which captures exactly what a kill leaves on disk, and reads the full index from the copy. Without the per-frame flush such a copy does not open at all ("bad object header version").
-
-### `body_id` and masking by body
-
-`body_id` is a static `Int32` point array assigning each blob the 1-based index of its owning body, built from `SystemWorkspace.body_blob_ranges`. It is the mechanism for **masking by body** in ParaView: a `Threshold` filter on `body_id` isolates any single body — one cilium out of an array, or the cilia off a sphere.
-
-It also fills the "body IDs" role this specification has always listed under exported data.
-
-### Sibling analysis group
-
-`/multiblob` is a sibling of `/VTKHDF` at the file root. The VTKHDF reader opens `/VTKHDF` and ignores everything else, so the analysis data rides in the same file at no cost to rendering. This is verified in the test suite by reading a file carrying `/multiblob` through VTK and asserting the point cloud is unaffected.
-
-### Per-body index map
-
-`phase_state`, `phase_velocities` and `generalised_forces` remain **flat** $(d, T)$ datasets: one contiguous append per frame regardless of body count, so an array of $M$ cilia does not become $M$ small writes per frame.
-
-What changes is that the per-body row blocks are now **recorded** rather than re-derived. Each `/multiblob/bodies/body_<i>` group carries its body's `kind` (the Julia type name), `parameters` (the TOML-encoded `body_parameters` dictionary), its blob range, and its first row and row count in *both* row layouts: the state rows of `phase_state`, and the per-DOF rows that `phase_velocities` and `generalised_forces` share.
-
-Two counts are needed because they differ per body type and neither derives from the other:
-
-| body | `blob_count` | `phase_dof_count` | `phase_state_count` |
-|---|---|---|---|
-| `RigidBody` / `RigidSphere` | $N_b$ | 6 | 7 (quaternion) |
-| `BeadSpringDumbbell` | 2 | 7 | 8 |
-| `Cilium` | $N_b$ | 1 | 1 |
-
-This is the substrate that replaces hand-computed row blocks. Consumers must not reconstruct offsets by summing counts across bodies, and must not read them from the `prescriptions/body_<i>.h5` sidecars — the run's own file is now self-describing.
-
-### Generalised forces
-
-The `:generalised_forces` field exports the active generalised-force vector $\boldsymbol{Q}_{\text{active}}$, on every row, at every output frame, with shape $(d, T)$ where $d$ is the total number of local phase DOFs across all bodies, in the global ordering of [indexing_and_state.md](../array-layout/indexing_and_state.md). The u-type rows reproduce the prescribed active forces supplied by the user; the k-type rows deliver the recovered $\boldsymbol{Q}_{\text{active},k} = \mathbf{K}_k^\top \mathbf{\Lambda} - \boldsymbol{Q}_{\text{elastic},k}$ that sustained the prescribed motion. The elastic part is never stored: a body recomputes it from its state, so the total $\boldsymbol{Q}$ differs from the export only for bodies with an elastic energy. This is the workflow primitive that lets a calibration run hand off forces to an emergent run — see [prescriptions.md](prescriptions.md) §Reaction-Force Recovery.
-
-## Prescription files
-
-Every run also writes per-body prescription files at startup:
-
-```text
-{output_directory}/{simulation_name}/prescriptions/body_<i>.h5
-```
-
-One file per body, capturing the full per-DOF prescription tuple (sources, axes, kinds, body parameters). The file is written before the first timestep regardless of source kind, so the run's I/O surface is uniform: any simulation produces a portable, self-describing prescription record. Layout, loading rules, and the run-start sampling defaults for analytic sources are specified in [prescriptions.md](prescriptions.md).
-
-These files remain the *prescription* record. They are no longer a source of index-map information for reading `simulation.vtkhdf`.
-
-## Reader API
-
-The layout above is an implementation detail of the I/O module. Consumers use the reader, which hides the `/VTKHDF` versus `/multiblob` split, the concatenated-frame layout, and every offset:
-
-```julia
-SimulationRun(run_directory)                      # also Base.close and a do-block form
-read_time(run)                                    # (T,)
-read_blob_field(run, :positions; body = nothing)  # (3, N, T) or (3, nᵢ, T)
-                                                  # also :velocities, :forces
-read_phase_state(run; body = nothing)             # (Σnᵢ, T) or (nᵢ, T)
-read_phase_velocities(run; body = nothing)        # (Σdᵢ, T) or (dᵢ, T)
-read_generalised_forces(run; body = nothing)      # (Σdᵢ, T) or (dᵢ, T)
-body_records(run)                                 # kind, parameters, ranges per body
-```
-
-`read_phase_state(run; body = i)` is the generic *"read $\boldsymbol{\psi}(t)$ for body $i$"* accessor. No consumer inside or outside the package should open `simulation.vtkhdf` with raw `HDF5.jl` calls.
-
-## Plain-array export
-
-`export_hdf5(run_directory)` is a **post-processing** step, never called from the simulation loop. It reads the canonical store through the reader and writes `simulation.h5` with contiguous, conventionally-shaped arrays for tools that expect them:
-
-```text
-/time                (T,)
-/blob_positions      (3, N, T)
-/blob_velocities     (3, N, T)
-/blob_forces         (3, N, T)
-/phase_state         (Σ nᵢ, T)
-/phase_velocities    (Σ dᵢ, T)
-/generalised_forces  (Σ dᵢ, T)
-/bodies/body_<i>     same index-map attributes as /multiblob/bodies/body_<i>
-```
-
-This is the artefact for someone who wants `h5read(file, "/blob_positions")` to hand them a three-index array with no reshape and no knowledge of VTKHDF. No XDMF descriptor is emitted.
-
-## HDF5 format version
-
-The writer opens the file with `libver_bounds = (:earliest, v"1.10")`, capping the on-disk format to the earliest universally-readable version (superblock v0, object-header v1).
-
-This is not optional polish. `HDF5_jll` tracks bleeding-edge libhdf5 (currently 2.x), and HDF5's compatibility guarantee is one-directional: a newer library reads older files, but an older library *cannot* read a newer file. ParaView bundles an older HDF5; left uncapped, libhdf5 2.x writes a format ParaView's HDF5 layer cannot read. The `v"1.10"` cap still covers every feature used here (chunked, extendable datasets). The test suite asserts superblock version 0 so a future `HDF5_jll` bump cannot silently reintroduce an unreadable format.
-
-## Chunking
-
-Every appended dataset is chunked along the frame dimension, in whole frames:
-
-$$
-  k = \mathrm{clamp}\!\left(\left\lfloor \frac{B}{\text{frame bytes}} \right\rfloor, 1, 1024\right)
-$$
-
-where $B$ is the per-chunk byte target. Two constraints bound it, and they pull the same way:
-
-- **$B$ must stay within libhdf5's raw-data chunk cache**, which defaults to 1 MB. A single frame is a *partial* write of a $k$-frame chunk, so it is serviced through the cache, where it stays until the chunk fills (the per-frame flush of [Crash safety](#crash-safety) also writes the partial chunk to disk); a chunk larger than the cache cannot be held there and degrades into a read-modify-write per frame. A previous revision of this specification set $B$ to 64 MB — 64× the cache, exactly this failure mode.
-- **HDF5 allocates whole chunks**, so an over-deep chunk wastes file space on any run shorter than one chunk. This dominates at small blob counts, where a frame is small and $k$ is correspondingly large.
-
-`benchmark/io_write.jl` measures both. File size as a multiple of payload:
-
-| configuration | $B$ = 512 KB | 128 KB | **64 KB** | 32 KB |
-|---|---|---|---|---|
-| 2 bodies × 12 blobs, 400 frames | 2.46× | 1.44× | **1.33×** | 1.32× |
-| 4 bodies × 50 blobs, 400 frames | 1.15× | 1.05× | **1.05×** | 1.03× |
-| 16 bodies × 50 blobs, 400 frames | 1.03× | 1.02× | **1.01×** | 1.01× |
-
-Per-frame write cost was 108–170 µs across every combination — inside run-to-run noise, so the choice is decided by space alone. $B$ = **64 KB**: comfortably inside the cache, and within 1% of the best observed overhead at every scale. At large blob counts a single frame exceeds $B$, giving $k = 1$ and full-chunk writes, which is the efficient case anyway.
-
-## Performance
-
-I/O is not part of the matrix-free hot path, but on scale-out runs it is the difference between a simulation that finishes and one that does not.
+Every appended dataset is chunked along the frame dimension in whole frames,
+$k = \mathrm{clamp}(\lfloor B / \text{frame bytes} \rfloor, 1, 1024)$ with
+$B$ = 64 KB: inside libhdf5's 1 MB chunk cache, and small enough that a short
+run does not waste space on a half-empty chunk (HDF5 allocates whole chunks).
+`benchmark/io_write.jl` measured file sizes of 1.33× to 1.01× the data at
+this value, against 2.46× at 512 KB for small runs.
 
 ### Invariants
 
-- **No per-frame dataset or file creation.** Every dataset is created once at writer construction; `write_frame!` only extends and assigns.
-- **No Julia-side temporaries on the data path.** Blob fields are written through `reshape(flat_vector, 3, n_blobs)`, a zero-allocation `ReshapedArray` sharing memory with the workspace's global arrays. The `phase_state` pack buffer is allocated once at construction and reused.
-- **Static-shape field table.** The set of written fields is fixed by `IOConfig.fields` at construction and held as a concretely-typed tuple, so the per-frame walk is statically dispatched rather than a chain of runtime `!== nothing` branches.
+- No dataset or group is created after the writer is built; writing only
+  extends and assigns.
+- `write_frame!` allocates nothing; a batch write allocates only the handles
+  `HDF5.jl` creates for each append.
+- The set of written datasets is fixed when the writer is built, so the frame
+  copy dispatches statically.
+- Timing lives on the writer, not on the solver workspace.
 
-### Budgets
+## Reading
 
-Two regression tests defend the invariants:
+The run file is read directly; no Multiblob code is needed. One body's phase
+over time:
 
-- **Per-frame allocation budget.** `write_frame!` allocates only the handles libhdf5 and `HDF5.jl` create internally for dataspace selection, about 670 B per append. The test configuration makes 7 data and 19 index appends per frame (median 17.4 KB). The test pins a ceiling and flips RED on an order-of-magnitude regression.
-- **I/O time fraction.** On a representative multi-body configuration, write wall-clock must remain a small fraction of step wall-clock. This is the direct expression of obligation 1. Write timing is accumulated **on the writer**, not on `SystemWorkspace`: instrumentation belongs to the component being instrumented, and solver state is not an I/O scratchpad.
+```python
+import h5py
+with h5py.File("simulation.vtkhdf", "r") as f:
+    t = f["time"][:]
+    psi = f["bodies/body_1/phase_state"][:, 0, 0]      # (T,)
+    print(f["bodies/body_1"].attrs["phase_state_names"])
+```
+```matlab
+t   = h5read(file, '/time');
+psi = squeeze(h5read(file, '/bodies/body_1/phase_state'));   % (T,)
+```
+```julia
+using HDF5
+t, ψ = h5open("simulation.vtkhdf") do f
+    read(f["time"]), read(f["bodies/body_1/phase_state"])[1, 1, :]
+end
+```
 
-### Measured cost
+`h5py` returns string datasets as bytes; `.asstr()[...]` gives `str`.
 
-With the per-frame index and flush, `benchmark/io_write.jl` measures 0.9–1.5 ms per frame from 2 × 12 to 64 × 50 blobs. Splitting `write_frame!` puts about 0.3 ms in the data appends, 0.44 ms in the 19 index appends and 0.15 ms in the flush. Writing takes 0.15% and 0.03% of a full run at 4 × 50 and 16 × 50 blobs. For runs whose steps take well under a millisecond, such as a few small cilia, writing every step costs about as much as the step itself; a `stride` above one makes it negligible again.
+### Julia layer
 
-### GPU backend seam
+Multiblob adds only what needs its own types:
 
-When the mobility moves to a GPU backend, the workspace's blob arrays become device arrays and cannot be handed to libhdf5 directly. The single place this is resolved is the field-write step of `write_frame!`, where a device-to-host `copyto!` into a persistent pinned staging buffer precedes the dataset assignment. Every other part of the writer is already backend-agnostic: it consumes `AbstractVector` and never indexes elementwise.
+- `blob_series(run_file, field) -> Array{T,3}` — a blob field reshaped to
+  $(3, N, T_b)$; `field` is `:positions`, `:velocities` or `:forces`.
+- `load_frame!(bodies, run_file, frame) -> time` — sets the state of body
+  objects to a saved frame (through `unpack_phase_state!`,
+  [body.md](../bodies/body.md)) and returns its time. The bodies must match the
+  run: same types, phase variables and parameters, checked against the file.
+  This is replay: any quantity a body can compute from its state — tip
+  positions, curvature, energy — can be evaluated at every frame without having
+  been stored.
 
-No staging code exists yet, deliberately — there is no device array type to write it against. This section records where it goes so the answer is not re-derived.
+## Resume
+
+With `existing = :resume`, the same job script starts a new run when the run
+directory has no run file, and continues the run otherwise:
+
+1. **Check.** The physics, numerics, output settings, bodies (types, phase
+   variables, parameters, prescriptions) and group table must equal those in
+   the run file; only `t_end` may change. A difference is an error naming it.
+2. **Trim.** Datasets longer than `length(time)` (a batch cut short by the kill)
+   are cut back.
+3. **Load the last frame.** Its state goes into the bodies
+   (`unpack_phase_state!`); its phase velocities into the solver workspace, so
+   no priming solve is needed; its `previous_step_phase_velocities` into the
+   time integrator; and, when that frame holds blob forces, those forces as the
+   solver's starting guess.
+4. **Continue.** A new launch is recorded, and frames are appended.
+
+The run file holds history only at saved frames, so with a stride above 1 the
+step before the last frame is not in the body series; that is what
+`previous_step_phase_velocities` stores. With it, Adams–Bashforth 2 continues
+without an Euler restart. Where it is `NaN` — the frame came from a shortened
+step — the integrator restarts that body's history, as `run!` does for a
+shortened step. The continuation matches an uninterrupted run exactly when the
+last frame holds the blob forces, and to the solver tolerance otherwise.
 
 ## Viewing in ParaView
 
 ### Opening
 
-Open `simulation.vtkhdf`. The extension is registered, so the **VTKHDF Reader** is selected automatically; if an "Open Data With…" dialog appears, choose the VTKHDF entry from the **Files of type** dropdown, which forces that reader.
+Open `simulation.vtkhdf`; ParaView selects its VTKHDF reader from the extension.
 
-> **Environment constraint.** ParaView on Windows fails to open an HDF5-backed file stored on a WSL path. The failure surfaces as three identical `vtkExecutive.cxx:730 … vtkFileSeriesReader returned failure for request: REQUEST_DATA_OBJECT` blocks with no more specific message, which looks exactly like a malformed file and is not. The same bytes read correctly under VTK in WSL and render correctly once copied to the Windows filesystem. This is HDF5 file locking over the network path, not an output defect. **Copy the run directory to a native Windows location before opening it.**
+> **Environment constraint.** ParaView on Windows cannot open an HDF5 file on a
+> WSL path. It fails with three identical `vtkExecutive.cxx:730 …
+> REQUEST_DATA_OBJECT` blocks and no other message, which looks like a
+> malformed file and is not: the same bytes open under VTK in WSL and in ParaView
+> once copied. Copy the run directory to a Windows disk first.
 
-### Masking by body
+### Selecting one body
 
-Apply a **Threshold** filter on `body_id`, setting lower and upper limits to the body's index. Bodies are numbered in the order they appear in `PhysicsConfig.bodies`, and the mapping is recorded in `/multiblob/bodies/body_<i>`.
+Apply a **Threshold** filter on `body_index`, with lower and upper limits both
+set to the body's index (its position in `PhysicsConfig.bodies`).
 
-### Rendering blobs at their true radius
+### Colouring by phase
 
-Blobs render as points by default. To see them at the blob hydrodynamic radius, apply a **Glyph** filter with **Glyph Type = Sphere**.
+Colour by the variable's colouring array (`phase` for cilia) with a **cyclic**
+colour map over $[0, 2\pi]$: a sequential map would show a false jump at the
+wrap, where the physics is continuous.
 
-Two ParaView defaults work against a correct size and must both be overridden:
+### Blobs at their true radius
 
-- `vtkSphereSource` constructs a sphere of radius **0.5**, so the glyph's **Radius** must be set explicitly.
-- **Scale Factor** applies a constant scaling *"independent of the Scale Array and Vector Scale Mode properties"*, and ParaView auto-picks it from the dataset bounds, so it must be set explicitly to **1**.
+Blobs are points. To draw them as spheres of the blob radius ($a = 1$ in the
+nondimensional units), apply a **Glyph** filter with Glyph Type = Sphere,
+Radius = 1, Scale Array = No scale array, Scale Factor = 1. All four are
+non-default: ParaView's sphere source has radius 0.5, and its Scale Factor is
+picked from the data bounds unless set. Two blobs $2a$ apart must render as
+touching spheres.
 
-Lengths are nondimensionalised by the blob radius $a$ ([nondimensionalisation.md](../foundations/nondimensionalisation.md)), so $a = 1$ and the settings are:
+## Design Rationale
 
-| property | value |
-|---|---|
-| Glyph Type | Sphere |
-| Radius | 1 |
-| Scale Array | No scale array |
-| Scale Factor | 1 |
+The layout was chosen against the obligations above (design pass of
+2026-12-11 to 2026-12-13):
 
-Four non-default settings is why tutorials ship a `.pvsm` state file rather than prose. To confirm the scaling independently, two blobs placed exactly $2a$ apart must render as spheres that touch without overlapping.
+| | today's file + names | **one run file, two parts** | all in VTKHDF field data + macro | one VTK block per body or kind | record + generated ParaView file |
+|---|---|---|---|---|---|
+| reading from any language | TOML text, index tables | natural shapes, plain values | concatenated, offsets | blocks, offsets | cleanest |
+| colouring by phase | one step | one step | needs a macro | one step | after a Julia step |
+| nothing stored twice | yes | yes (hard links) | yes | yes | no: positions twice |
+| dense arrays for groups | no | yes | reshape | per block | yes |
+| write cost | ~1 ms per frame | batched | plus field offsets | ~15 index tables per block | lowest |
+| ParaView opens the run | yes | yes | yes | yes | no |
+| unknowns | none | low | medium | high | low |
 
-No radius array is emitted: with $a$ constant it would be a constant array, and it would not remove either manual step above. A `blob_radius` point array is the extension point should per-blob radii ever be introduced.
+- **One VTK block per body** fails on cost before support: each block carries
+  its own `Steps` index of about 15 tables, so 300 cilia make about 4,500 index
+  appends per frame, and a kymograph has to stack blocks.
+- **A plain record with a generated ParaView file** writes fastest, but needs a
+  Julia step before every viewing and stores positions twice.
+- **HDF5** is the only format that Julia, Python, MATLAB and ParaView all read
+  natively. Zarr, ADIOS2, Parquet and JLD2 each lose one of those readers.
+- **From H5MD** (an HDF5 layout standard for particle simulations) the layout
+  borrows a time axis shared through hard links, a free-form parameters group,
+  and creator metadata. Full compliance is not sought.
+- **Grouping by kind** was rejected: it merges the cilia of two organisms, and
+  then needs a per-member label saying which organism — the composite model's
+  declaration again. A manual naming API was rejected for the same reason: the
+  composite model owns the names.
+- **A background writer thread** would hide writing behind computation but adds
+  thread synchronisation and error propagation; batching makes it unnecessary
+  for now.
+- **Pre-sized datasets** would avoid extending datasets but leave unwritten
+  frames in the file and rely on unverified VTK behaviour.
+- **Virtual datasets** could present blob fields as $(3, N, T)$ without a
+  reshape; deferred, as their behaviour in the readers of interest is
+  unverified.
 
-### Colouring
+## Retired
 
-`blob_velocities` and `blob_forces` are point vector arrays and colour directly, by magnitude or by component.
+Recorded so the decisions are not revisited from scratch:
 
-`blob_phase` is the scalar point array for colouring by a body's phase. Each blob carries the phase of the body that owns it, so a population of phase-bearing bodies reads as a field: bodies at the same phase share a colour, and coordination is the moment the colours stop differing. It is opt-in through `IOConfig.fields`, and unlike `body_id` it is streamed — one value per blob per frame.
-
-The value is the body's **prescription-axis state**, `prescription_axis_state_vector(body)[1]`, which for a `Cilium` is $\mathrm{mod}(\psi, 2\pi)$. Two consequences follow, and both are deliberate:
-
-- It is the *wrapped* phase, on $[0, 2\pi)$, because a colourmap wants a bounded domain. The unwrapped state scalar the integrator advances stays in `/multiblob/phase_state`, which is what analysis reads.
-- Bodies declaring no prescription axis — `RigidBody`, `BeadSpringDumbbell`, whose `prescription_axis_state_vector` is `SVector{0,T}()` — get `NaN`. They have state, but no cyclic phase to colour by, and ParaView renders NaN in its own NaN colour rather than as a spurious zero at one end of the map.
-
-Reusing `prescription_axis_state_vector` is what keeps this array off the `AbstractBody` interface: the declaration that a body owns a wrapped, bounded phase axis already exists for the prescription machinery ([prescriptions.md](prescriptions.md) §Body-Side Axis Declarations), so no body gains a method for a rendering concern.
-
-Colour it with a **cyclic** colourmap and rescale the range to $[0, 2\pi]$ — a sequential map puts a false discontinuity at the wrap, where the physics is continuous.
-
-`blob_phase` is write-only: there is no reader accessor and `export_hdf5` skips it, because per-body $\psi(t)$ for analysis already comes from `read_phase_state`. `body_id` is the existing precedent for a render-side-only array.
-
-## Retired formats
-
-Three outputs were removed when VTKHDF was adopted. They are recorded here so the decisions are not revisited from scratch:
-
-- **XDMF (`simulation.xmf`).** ParaView 6.1.0's XDMF reader fails on the canonical minimal `Polyvertex` point cloud — a reader regression, not an output defect. Successive layouts (3D `HyperSlab`, 2D `HyperSlab`, per-frame `Uniform` datasets) were tried and none rendered reliably. VTKHDF makes the descriptor unnecessary.
-- **`WriteVTK` `.pvd` + per-frame `.vtp`.** Added as a reliably-renderable fallback while XDMF was broken. It duplicated the blob data, wrote a whole XML file per frame from inside the simulation loop, and produced thousands of files per run. VTKHDF renders natively from the canonical store, so the fallback and the `WriteVTK` dependency are both gone.
-- **Per-frame blob-field groups (`/blob_positions/frame_00000`).** A layout forced by XDMF's `HyperSlab` failures. It created one dataset per field per frame, which is per-frame metadata cost and awkward to load anywhere. Superseded by the single appended `Points` dataset.
+- **The flat `/multiblob` group (layout of 2026-08).** Per-body rows found
+  through an index map, parameters as TOML text, `SimulationRun`, `BodyRecord`,
+  the `read_*` functions, and `export_hdf5`, which copied everything into a
+  second file to give other languages natural shapes. Replaced by the groups,
+  plain values and hard links above.
+- **`:blob_phase`.** A colouring array built from the prescription axis. Replaced
+  by colouring arrays derived from declared circle variables.
+- **Per-frame flush.** Every frame appended and flushed alone (about 1 ms per
+  frame whatever its size). Replaced by batches.
+- **XDMF, `WriteVTK` `.pvd`/`.vtp`, per-frame groups.** ParaView 6.1.0's XDMF
+  reader fails on a minimal point cloud; the `.vtp` series wrote one XML file
+  per frame; per-frame groups created one dataset per field per frame. VTKHDF
+  replaced all three.
 
 ## References
 
-- [`array_layout.md`](../array-layout/array_layout.md)
-- [`indexing_and_state.md`](../array-layout/indexing_and_state.md)
-- [`simulation_loop.md`](../solver/simulation_loop.md)
-- [`prescriptions.md`](prescriptions.md)
+- [array_layout.md](../array-layout/array_layout.md),
+  [indexing_and_state.md](../array-layout/indexing_and_state.md)
+- [simulation_loop.md](../solver/simulation_loop.md)
+- [prescriptions.md](prescriptions.md)
+- [phase_variables.md](../bodies/phase_variables.md), [body.md](../bodies/body.md)
 - [VTKHDF format specification](https://docs.vtk.org/en/latest/vtk_file_formats/vtkhdf_file_format/vtkhdf_specifications.html)
-- [Writing time-dependent data in VTKHDF files](https://www.kitware.com/how-to-write-time-dependent-data-in-vtkhdf-files/)
-- [ParaView User's Guide — Loading Data](https://docs.paraview.org/en/latest/UsersGuide/dataIngestion.html), [Filtering Data](https://docs.paraview.org/en/latest/UsersGuide/filteringData.html)
+- [H5MD format specification](https://h5md.nongnu.org/h5md.html)
+- [ParaView User's Guide — Loading Data](https://docs.paraview.org/en/latest/UsersGuide/dataIngestion.html),
+  [Filtering Data](https://docs.paraview.org/en/latest/UsersGuide/filteringData.html)

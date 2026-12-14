@@ -28,7 +28,7 @@ configs plus one call to `run!`.
 | 7. Mobility solver | derived from `PhysicsConfig.domain`; advanced callers may override via `PhysicsConfig.mobility` |
 | 8. Preconditioner | *deferred* — saddle-point operator has no concrete need yet |
 | 9. Time integration scheme | `TimeConfig.integrator` |
-| 10. Timestep size, output stride, output fields | `TimeConfig.dt`, `IOConfig.stride`, `IOConfig.fields` |
+| 10. Timestep size, output strides, what to leave out | `TimeConfig.dt`, `IOConfig.stride`, `IOConfig.blob_stride`, `IOConfig.exclude` |
 | 11. Run | `run!(sim, t_end)` |
 
 Step 5 is the per-DOF prescription choice — for each phase DOF, the user picks either a `PrescribedPhaseVelocity(source)` (k-type) or a `PrescribedGeneralisedForce(source)` (u-type). The choice is surfaced on the body constructor as an `NTuple{d, AbstractPrescription}` argument, with the tuple position indicating the local DOF index and the tag type carrying the partition. Three user paths cover the common cases:
@@ -56,10 +56,13 @@ one without touching the others. They contain no allocations and no file
 handles, and may be built directly in the REPL or read from TOML/dict
 input.
 
-### `PhysicsConfig{Bodies,MobilityT}`
+### `PhysicsConfig{Bodies,DomainT,MobilityT}`
 
 - `bodies::Bodies` — `Tuple` of concrete body types. Type parameter
   preserves per-position concreteness for type-stable iteration.
+- `domain::DomainT` — the `AbstractDomain` chosen, kept so the run file can
+  record it ([io.md](../data-handling/io.md) §Settings); `nothing` when the
+  deprecated `mobility` keyword is used.
 - `mobility::MobilityT` — concrete `AbstractMobility`. Populated either
   by the `domain` constructor keyword (recommended) or by the deprecated
   `mobility` keyword (escape hatch).
@@ -125,10 +128,17 @@ GMRES tolerances and limits.
 - `dt::T` — fixed timestep size.
 - `initial_time::T` — start of simulation time clock.
 
-### `IOConfig{N}`
+### `IOConfig`
 
-Already specified in [data-handling/io.md](../data-handling/io.md). The
-builder uses it as the fourth (optional) positional argument.
+Specified in [data-handling/io.md](../data-handling/io.md) §Output
+Configuration: run name and directory, `stride`, `blob_stride`, `exclude`, and
+`existing` (`:error`, `:replace` or `:resume`). The builder uses it as the
+fourth (optional) positional argument.
+
+The domain, the mobility, `SolverConfig` and the time integrator each report
+their settings for the run file through
+`component_parameters(component) -> Dict{String, Any}`
+([io.md](../data-handling/io.md) §Settings).
 
 ## Builder Constructor
 
@@ -150,10 +160,14 @@ The constructor:
    [half_space_rpb.md](../mobility/half_space_rpb.md) §Validation). This runs
    before anything touches disk, so a rejected configuration leaves no run
    directory behind.
-3. If `io_config` is supplied, opens a `SimulationWriter` (creates the run
-   directory under `io_config.output_directory/io_config.simulation_name/`,
-   opens `simulation.vtkhdf`, creates extendable datasets per
-   `io_config.fields`).
+3. If `io_config` is supplied, opens a `SimulationWriter`: it creates the run
+   directory under `io_config.output_directory/io_config.simulation_name/`
+   (removing an old one first for `existing = :replace`), opens
+   `simulation.vtkhdf` and creates every dataset the run will append to. With
+   `existing = :resume` and a run file present, it instead checks the
+   configuration against the run file and loads the last frame into the
+   bodies, the workspace and the integrator, and the simulation starts at that
+   frame's time and step ([io.md](../data-handling/io.md) §Resume).
 4. If `log == true` (default when I/O is attached), creates a `StepLogger`
    named after the integrator and mobility types.
 5. Constructs the saddle-point operator.
@@ -171,33 +185,44 @@ Behaviour:
 1. Validates `sim.dt > 0`. The legacy `Simulation(workspace, mobility,
    integrator)` constructor leaves `dt = 0`; `run!` errors loudly in that
    case and points the caller at the grouped constructor.
-2. Computes `n_steps_total = ceil((t_end - sim.time[]) / sim.dt)`.
+2. Counts the steps: `n_full = floor((t_end - sim.time[]) / sim.dt + 1e-8)` full
+   steps, then one shortened step only if the remainder
+   `t_end - sim.time[] - n_full * sim.dt` exceeds `1e-8 * sim.dt`. Counting,
+   rather than comparing accumulated times, means round-off never produces a
+   near-zero final step: a `t_end` on the step grid is reached in full steps.
 3. Resolves GMRES kwargs as `merge(sim.solver_config, gmres_overrides)`.
 4. If `show_progress = true`, constructs a `ProgressMeter.Progress` sized
-   to `n_steps_total`. If a logger is attached, the bar is registered on
+   to the number of steps. If a logger is attached, the bar is registered on
    `sim.logger.progress` so the logger's `on_step!` advances it; otherwise
    the run-loop ticks it directly.
-5. If I/O is attached, writes `metadata.toml` and the initial frame at
-   `t = sim.time[]`.
-6. Loops `advance_timestep!(sim, sim.dt; gmres_kwargs...)` until
-   `sim.time[] >= t_end - sim.dt / 2`.
-7. If a remainder less than `sim.dt` is left, takes a single truncated
-   final step. AB2's history is invalidated under variable `dt`; the
-   driver calls `restart_history!(sim.integrator)` to drop AB2 back to
-   Euler bootstrap for that step.
-8. In `finally`: finishes the progress meter, prints the run summary,
-   writes `summary.toml` next to the store, and closes the writer, so a
-   failed run releases its file handle — hence the `finally`. The store does
-   not depend on it: its index is complete on disk after every frame
+5. If I/O is attached, records the launch and the run's settings in the run
+   file (and their copy in `metadata.toml`). On a fresh run it performs the
+   priming solve and writes the initial frame at `t = sim.time[]`; on a resumed
+   run the last frame already holds that state, so neither is repeated.
+6. Takes the `n_full` full steps with `advance_timestep!(sim, sim.dt;
+   gmres_kwargs...)`.
+7. Takes the shortened final step, if any. AB2's history assumes a constant
+   `dt`, so the driver calls `restart_history!(sim.integrator)` before it
+   (Euler bootstrap for that step) and after it (the history no longer matches
+   `dt`).
+8. Writes a final frame at the end time when the last step was not on the
+   stride, for the body series and the blob fields alike.
+9. Everything after the writer is opened runs inside `try`/`finally`, so the
+   run file is closed even when `run!` fails before its first step. The
+   `finally` block finishes the progress meter, sets the run's status
+   (`"completed"`, or `"failed: <error>"`), writes the run summary into the run
+   file and `summary.toml`, and closes the writer; an error while closing never
+   hides the error that ended the run. A killed run never reaches `finally`;
+   its run file is still readable up to its last written batch
    ([io.md](../data-handling/io.md) §Crash safety).
 
 ## Output Directory Layout
 
-```
+```text
 {output_directory}/{simulation_name}/
-├── simulation.vtkhdf      # the canonical store; open this in ParaView
-├── metadata.toml          # date, parameters, integrator, mobility
-├── summary.toml           # totals/averages from the run summary
+├── simulation.vtkhdf      # the run file; open this in ParaView
+├── metadata.toml          # copy of the run file's settings, for reading by eye
+├── summary.toml           # copy of the run summary, for reading by eye
 ├── log.csv                # optional per-step CSV (only when StepLogger.log_csv_path is set)
 ├── prescriptions/
 │   └── body_<i>.h5        # one per body, written before the first timestep
@@ -205,17 +230,15 @@ Behaviour:
     └── body_<i>.h5        # only if extract_prescriptions was run
 ```
 
-`export_hdf5(run_directory)` optionally adds `simulation.h5`, a plain-array
-copy for tools that want contiguous `(3, n_blobs, n_frames)` arrays.
-
 Detailed layout is in [data-handling/io.md](../data-handling/io.md).
 
 ## View Workflow
 
 ParaView opens `simulation.vtkhdf` directly (no Julia code involved, no
 descriptor file, no per-frame files). The whole time series lives in that one
-file. Each blob carries a `body_id`, so a `Threshold` filter isolates any
-single body; a `Glyph` filter renders the blobs as spheres. The exact filter
+file. Each blob carries a `body_index`, so a `Threshold` filter isolates any
+single body; a `Glyph` filter renders the blobs as spheres; each circle phase
+variable (a cilium's `phase`) gives an array to colour by. The exact filter
 settings, and the WSL/network-path caveat, are in
 [data-handling/io.md](../data-handling/io.md) §Viewing in ParaView.
 

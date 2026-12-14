@@ -22,6 +22,11 @@ and broadcasts it to the simulation's `io` and `logger` fields via
 `on_step!`. A no-op `on_step!(::Nothing, _, _)` is dispatched when the field
 is `Nothing`, keeping the call site shape-stable.
 
+The logger serves the terminal and the in-memory summary. The I/O writer
+receives the same metrics and stores per-frame sums of them, together with its
+own write time, in the run file ([io.md](../data-handling/io.md)
+§Diagnostics), so a run's cost survives a kill.
+
 ## Per-Step Record
 
 The record schema (`StepRecord{T}`) carries:

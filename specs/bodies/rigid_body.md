@@ -117,20 +117,26 @@ The tuple is stored as a struct field whose concrete `NTuple` type appears in th
 
 ## Phase State Packing
 
-A rigid body packs 7 scalars per call: the 3 components of `centre_position`,
-followed by `orientation.q0` (the quaternion scalar part), followed by the 3
-components of `orientation.qv` (the quaternion vector part):
+A rigid body declares two phase variables ([phase_variables.md](phase_variables.md)):
 
-```
-phase_state_count(::RigidBody) = 7
-pack_phase_state!(buffer, body, offset) -> offset + 7
+```julia
+phase_variables(::RigidBody) = (
+    PhaseVariable("position", Euclidean("x", "y", "z")),
+    PhaseVariable("orientation", UnitQuaternion()),
+)
 ```
 
-The 7 ≠ 6 = `phase_dof_count(body)` because the rotational state is carried as a
-unit quaternion (4 components) rather than as a 3-vector. The I/O layer uses
-this method to size and fill the per-frame phase-state buffer
-([io.md](../data-handling/io.md)) without reaching into the body's fields
-directly.
+Their DOFs, in order, are the six of §Phase Variables. `pack_phase_state!` writes
+7 scalars: the 3 components of `centre_position`, then `orientation.q0` (the
+quaternion's scalar part), then the 3 components of `orientation.qv`. The 7 ≠ 6
+DOFs because the orientation is stored as a unit quaternion (4 numbers) rather
+than as a 3-vector.
+
+`unpack_phase_state!` reads the same 7 scalars back: `centre_position` from the
+first three, and `orientation` rebuilt with
+`orientation_from_unit_quaternion(q0, qv)`, which takes the four numbers as they
+are. `Orientation(q0, qv)` would renormalise them and change the last digits of
+a restored run.
 
 ## State Update
 

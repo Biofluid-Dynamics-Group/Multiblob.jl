@@ -142,14 +142,17 @@ The dumbbell's kinematic matrix has a structural null direction — spin about $
 
 ## Phase State Packing
 
-A dumbbell packs 8 scalars: the 3 components of `first_bead_position`, then `orientation.q0`, the 3 components of `orientation.qv`, then `spring_length`:
+A dumbbell declares three phase variables ([phase_variables.md](phase_variables.md)):
 
 ```julia
-phase_state_count(::BeadSpringDumbbell) = 8
-pack_phase_state!(buffer, body, offset) -> offset + 8
+phase_variables(::BeadSpringDumbbell) = (
+    PhaseVariable("position", Euclidean("x", "y", "z")),
+    PhaseVariable("orientation", UnitQuaternion()),
+    PhaseVariable("length", Euclidean()),
+)
 ```
 
-$8 \neq 7 =$ `phase_dof_count` because the direction is carried as a unit quaternion, exactly as for the rigid body ([rigid_body.md](rigid_body.md) §Phase State Packing).
+`pack_phase_state!` writes 8 scalars: the 3 components of `first_bead_position`, then `orientation.q0`, the 3 components of `orientation.qv`, then `spring_length`. $8 \neq 7$ DOFs because the direction is stored as a unit quaternion, exactly as for the rigid body ([rigid_body.md](rigid_body.md) §Phase State Packing). `unpack_phase_state!` reads the same 8 back, rebuilding the orientation with `orientation_from_unit_quaternion` so the stored numbers are kept exactly.
 
 ## State Update
 

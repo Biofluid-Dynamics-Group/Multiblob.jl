@@ -55,8 +55,21 @@ Every concrete body type must provide enough information to support the followin
 ### Topology
 The body must define:
 - how many blobs it contributes,
-- how many phase DOFs it contributes,
+- its phase variables, from which its phase DOFs and their order follow,
 - a deterministic local ordering for both.
+
+### Phase variables
+The body must declare its phase state as named variables, each living in a
+known space — Euclidean $\mathbb{R}^n$, a circle with a period, or a unit
+quaternion:
+
+```julia
+phase_variables(body) -> Tuple{Vararg{PhaseVariable}}
+```
+
+The declaration fixes the packing order of the state and the order of the DOFs.
+The state and DOF counts and names derive from it
+([phase_variables.md](phase_variables.md)).
 
 ### Geometry
 The body must be able to write its current blob positions into a specified range of the global position array.
@@ -178,27 +191,32 @@ Every body type exposes its **physical, constructive** inputs:
 body_parameters(body) -> Dict{String, Any}
 ```
 
-The dictionary lists the parameters the user supplied at construction (e.g. for `RigidSphere`: `kind`, `num_blobs`, `radius`, `seeding`). It is the load-time gatekeeper between a recorded prescription database and a new run that might or might not be geometrically applicable, and it feeds `metadata.toml` at run start. Floating-point geometry hashes are excluded: parameters are physical inputs, not their realisation.
+The dictionary lists the parameters the user supplied at construction (e.g. for `RigidSphere`: `kind`, `num_blobs`, `radius`, `seeding`). It is the load-time gatekeeper between a recorded prescription database and a new run that might or might not be geometrically applicable, and it is stored in the run file, one column per group member ([io.md](../data-handling/io.md) §Bodies and groups). Values are numbers, strings, or vectors of them, so every language reads them without parsing. Floating-point geometry hashes are excluded: parameters are physical inputs, not their realisation.
 
 ### Phase State Packing
-The body must support packing its current full phase state into a flat output
-buffer (e.g. for the `:phase_state` I/O field — `simulation.vtkhdf` schema in
-[io.md](../data-handling/io.md)):
+The body must support writing its current phase state into a flat buffer, and
+setting its state from one — for the run file's `phase_state`
+([io.md](../data-handling/io.md)), replay and resume:
 
-```
-phase_state_count(body) -> Int
+```julia
 pack_phase_state!(buffer::AbstractVector, body, offset::Int) -> Int
+unpack_phase_state!(body, values::AbstractVector, offset::Int) -> Int
 ```
 
-`phase_state_count` is the number of scalars produced by `pack_phase_state!`;
-it is *distinct from* `phase_dof_count` whenever the body's state has more
-scalars than velocity DOFs (e.g. a rigid body packs a 4-component unit
-quaternion for 3 rotational DOFs, giving `phase_state_count = 7` against
-`phase_dof_count = 6`). `pack_phase_state!` writes the body's scalars starting
-at `buffer[offset + 1]` and returns the new offset `offset +
-phase_state_count(body)`, which the caller threads through the next body's
-call. The body chooses the field order; downstream consumers read the layout
-from the body's own specification.
+`pack_phase_state!` writes the body's `phase_state_count(body)` scalars starting
+at `buffer[offset + 1]`, in the order of `phase_variables(body)`, and returns
+`offset + phase_state_count(body)`, which the caller threads through the next
+body's call. `unpack_phase_state!` is its exact reverse: it reads the same
+scalars from `values[offset + 1]` onward, sets the body's state to them, and
+returns the same new offset. Unpacking what was packed restores the state bit
+for bit; in particular an orientation is rebuilt from its four stored numbers
+without renormalising them, so a resumed run continues from exactly the saved
+state.
+
+`phase_state_count` differs from `phase_dof_count` whenever a variable stores
+more numbers than it has DOFs: a unit quaternion stores 4 for 3 rotational DOFs,
+so a rigid body has 7 state scalars against 6 DOFs. Both counts derive from
+`phase_variables(body)`; a body does not implement them.
 
 ### Time stepping support
 The body must support updating its persistent state from local phase-velocity information during time integration.
@@ -233,6 +251,8 @@ At the same time, this specification does not require one exact concrete represe
 
 - `indexing_and_state.md`
 - `array_layout.md`
+- [`phase_variables.md`](phase_variables.md)
 - `rigid_body.md`
 - `simulation_loop.md`
 - [`prescriptions.md`](../data-handling/prescriptions.md)
+- [`io.md`](../data-handling/io.md)

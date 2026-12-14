@@ -167,6 +167,29 @@ integrator therefore exposes a `restart_history!` operation that the
 top-level driver may call when $\Delta t$ changes (e.g. final truncated
 step in `run!`); each body's next call then bootstraps as Euler again.
 
+## History in the Run File
+
+A run file must let a killed run continue exactly, and AB2's next step needs the
+phase velocity of the step before the last saved frame, which the body series
+does not hold when the stride is above 1. The integrator therefore exposes its
+history:
+
+```julia
+keeps_history(::AdamsBashforth2Integrator) = true
+previous_phase_velocity(integrator, body_index)        # the stored ψ̇ⁿ⁻¹, or nothing
+restore_previous_phase_velocity!(integrator, body_index, values)
+```
+
+The writer saves `previous_phase_velocity` at every frame as
+`previous_step_phase_velocities` ([io.md](../data-handling/io.md) §Bodies and
+groups), and resume hands it back with `restore_previous_phase_velocity!`,
+which also marks the body as having history. A body with no history — before
+its first step, or after `restart_history!` — is saved as `NaN`, and restoring
+`NaN` leaves the body to bootstrap with Euler.
+
+The integrator reports `parameters(integrator)` as
+`"method" => "Adams-Bashforth 2"`.
+
 ## Interface Role
 
 The integrator operates on body-owned persistent state. It does not

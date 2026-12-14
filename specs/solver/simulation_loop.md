@@ -66,7 +66,7 @@ At each timestep, the simulation:
 - recovers the active generalised-force vector $\mathbf{Q}_{\text{active}}$ on every row (u-type rows cached during RHS assembly, k-type rows recovered via the adjoint),
 - records the phase velocity $\dot{\boldsymbol{\psi}}$ and the blob velocities $\mathbf{K}\dot{\boldsymbol{\psi}}$.
 
-After this sequence the workspace holds a consistent snapshot — body state, blob positions, $\mathbf{Q}$, $\dot{\boldsymbol{\psi}}$ and the blob velocities — at the new `sim.time[]`. The I/O writer, if attached, then writes one frame at that time. This ordering makes every recorded frame a single-time snapshot.
+After this sequence the workspace holds a consistent snapshot — body state, blob positions, $\mathbf{Q}$, $\dot{\boldsymbol{\psi}}$ and the blob velocities — at the new `sim.time[]`. The I/O writer, if attached, then records one frame at that time (copied into its batch, written to the file later — [io.md](../data-handling/io.md) §Batches). This ordering makes every recorded frame a single-time snapshot.
 
 ### Initial Frame
 
@@ -76,6 +76,17 @@ Before the first timestep `run!` performs a **priming solve** at the initial `si
 - it makes the initial recorded frame (at $t = 0$) a consistent snapshot at the initial time, matching the per-step frames written thereafter.
 
 The priming solve runs whether or not I/O is attached — the state advance in the first `advance_timestep!` requires it.
+
+### Resumed Start
+
+A run resumed from its run file ([io.md](../data-handling/io.md) §Resume) starts
+from the last saved frame instead. That frame holds everything the priming solve
+would provide: the bodies' state (restored with `unpack_phase_state!`), the phase
+velocities (copied into `phase_velocity_u` and the assembled buffer), the
+integrator's previous-step phase velocities, and, when saved at that frame, the
+blob forces, used as the first solve's starting guess. No priming solve runs and
+no frame is written at the start, so the continuation takes the same steps an
+uninterrupted run would have taken.
 
 ## Timestep Flow
 

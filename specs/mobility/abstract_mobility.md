@@ -37,6 +37,17 @@ The exact concrete array types are not fixed by this specification, but future i
 - the action does not mutate the spatial configuration,
 - the action is compatible with the global contiguous array model defined in `specs/array-layout/`.
 
+A mobility also reports, for the run file, what it computes:
+
+```julia
+parameters(mobility) -> Dict{String, Any}
+```
+
+a `"method"` entry and every setting that changes the result — the blob radius,
+or the grid and tolerance of a fast method. The run file stores it under
+`numerics/mobility/` ([io.md](../data-handling/io.md) §Settings). A mobility that
+does not implement it is recorded by its type name.
+
 ## Data and Ownership
 
 The mobility operator acts on simulation-owned spatial arrays.

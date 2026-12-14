@@ -182,6 +182,20 @@ interpolator. Non-live axes are silently ignored — the value is assumed
 constant in them. Both the tuple and the singletons are
 compile-time-known; the projection unrolls.
 
+A `TabulatedSource` also keeps what it was built from and where that came
+from, none of which the hot path touches:
+
+- `grid` and `values` — the samples the spline was built on, so writing the
+  source stores them unchanged rather than re-evaluating the spline at its
+  knots (which drifts by about one unit in the last place per save);
+- `origin` — `"user_tabulated"` (the default), `"analytic"` (an analytic
+  source sampled at run start) or `"measured"` (recovered from a run by
+  `extract_prescriptions`);
+- `description` — free text saying where the table came from; for a measured
+  table, the source run and the body, DOF and axis it was read from.
+
+Constructors take `origin` and `description` as keywords.
+
 ### Uniform Hot-Path Interface
 
 All three sources implement
@@ -253,32 +267,42 @@ Each body's prescriptions are persisted as a single HDF5 file. Layout:
 prescriptions.h5
   /body                                       (attrs)
     type                    = "<body type name>"
-    parameters              = TOML-encoded string of body_parameters output
     phase_dof_count         = d
     prescription_axis_count = P
+    /parameters/<key>       = one dataset per body_parameters key
   /dof_<i>                                    (i = 1..d, one group per DOF)
     attrs:
       kind        = "phase_velocity" | "generalised_force"
       source_type = "constant" | "analytic_sampled" | "tabulated"
-      original    = "analytic" | "measured" | "user_tabulated"
       (for constant:)
       value = <scalar>
-    (for tabulated / analytic_sampled:)
-    live_axes  = string array, e.g. ["time"] or ["phase_state_2", "time"]
+      (for tabulated / analytic_sampled:)
+      origin      = "user_tabulated" | "analytic" | "measured"
+      description = free text, possibly empty
+      live_axes   = string array, e.g. ["time"] or ["phase"]
     /axes/<j>  = 1D dataset, the sample grid for live axis j
     /values    = N-D dataset, shape = (length(axes_1), ..., length(axes_N))
 ```
+
+Parameters are stored as plain values (numbers, strings, vectors), not as
+encoded text, so any language reads them, and `load_prescriptions` compares
+them with the supplied dictionary key by key.
 
 Loading rules:
 
 - a recorded `ConstantSource` returns to memory as a `ConstantSource`,
 - a recorded `TabulatedSource` (whether originally measured, user-supplied,
-  or sampled from an analytic source) returns as a `TabulatedSource`,
+  or sampled from an analytic source) returns as a `TabulatedSource` with its
+  recorded `origin` and `description` and exactly the recorded samples,
 - an `AnalyticSource` cannot be reconstructed from disk; the callable
   body lives in code, not in data. Analytic sources are always
   materialised to disk by sampling, then read back as
-  `TabulatedSource`. The `original` attribute records the origin so
-  downstream tooling can tell a snapshot apart from a primary measurement.
+  `TabulatedSource` with `origin = "analytic"`.
+
+Because the origin travels with the source, writing a loaded source again — as
+every run does at start — keeps it: a measured law reused by a later run is
+recorded as measured, with its description, and its values are written
+unchanged.
 
 The portability promise: anything written can be read back as a pure-data
 source whose evaluation matches the original up to cubic-spline
@@ -323,9 +347,8 @@ through a body subtype that knows its construction rule.
 sole gatekeeper between a recorded force database and a new run that
 might or might not be geometrically applicable.
 
-`body_parameters` also feeds
-[metadata.jl](../../src/io/metadata.jl), replacing the ad-hoc body
-summary written into `metadata.toml`.
+`body_parameters` is also stored in the run file, one column per group
+member ([io.md](io.md) §Bodies and groups).
 
 ## User-Facing Construction Surface
 
@@ -370,10 +393,13 @@ on the returned tuple.
 one consumer would be a shallow module. Callers either pass the
 dictionary literally, or pass `body_parameters(existing_body)`.
 
-## Run-Start Serialisation
+## Run-Start Record
 
 The driver `run!` writes one `prescriptions.h5` per body before the
-first timestep regardless of source kinds. The file lives at
+first timestep regardless of source kinds. Once composite bodies make bodies
+numerous, this record moves into the run file, each distinct prescription
+stored once ([io.md](io.md) §Run Directory); until then it is one file per
+body. The file lives at
 
 ```
 {output_directory}/{simulation_name}/prescriptions/body_<i>.h5
@@ -389,11 +415,10 @@ The caller (typically `run!`) builds `time_axis` from its own scheduler state;
 the body owns its phase-axis bounds. Per-source strategy:
 
 - `ConstantSource` writes its scalar attribute. No grid.
-- `TabulatedSource` is copied verbatim. The `original` attribute is
-  preserved (or initialised to `"user_tabulated"` if the source has no
-  origin record).
+- `TabulatedSource` writes its kept samples, `origin` and `description`
+  unchanged.
 - `AnalyticSource` is sampled on a default grid and written as a
-  tabulated record with `original = "analytic"`. Default grid:
+  tabulated record with `origin = "analytic"`. Default grid:
   - time axis (when `TimeAxis() ∈ LiveAxes`): the `time_axis` argument
     passed to `save_prescriptions`. `run!` builds this as
     `range(sim.time[], t_end; step = dt)` derived from
@@ -438,8 +463,8 @@ post-solve, `apply_adjoint_kinematics!` on each body's k-type subset
 accumulates $K_k^\top \Lambda$ into a per-body scratch buffer; the elastic part
 is subtracted and the result scattered into the assembled buffer's k-type slots. The per-body
 offset into the assembled buffer is `first(body_phase_ranges[i]) - 1`. The
-output is an HDF5 dataset of shape $(d, n_{\text{frames}})$ in the same
-`simulation.vtkhdf` as the rest of the run's fields ([io.md](io.md)).
+run file stores it per group as `generalised_forces`, of shape
+$(d, M, n_{\text{frames}})$ ([io.md](io.md) §Bodies and groups).
 
 The post-run helper
 
@@ -451,15 +476,16 @@ extract_prescriptions(
     axes = (TimeAxis(),),
     output_path::Union{Nothing, AbstractString} = nothing,
     n_samples::Union{Nothing, Int} = nothing,
-) -> Nothing
+) -> String
 ```
 
-reads body `body_index`'s rows of the recorded $\mathbf{Q}$ vector from
-the run's store (`/multiblob/generalised_forces` in `simulation.vtkhdf`) and
-writes a fresh prescriptions HDF5
-file consumable by `load_prescriptions`. Each output DOF is encoded as
-`PrescribedGeneralisedForce(TabulatedSource(...))` with the `original`
-attribute set to `"measured"` — the helper does not partition rows by
+reads body `body_index`'s recorded $\mathbf{Q}$ from the run file — the body's
+group and member come from `/bodies/body_group` and `/bodies/body_member` — and
+writes a fresh prescriptions HDF5 file consumable by `load_prescriptions`,
+returning its path. Each output DOF is encoded as
+`PrescribedGeneralisedForce(TabulatedSource(...))` with `origin = "measured"`
+and a `description` naming the source run (its name, `run_id` and start time),
+the body, the DOF and the axis — the helper does not partition rows by
 k-type vs u-type. The recorded vector contains both: k-type rows are the
 on-the-fly recovered active generalised forces
 $\mathbf{Q}_{\text{active},k} = \mathbf{K}_k^\top \mathbf{\Lambda} -
@@ -473,9 +499,9 @@ construction of the next body's prescription tuple.
 parameters via the same key-level diff used by `load_prescriptions`
 (symmetric gating; the user is the source of truth on body identity).
 
-The per-body row offsets into the global $\mathbf{Q}$ and phase-state
-vectors are read from the store's per-body index map ([io.md](io.md)
-§Per-body index map).
+Only frames on the stride — `step` a multiple of the run's stride — are used,
+so the final frame `run!` writes at `t_end` off the stride never distorts the
+uniform sample grid ([io.md](io.md) §Frames and time).
 
 `output_path` defaults to
 `joinpath(run_directory, "prescriptions_measured", "body_<body_index>.h5")`,
@@ -494,16 +520,15 @@ simulation never produced.
 
 `axes` accepts `(TimeAxis(),)` (the default, recovering $Q(t)$) and
 `(PhaseStateAxis{1}(),)` (recovering a periodic $Q(\psi)$). The phase-axis
-form reads `/phase_state` for the body's recorded phase sweep and
-`/generalised_forces` for its Q rows, both located through the index map,
-then builds a periodic
+form reads the body's recorded phase state for its phase sweep and its
+generalised forces for the Q rows, then builds a periodic
 `TabulatedSource` over one period so the emergent run reads $Q$ at each
-cilium's own phase. It requires the calibration to have recorded
-`:phase_state` and to sweep exactly one period with monotonically increasing
-phase; `n_samples` resampling is not offered on the phase axis. The final
-truncated integrator step (run.jl lands exactly on `t_end`) can append a
-near-duplicate frame; the extractor drops it so the retained phases stay
-uniformly spaced. Any other axis set throws `ArgumentError`.
+cilium's own phase. It requires the calibration to sweep exactly one period
+with monotonically increasing phase; `n_samples` resampling is not offered on
+the phase axis. Any other axis set throws `ArgumentError`. (Checking the
+one-period sweep against the period of a declared circle variable belongs to
+tying prescription axes to phase variables, [phase_variables.md](../bodies/phase_variables.md)
+§Not Yet Specified.)
 
 The output is uniformly force-typed: every DOF is written as
 `PrescribedGeneralisedForce(TabulatedSource(...))` regardless of whether
@@ -543,8 +568,6 @@ all-emergent variant is exercised by
   workflow is covered by the three sources above.
 - On-the-fly grid resampling. Cubic-spline grids are built once at load
   time.
-- A binary replacement for `metadata.toml`. TOML stays;
-  `body_parameters` populates it.
 - Efficient runtime loop for large $d$ expected in composite bodies: take advantage of fast Julia looping for this.
 - Non-uniform sample grids on `TabulatedSource`. Save and load both assume a
   uniform-stride sample grid: the on-disk representation is a collected

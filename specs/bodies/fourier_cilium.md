@@ -318,16 +318,20 @@ registration is needed.
 
 ### Phase State Packing
 
+A cilium declares one phase variable, an angle of period $2\pi$
+([phase_variables.md](phase_variables.md)):
+
 ```julia
-phase_state_count(cilium)              = 1
-pack_phase_state!(buffer, cilium, off) -> off + 1
+phase_variables(::Cilium{T}) where {T} = (PhaseVariable("phase", Circle(T(2π))),)
 ```
 
-One scalar — the phase $\psi$, stored **unwrapped** (the running phase is the
-informative quantity for downstream metachronal / kymograph analysis; wrapping
-happens only at prescription-axis read). Here `phase_state_count = phase_dof_count
-= 1`: the beat direction is a fixed construction parameter (the attachment
-$\boldsymbol{R}$), not evolving state, so no quaternion is packed.
+`pack_phase_state!` writes one scalar, the phase $\psi$, stored **unwrapped**:
+the running phase is the informative quantity for metachronal and kymograph
+analysis, and wrapping happens only where a periodic quantity is evaluated (the
+prescription axis, the run file's colouring array). `unpack_phase_state!` sets
+`phase` from that scalar. One state scalar, one DOF: the beat direction is a
+fixed construction parameter (the attachment $\boldsymbol{R}$), not evolving
+state, so no quaternion is stored.
 
 ### State Update
 
@@ -368,8 +372,8 @@ body_parameters(cilium) -> Dict{String, Any}
 ```
 
 Records the physical, constructive inputs used to gate prescription reuse and
-feed `metadata.toml` ([prescriptions.md](../data-handling/prescriptions.md)
-§Body Parameters and Validation): `kind = "Cilium"`, a beat descriptor (the
+stored in the run file ([prescriptions.md](../data-handling/prescriptions.md)
+§Body Parameters and Validation, [io.md](../data-handling/io.md)): `kind = "Cilium"`, a beat descriptor (the
 beat's own name/kind and truncation orders $M_0, N_0$, and — for a
 non-canonical beat — its coefficient tables), `filament_length`, `num_blobs`,
 `reference_phase`, `base_position`, `surface_normal`, `stroke_direction`. The
@@ -387,7 +391,7 @@ Realising this completes the deferred `PhaseStateAxis{j}()` path in the
 prescription system: a phase-axis `evaluate`, a periodic `TabulatedSource`
 built on the interpolation library's periodic boundary condition (Interpolations.jl
 `Cubic(Periodic(OnGrid()))`), and `save` / `load` / `extract_prescriptions`
-over the phase axis — the last reading the recorded `/phase_state` to encode
+over the phase axis — the last reading the recorded phase state to encode
 $Q(\psi)$ rather than $Q(t)$. That plumbing is specified in
 [prescriptions.md](../data-handling/prescriptions.md) and lands with the cilium
 (C3).

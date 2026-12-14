@@ -1,5 +1,6 @@
 using Test
 using Multiblob
+using Multiblob: restore_history!
 using StaticArrays
 
 # Tests for AdamsBashforth2Integrator — specs/time/adams_bashforth_2.md.
@@ -105,6 +106,66 @@ end
         ))
         @test matches_reference(1)
         @test matches_reference(2)
+    end
+
+    # specs/time/adams_bashforth_2.md §History at Resume
+    @testset "A resumed body steps bitwise as in an uninterrupted run" begin
+        dt = T(0.1)
+        velocity_1 = T[0.5, 0.2, -0.1, 0.0, 0.0, 0.3]
+        velocity_2 = T[1.2, -0.4, 0.1, 0.2, 0.0, 0.5]
+
+        uninterrupted_body = _make_rigid_body(T)
+        uninterrupted = AdamsBashforth2Integrator((uninterrupted_body,), T)
+        step!(uninterrupted, uninterrupted_body, 1, velocity_1, dt)
+
+        # A resumed run: the body at the state after the first step (the AB2
+        # bootstrap is exactly this Euler update) and a fresh integrator.
+        resumed_body = _make_rigid_body(T)
+        update_state!(resumed_body, velocity_1, dt)
+        resumed = AdamsBashforth2Integrator((resumed_body,), T)
+        history = copy(velocity_1)
+        restore_history!(resumed, 1, history)
+        fill!(history, NaN)  # the integrator must keep its own copy
+
+        step!(uninterrupted, uninterrupted_body, 1, velocity_2, dt)
+        step!(resumed, resumed_body, 1, velocity_2, dt)
+        @test resumed_body.centre_position == uninterrupted_body.centre_position
+        @test resumed_body.orientation.q0 == uninterrupted_body.orientation.q0
+        @test resumed_body.orientation.qv == uninterrupted_body.orientation.qv
+    end
+
+    @testset "restore_history! gives history to its body only" begin
+        bodies = (_make_rigid_body(T), _make_rigid_body(T))
+        euler_reference = _make_rigid_body(T)
+        blended_reference = _make_rigid_body(T)
+        integrator = AdamsBashforth2Integrator(bodies, T)
+        dt = T(0.1)
+        previous = T[0.3, 0.0, 0.1, -0.2, 0.0, 0.4]
+        velocity = T[0.5, 0.2, -0.1, 0.0, 0.0, 0.3]
+
+        restore_history!(integrator, 2, previous)
+        step!(integrator, bodies[1], 1, velocity, dt)
+        step!(integrator, bodies[2], 2, velocity, dt)
+
+        update_state!(euler_reference, velocity, dt)
+        update_state!(
+            blended_reference, T(3//2) .* velocity .- T(1//2) .* previous, dt,
+        )
+        @test bodies[1].centre_position == euler_reference.centre_position
+        @test bodies[1].orientation.qv == euler_reference.orientation.qv
+        @test bodies[2].centre_position == blended_reference.centre_position
+        @test bodies[2].orientation.qv == blended_reference.orientation.qv
+    end
+
+    @testset "restore_history! wants one value per phase DOF" begin
+        integrator = AdamsBashforth2Integrator((_make_rigid_body(T),), T)
+        # One value would otherwise broadcast silently over all six slots.
+        @test_throws DimensionMismatch restore_history!(integrator, 1, T[0.5])
+        @test_throws DimensionMismatch restore_history!(integrator, 1, zeros(T, 7))
+    end
+
+    @testset "Integrators without history ignore restore_history!" begin
+        @test restore_history!(ExplicitEulerIntegrator(), 1, zeros(T, 6)) === nothing
     end
 
     @testset "O(dt^2) convergence on time-varying Stokes drag" begin

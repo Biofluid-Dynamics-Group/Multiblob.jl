@@ -180,8 +180,9 @@ history, and resume passes them on:
 restore_history!(integrator, body_index, previous_phase_velocity)
 ```
 
-which copies the values into the body's history slot and marks the body as
-having history. When the file does not hold it — a stride above 1, or a last
+which copies the values, one per phase DOF of the body, into the body's history
+slot and marks the body as having history; any other number of values is a
+`DimensionMismatch`. When the file does not hold it — a stride above 1, or a last
 step shortened to land on `t_end` — nothing is restored and the body bootstraps
 with Euler, as after `restart_history!`. `restore_history!` is a no-op for
 integrators without history.

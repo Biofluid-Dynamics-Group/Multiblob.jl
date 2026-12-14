@@ -52,6 +52,8 @@ function AdamsBashforth2Integrator(
     )
 end
 
+parameters(::AdamsBashforth2Integrator) = Dict{String,Any}("method" => "Adams-Bashforth 2")
+
 """
     restart_history!(integrator::AdamsBashforth2Integrator) -> Nothing
 
@@ -61,6 +63,33 @@ assume constant dt).
 """
 function restart_history!(integrator::AdamsBashforth2Integrator)
     fill!(integrator.has_history, false)
+    return nothing
+end
+
+"""
+    restore_history!(
+        integrator::AdamsBashforth2Integrator, body_index, previous_phase_velocity,
+    ) -> Nothing
+
+Copy `previous_phase_velocity` into body `body_index`'s history slot and mark the
+body as having history, so that its next `step!` blends with it instead of
+bootstrapping as Euler — specs/time/adams_bashforth_2.md §History at Resume.
+
+Throws `DimensionMismatch` unless there is exactly one value per phase DOF of the
+body: a single value would otherwise broadcast silently over every slot.
+"""
+function restore_history!(
+    integrator::AdamsBashforth2Integrator,
+    body_index::Integer,
+    previous_phase_velocity::AbstractVector,
+)
+    previous = integrator.previous_phase_velocity[body_index]
+    length(previous_phase_velocity) == length(previous) || throw(DimensionMismatch(
+        "body $body_index has $(length(previous)) phase DOFs, but " *
+        "$(length(previous_phase_velocity)) previous phase velocities were given",
+    ))
+    previous .= previous_phase_velocity
+    integrator.has_history[body_index] = true
     return nothing
 end
 

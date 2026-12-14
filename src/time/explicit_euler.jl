@@ -6,12 +6,35 @@ Abstract time integrator interface.
 abstract type AbstractTimeIntegrator end
 
 """
+    parameters(integrator::AbstractTimeIntegrator) -> Dict{String, Any}
+
+The integrator's `"method"` and every setting that changes the result, for the
+run file — specs/data-handling/io.md §Settings. This default records an
+integrator that reports nothing by its type name.
+"""
+parameters(integrator::AbstractTimeIntegrator) =
+    Dict{String,Any}("method" => string(nameof(typeof(integrator))))
+
+"""
+    restore_history!(integrator, body_index, previous_phase_velocity) -> Nothing
+
+Give a resumed run's integrator the history it would hold had the run not
+stopped: `previous_phase_velocity` is body `body_index`'s phase velocity one full
+step before its current state, one value per phase DOF. Resume calls it only when
+the run file holds that value — specs/time/adams_bashforth_2.md §History at
+Resume. Integrators without history, such as explicit Euler, ignore it.
+"""
+restore_history!(::AbstractTimeIntegrator, ::Integer, ::AbstractVector) = nothing
+
+"""
     ExplicitEulerIntegrator <: AbstractTimeIntegrator
 
 Explicit (forward) Euler time integrator — specs/time/explicit_euler.md.
 Stateless: all integration logic is in `update_state!` on the body.
 """
 struct ExplicitEulerIntegrator <: AbstractTimeIntegrator end
+
+parameters(::ExplicitEulerIntegrator) = Dict{String,Any}("method" => "explicit Euler")
 
 """
     step!(

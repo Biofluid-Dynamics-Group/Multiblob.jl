@@ -1,10 +1,10 @@
 """
-    Simulation{T<:AbstractFloat, WS, Mob, Saddle, Integ, IO_T, LoggerT, SolverT}
+    Simulation{T<:AbstractFloat, WS, Mob, Saddle, Integ, IO_T, LoggerT}
 
 Top-level simulation bundle: owns the workspace, mobility operator,
 saddle-point operator, time integrator, optional I/O writer, optional step
-logger, planned timestep size, optional solver config, and current
-simulation time.
+logger, planned timestep size, solver configuration, and current simulation
+time.
 
 This struct is the deep-module interface to the per-timestep cycle —
 specs/solver/simulation_loop.md. Callers construct it once at setup; the
@@ -19,9 +19,8 @@ Type parameters
 - `Integ<:AbstractTimeIntegrator` concrete integrator type.
 - `IO_T` concrete I/O writer type (`Nothing` if no I/O is attached).
 - `LoggerT` concrete logger type (`Nothing` if no logger is attached).
-- `SolverT` concrete `SolverConfig`-or-`Nothing` type.
 
-All eight parameters are required for type-stable dispatch through every
+All seven parameters are required for type-stable dispatch through every
 per-step call site.
 """
 struct Simulation{
@@ -31,8 +30,7 @@ struct Simulation{
     Saddle<:SaddlePointSystem,
     Integ<:AbstractTimeIntegrator,
     IO_T,
-    LoggerT,
-    SolverT
+    LoggerT
 }
     workspace::WS
     mobility::Mob
@@ -40,7 +38,7 @@ struct Simulation{
     integrator::Integ
     io::IO_T
     logger::LoggerT
-    solver_config::SolverT
+    solver_config::SolverConfig{T}
     dt::T
     time::Base.RefValue{T}
     step_counter::Base.RefValue{Int}
@@ -53,7 +51,7 @@ end
         initial_time::T = zero(T),
         io = nothing,
         logger = nothing,
-        solver_config = nothing,
+        solver_config::SolverConfig{T} = SolverConfig{T}(),
         dt::T = zero(T)
     ) -> Simulation
 
@@ -62,9 +60,10 @@ Construct a simulation around an already-built workspace.
 Builds the saddle-point operator once via `SaddlePointSystem(workspace, mobility)`
 and stores the simulation time as a `RefValue` so it can be advanced in place.
 The optional `io` and `logger` callbacks default to `nothing` (no-op step
-hooks). `dt = 0` and `solver_config = nothing` are the legacy defaults used
-by tests that drive `advance_timestep!` directly with explicit kwargs; the
-grouped keyword constructor below populates both for `run!`.
+hooks). `dt = 0` is the legacy default for tests that drive `advance_timestep!`
+directly with explicit kwargs; `run!` refuses it. Every simulation carries a
+`SolverConfig`, the default one unless given, because `run!` takes its solver
+settings from nothing else.
 """
 function Simulation(
     workspace::SystemWorkspace{T},
@@ -73,7 +72,7 @@ function Simulation(
     initial_time::T = zero(T),
     io = nothing,
     logger = nothing,
-    solver_config = nothing,
+    solver_config::SolverConfig{T} = SolverConfig{T}(),
     dt::T = zero(T)
 ) where {T<:AbstractFloat}
     # Domain guard, once per construction (both constructor paths funnel
@@ -83,7 +82,7 @@ function Simulation(
     return Simulation{
         T,
         typeof(workspace), typeof(mobility), typeof(saddle), typeof(integrator),
-        typeof(io), typeof(logger), typeof(solver_config)
+        typeof(io), typeof(logger)
     }(
         workspace, mobility, saddle, integrator, io, logger, solver_config, dt,
         Base.RefValue{T}(initial_time),

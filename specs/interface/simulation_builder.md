@@ -188,20 +188,22 @@ The constructor:
 ## `run!` Driver
 
 ```julia
-run!(sim::Simulation, t_end; show_progress = true, gmres_overrides...) -> Nothing
+run!(sim::Simulation, t_end; show_progress = true) -> Nothing
 ```
 
 Behaviour:
 
 1. Validates `sim.dt > 0`. The legacy `Simulation(workspace, mobility,
-   integrator)` constructor leaves `dt = 0`; `run!` errors loudly in that
-   case and points the caller at the grouped constructor.
+   integrator)` constructor leaves `dt = 0` unless given one; `run!` errors
+   loudly in that case and points the caller at the grouped constructor.
 2. Counts the steps: `n_full = floor((t_end - sim.time[]) / sim.dt + 1e-8)` full
    steps, then one shortened step only if the remainder
    `t_end - sim.time[] - n_full * sim.dt` exceeds `1e-8 * sim.dt`. Counting,
    rather than comparing accumulated times, means round-off never produces a
    near-zero final step: a `t_end` on the step grid is reached in full steps.
-3. Resolves GMRES kwargs as `merge(sim.solver_config, gmres_overrides)`.
+3. Takes the GMRES settings from `sim.solver_config` and from nowhere else, so
+   the settings the run file records are the ones every solve used. The legacy
+   constructor gives a simulation `SolverConfig{T}()` unless given one.
 4. If `show_progress = true`, constructs a `ProgressMeter.Progress` sized
    to the number of steps. If a logger is attached, the bar is registered on
    `sim.logger.progress` so the logger's `on_step!` advances it; otherwise
@@ -210,8 +212,8 @@ Behaviour:
    the launch and the run's settings in the run file (and their copy in
    `metadata.toml`) and, on a fresh run, writes the initial frame; a resumed
    run's last frame already holds that state, so it is not written again.
-6. Takes the `n_full` full steps with `advance_timestep!(sim, sim.dt;
-   gmres_kwargs...)`.
+6. Takes the `n_full` full steps with `advance_timestep!(sim, sim.dt; ...)`,
+   passing it those settings.
 7. Takes the shortened final step, if any. AB2's history assumes a constant
    `dt`, so the driver calls `restart_history!(sim.integrator)` before it
    (Euler bootstrap for that step) and after it (the history no longer matches

@@ -200,4 +200,22 @@ end
         run!(sim, T(0.025); show_progress = false)
         @test sim.time[] ≈ T(0.025)
     end
+
+    @testset "Takes its solver settings from SolverConfig only" begin
+        # The run file records the SolverConfig's report as the settings the run
+        # used, so `run!` accepts no others — specs/interface/simulation_builder.md
+        # §run! Driver.
+        sim = Simulation(physics, solver, TimeConfig(ExplicitEulerIntegrator(), T(0.01)))
+        @test_throws MethodError run!(sim, T(0.01); show_progress = false, reltol = T(1e-3))
+    end
+
+    @testset "A low-level simulation runs on the default SolverConfig" begin
+        workspace = SystemWorkspace(_builder_test_bodies(T), T)
+        sim = Simulation(
+            workspace, RPYMobility{T}(), ExplicitEulerIntegrator(); dt = T(0.01),
+        )
+        @test sim.solver_config == SolverConfig{T}()
+        run!(sim, T(0.02); show_progress = false)
+        @test sim.time[] ≈ T(0.02)
+    end
 end

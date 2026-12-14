@@ -1,15 +1,14 @@
 """
-    run!(sim::Simulation, t_end; show_progress=true, gmres_overrides...)
-        -> Nothing
+    run!(sim::Simulation, t_end; show_progress = true) -> Nothing
 
 Drive the simulation from `sim.time[]` to `t_end` using `sim.dt` as the
-timestep and `sim.solver_config` as the GMRES options. Hooks for I/O,
+timestep and `sim.solver_config` as the GMRES settings. Hooks for I/O,
 logging, and the optional terminal progress bar are wired into the per-step
 path via `on_step!`.
 
-`gmres_overrides` accepts the same kwargs as `advance_timestep!` (`reltol`,
-`abstol`, `maxiter`, `restart`) and overrides `sim.solver_config` for the
-duration of this call.
+`sim.solver_config` is the only source of solver settings, so the settings the
+run records are the ones every solve used — specs/interface/simulation_builder.md
+§run! Driver.
 
 `show_progress = true` prints a `ProgressMeter` bar to stderr showing the
 current step, total steps, average step time, ETA, and rolling averages of
@@ -17,9 +16,7 @@ GMRES iterations and mobility wall-clock seconds. Disable for scripts and
 tests.
 """
 function run!(
-    sim::Simulation{T}, t_end::Real;
-    show_progress::Bool = true,
-    gmres_overrides...
+    sim::Simulation{T}, t_end::Real; show_progress::Bool = true,
 ) where {T<:AbstractFloat}
     sim.dt > zero(T) || throw(ArgumentError(
         "Simulation `dt` is zero. Set it via the grouped `Simulation` " *
@@ -32,7 +29,13 @@ function run!(
 
     n_steps_total = ceil(Int, (t_target - sim.time[]) / dt)
 
-    gmres_kwargs = _resolve_gmres_kwargs(sim.solver_config, gmres_overrides)
+    solver = sim.solver_config
+    gmres_kwargs = (
+        reltol = solver.gmres_reltol,
+        abstol = solver.gmres_abstol,
+        maxiter = solver.gmres_maxiter,
+        restart = solver.gmres_restart,
+    )
 
     progress = if show_progress
         ProgressMeter.Progress(
@@ -57,16 +60,10 @@ function run!(
     # phase velocity to consume, and (b) the initial recorded frame is a
     # consistent (state, Q) snapshot at t = sim.time[] rather than holding
     # uninitialised buffers — specs/solver/simulation_loop.md §Initial Frame.
-    _solve_saddle!(
-        sim, sim.time[];
-        reltol = gmres_kwargs.reltol,
-        abstol = gmres_kwargs.abstol,
-        maxiter = gmres_kwargs.maxiter,
-        restart = gmres_kwargs.restart,
-    )
+    _solve_saddle!(sim, sim.time[]; gmres_kwargs...)
 
     if sim.io !== nothing
-        write_metadata!(sim.io, sim, dt, t_target, NamedTuple(gmres_kwargs))
+        write_metadata!(sim.io, sim, dt, t_target, gmres_kwargs)
         _save_run_start_prescriptions(sim, dt, t_target)
         write_frame!(sim.io, sim.time[])
     end
@@ -120,20 +117,6 @@ function _save_run_start_prescriptions(
         save_prescriptions(path, body, time_axis)
     end
     return nothing
-end
-
-function _resolve_gmres_kwargs(::Nothing, overrides)
-    return overrides
-end
-
-function _resolve_gmres_kwargs(config::SolverConfig{T}, overrides) where {T<:AbstractFloat}
-    base = (
-        reltol = config.gmres_reltol,
-        abstol = config.gmres_abstol,
-        maxiter = config.gmres_maxiter,
-        restart = config.gmres_restart
-    )
-    return merge(base, NamedTuple(overrides))
 end
 
 function _write_summary_toml(run_directory::AbstractString, summary::RunSummary)

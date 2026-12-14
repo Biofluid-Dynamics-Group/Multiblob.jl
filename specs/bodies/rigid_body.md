@@ -121,8 +121,8 @@ A rigid body declares two phase variables ([phase_variables.md](phase_variables.
 
 ```julia
 phase_variables(::RigidBody) = (
-    PhaseVariable("position", Euclidean("x", "y", "z")),
-    PhaseVariable("orientation", UnitQuaternion()),
+    PhaseVariable("position", EuclideanSpace("x", "y", "z")),
+    PhaseVariable("orientation", RotationGroup()),
 )
 ```
 
@@ -130,7 +130,10 @@ Their DOFs, in order, are the six of §Phase Variables. `pack_phase_state!` writ
 7 scalars: the 3 components of `centre_position`, then `orientation.q0` (the
 quaternion's scalar part), then the 3 components of `orientation.qv`. The 7 ≠ 6
 DOFs because the orientation is stored as a unit quaternion (4 numbers) rather
-than as a 3-vector.
+than as a 3-vector. The derived row names are `position_x` … `orientation_q3`
+for the state and `position_x` … `orientation_z` for the DOFs: a DOF row named
+`orientation_x` holds the angular velocity about the spatial $x$ axis in
+`phase_velocities` and the torque about it in `generalised_forces`.
 
 `unpack_phase_state!` reads the same 7 scalars back: `centre_position` from the
 first three, and `orientation` rebuilt with

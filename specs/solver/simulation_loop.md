@@ -80,13 +80,12 @@ The priming solve runs whether or not I/O is attached — the state advance in t
 ### Resumed Start
 
 A run resumed from its run file ([io.md](../data-handling/io.md) §Resume) starts
-from the last saved frame instead. That frame holds everything the priming solve
-would provide: the bodies' state (restored with `unpack_phase_state!`), the phase
-velocities (copied into `phase_velocity_u` and the assembled buffer), the
-integrator's previous-step phase velocities, and, when saved at that frame, the
-blob forces, used as the first solve's starting guess. No priming solve runs and
-no frame is written at the start, so the continuation takes the same steps an
-uninterrupted run would have taken.
+from the last saved frame instead of the bodies' initial state: the bodies take
+that frame's state (restored with `unpack_phase_state!`), and the clock its time
+and step. The priming solve then runs as above, at that state; no frame is
+written at the start, because the last frame already holds it. The integrator's
+history is restored from the frame before when that frame is exactly one step
+earlier; otherwise the first resumed step bootstraps with Euler.
 
 ## Timestep Flow
 

@@ -525,10 +525,11 @@ generalised forces for the Q rows, then builds a periodic
 `TabulatedSource` over one period so the emergent run reads $Q$ at each
 cilium's own phase. It requires the calibration to sweep exactly one period
 with monotonically increasing phase; `n_samples` resampling is not offered on
-the phase axis. Any other axis set throws `ArgumentError`. (Checking the
-one-period sweep against the period of a declared circle variable belongs to
-tying prescription axes to phase variables, [phase_variables.md](../bodies/phase_variables.md)
-§Not Yet Specified.)
+the phase axis. Any other axis set throws `ArgumentError`. Checking the
+one-period sweep against the period of the circle variable being extracted over
+is not done yet; it belongs with deriving prescription axes from declared phase
+variables ([phase_variables.md](../bodies/phase_variables.md) §Not Yet
+Specified).
 
 The output is uniformly force-typed: every DOF is written as
 `PrescribedGeneralisedForce(TabulatedSource(...))` regardless of whether

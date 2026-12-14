@@ -137,7 +137,7 @@ fourth (optional) positional argument.
 
 The domain, the mobility, `SolverConfig` and the time integrator each report
 their settings for the run file through
-`component_parameters(component) -> Dict{String, Any}`
+`parameters(component) -> Dict{String, Any}`
 ([io.md](../data-handling/io.md) §Settings).
 
 ## Builder Constructor
@@ -165,9 +165,10 @@ The constructor:
    (removing an old one first for `existing = :replace`), opens
    `simulation.vtkhdf` and creates every dataset the run will append to. With
    `existing = :resume` and a run file present, it instead checks the
-   configuration against the run file and loads the last frame into the
-   bodies, the workspace and the integrator, and the simulation starts at that
-   frame's time and step ([io.md](../data-handling/io.md) §Resume).
+   configuration against the run file, loads the last frame's state into the
+   bodies and, where the file holds it, the integrator's history; the
+   simulation starts at that frame's time and step
+   ([io.md](../data-handling/io.md) §Resume).
 4. If `log == true` (default when I/O is attached), creates a `StepLogger`
    named after the integrator and mobility types.
 5. Constructs the saddle-point operator.
@@ -195,10 +196,10 @@ Behaviour:
    to the number of steps. If a logger is attached, the bar is registered on
    `sim.logger.progress` so the logger's `on_step!` advances it; otherwise
    the run-loop ticks it directly.
-5. If I/O is attached, records the launch and the run's settings in the run
-   file (and their copy in `metadata.toml`). On a fresh run it performs the
-   priming solve and writes the initial frame at `t = sim.time[]`; on a resumed
-   run the last frame already holds that state, so neither is repeated.
+5. Performs the priming solve at `t = sim.time[]`. If I/O is attached, records
+   the launch and the run's settings in the run file (and their copy in
+   `metadata.toml`) and, on a fresh run, writes the initial frame; a resumed
+   run's last frame already holds that state, so it is not written again.
 6. Takes the `n_full` full steps with `advance_timestep!(sim, sim.dt;
    gmres_kwargs...)`.
 7. Takes the shortened final step, if any. AB2's history assumes a constant

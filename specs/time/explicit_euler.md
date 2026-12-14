@@ -64,11 +64,9 @@ It does not update:
 
 Its input is local phase velocity. Its output is updated body state.
 
-Explicit Euler keeps no history (`keeps_history` is `false`, the default for
-every integrator), so a run file written under it has no
-`previous_step_phase_velocities` and resume restores nothing into it
-([io.md](../data-handling/io.md) §Resume). It reports
-`component_parameters(integrator)` as `"method" => "explicit Euler"`.
+Explicit Euler keeps no history, so resume restores nothing into it
+(`restore_history!` is a no-op, [io.md](../data-handling/io.md) §Resume). It
+reports `parameters(integrator)` as `"method" => "explicit Euler"`.
 
 This separation from the matrix-free solve is part of the overall architecture.
 

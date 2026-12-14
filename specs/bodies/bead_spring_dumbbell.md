@@ -146,9 +146,9 @@ A dumbbell declares three phase variables ([phase_variables.md](phase_variables.
 
 ```julia
 phase_variables(::BeadSpringDumbbell) = (
-    PhaseVariable("position", Euclidean("x", "y", "z")),
-    PhaseVariable("orientation", UnitQuaternion()),
-    PhaseVariable("length", Euclidean()),
+    PhaseVariable("position", EuclideanSpace("x", "y", "z")),
+    PhaseVariable("orientation", RotationGroup()),
+    PhaseVariable("length", EuclideanSpace()),
 )
 ```
 

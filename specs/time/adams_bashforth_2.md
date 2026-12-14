@@ -164,28 +164,27 @@ bootstraps on its own first call.
 The blending coefficients $(3/2, -1/2)$ assume a constant timestep. Under
 variable $\Delta t$ the AB2 history is stale and the order drops. The
 integrator therefore exposes a `restart_history!` operation that the
-top-level driver may call when $\Delta t$ changes (e.g. final truncated
-step in `run!`); each body's next call then bootstraps as Euler again.
+top-level driver calls when $\Delta t$ changes: before and after the final
+shortened step in `run!`. Each body's next call then bootstraps as Euler
+again.
 
-## History in the Run File
+## History at Resume
 
-A run file must let a killed run continue exactly, and AB2's next step needs the
-phase velocity of the step before the last saved frame, which the body series
-does not hold when the stride is above 1. The integrator therefore exposes its
-history:
+A resumed run ([io.md](../data-handling/io.md) §Resume) gives the integrator its
+history back where the run file holds it. AB2's next step needs the phase
+velocity of the step before the last frame. When the frame before the last is
+exactly one full step earlier, that frame's recorded phase velocities are this
+history, and resume passes them on:
 
 ```julia
-keeps_history(::AdamsBashforth2Integrator) = true
-previous_phase_velocity(integrator, body_index)        # the stored ψ̇ⁿ⁻¹, or nothing
-restore_previous_phase_velocity!(integrator, body_index, values)
+restore_history!(integrator, body_index, previous_phase_velocity)
 ```
 
-The writer saves `previous_phase_velocity` at every frame as
-`previous_step_phase_velocities` ([io.md](../data-handling/io.md) §Bodies and
-groups), and resume hands it back with `restore_previous_phase_velocity!`,
-which also marks the body as having history. A body with no history — before
-its first step, or after `restart_history!` — is saved as `NaN`, and restoring
-`NaN` leaves the body to bootstrap with Euler.
+which copies the values into the body's history slot and marks the body as
+having history. When the file does not hold it — a stride above 1, or a last
+step shortened to land on `t_end` — nothing is restored and the body bootstraps
+with Euler, as after `restart_history!`. `restore_history!` is a no-op for
+integrators without history.
 
 The integrator reports `parameters(integrator)` as
 `"method" => "Adams-Bashforth 2"`.

@@ -60,16 +60,17 @@ The body must define:
 
 ### Phase variables
 The body must declare its phase state as named variables, each living in a
-known space — Euclidean $\mathbb{R}^n$, a circle with a period, or a unit
-quaternion:
+known space — a Euclidean space, a circle with a period, or the rotation group:
 
 ```julia
 phase_variables(body) -> Tuple{Vararg{PhaseVariable}}
 ```
 
 The declaration fixes the packing order of the state and the order of the DOFs.
-The state and DOF counts and names derive from it
-([phase_variables.md](phase_variables.md)).
+The space, not the body, answers the geometric questions — how many numbers it
+stores, how many DOFs it has, which stored numbers wrap and with what period —
+so the state and DOF counts, the row names and the row periods all derive from
+the declaration ([phase_variables.md](phase_variables.md)).
 
 ### Geometry
 The body must be able to write its current blob positions into a specified range of the global position array.
@@ -214,9 +215,10 @@ without renormalising them, so a resumed run continues from exactly the saved
 state.
 
 `phase_state_count` differs from `phase_dof_count` whenever a variable stores
-more numbers than it has DOFs: a unit quaternion stores 4 for 3 rotational DOFs,
-so a rigid body has 7 state scalars against 6 DOFs. Both counts derive from
-`phase_variables(body)`; a body does not implement them.
+more numbers than it has DOFs: an orientation (the rotation group) stores a unit
+quaternion of 4 numbers for 3 rotational DOFs, so a rigid body has 7 state
+scalars against 6 DOFs. Both counts derive from `phase_variables(body)`; a body
+does not implement them.
 
 ### Time stepping support
 The body must support updating its persistent state from local phase-velocity information during time integration.

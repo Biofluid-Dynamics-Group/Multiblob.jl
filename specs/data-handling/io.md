@@ -34,8 +34,8 @@ position, velocity and force. The output has four obligations:
 - **Blob fields**: per-blob position, velocity and force.
 - **Phase variable**: one named part of a body's phase state together with the
   space it lives in ([phase_variables.md](../bodies/phase_variables.md)), e.g. a
-  cilium's `phase` (an angle of period $2\pi$), a rigid body's `position`
-  ($\mathbb{R}^3$) and `orientation` (a unit quaternion).
+  cilium's `phase` (a circle of period $2\pi$), a rigid body's `position` (a
+  Euclidean space) and `orientation` (the rotation group).
 - **Unwrapped angle**: an angle stored as a real number that keeps counting past
   its period, so differences and rates stay smooth. Its point on the circle is
   the value modulo the period.
@@ -128,11 +128,10 @@ as $(T, M, n)$.
     body_group  (n_bodies,)  String   group of each body, PhysicsConfig order
     body_member (n_bodies,)  Int64    its member index inside that group
     <group>/    @body_type @phase_state_names @phase_dof_names
-      variables/<name>/                    one per phase variable
+      variables/<name>/              one per phase variable
       phase_state                    (n_state, M, T)
       phase_velocities               (n_dof, M, T)     excludable
       generalised_forces             (n_dof, M, T)     excludable
-      previous_step_phase_velocities (n_dof, M, T)     integrators with history
       dof_prescription               (n_dof, M)  String
       body_index, blob_first, blob_count   (M,)  Int64
       parameters/<key>               (…, M)
@@ -184,10 +183,13 @@ Per group:
 
 - `@body_type` — the Julia type name of the members.
 - `variables/<name>/` — one subgroup per phase variable, in the body's order:
-  `@space` (`"euclidean"`, `"circle"` or `"unit_quaternion"`), `@period`
-  (circles only), `@state_rows` and `@dof_rows` (first and last row, 1-based),
-  `@state_names` and `@dof_names`. `@phase_state_names` and `@phase_dof_names`
-  on the group list every row's name.
+  `@space` (`"EuclideanSpace"`, `"Circle"` or `"RotationGroup"`), `@periods`
+  (the period of each stored number, `NaN` where none), `@state_rows` and
+  `@dof_rows` (first and last row, 1-based), `@state_names` and `@dof_names`.
+- `@phase_state_names`, `@phase_dof_names` — the name of every state row and
+  every DOF row, derived from the phase variables
+  ([phase_variables.md](../bodies/phase_variables.md)). A reader wraps exactly
+  the rows whose period is finite.
 - `phase_state` — $\boldsymbol{\psi}$ as the body packs it
   ([body.md](../bodies/body.md) §Phase State Packing). Angles are unwrapped.
 - `phase_velocities` — $\dot{\boldsymbol{\psi}}$ of the solution at the frame's
@@ -197,11 +199,6 @@ Per group:
   DOFs whose force is prescribed, the recovered value elsewhere. The elastic part
   is never stored ([prescriptions.md](prescriptions.md) §Reaction-Force
   Recovery).
-- `previous_step_phase_velocities` — $\dot{\boldsymbol{\psi}}$ one step before
-  the frame, as the time integrator holds it. Written only for integrators that
-  keep history (Adams–Bashforth 2). `NaN` where the integrator holds none: at
-  the first step, and at a frame produced by a shortened final step, whose
-  history would not match `dt`. Resume reads it (§Resume).
 - `dof_prescription` — `"phase_velocity"` or `"generalised_force"`: which of
   the two was prescribed on that DOF.
 - `body_index`, `blob_first`, `blob_count` — each member's body index and its
@@ -280,7 +277,7 @@ datasets under `/blobs`, with the same names and shapes.
 
 The domain, the mobility, the saddle-point solver configuration and the time
 integrator each report their own settings through one function,
-`component_parameters(component) -> Dict{String, Any}`, the way bodies report
+`parameters(component) -> Dict{String, Any}`, the way bodies report
 `body_parameters`: a `"method"` entry and every setting that changes the
 result, e.g. `"preconditioner"` and the tolerances for a solver. The writer
 stores what they report as attributes, so a user-supplied mobility, solver or
@@ -331,7 +328,7 @@ one VTK time step per blob frame, with $N$ blobs:
     velocities           (3, N·T_b)            excludable
     forces               (3, N·T_b)            excludable
     body_index           (N,)  Int32           written once
-    <circle variable>    (N·T_b,) Float32      colouring arrays (§Colouring)
+    <periodic row name>  (N·T_b,) Float32      colouring arrays (§Colouring)
   Steps/                 @NSteps = T_b
     Values               (T_b,)  blob-frame times
     PartOffsets, NumberOfParts, PointOffsets             (T_b,)
@@ -353,18 +350,18 @@ one VTK time step per blob frame, with $N$ blobs:
 
 ### Colouring
 
-For every circle variable name among the bodies (a cilium's `phase`, for
-example), the ParaView part carries a colouring array of that name: each blob
-holds its body's value of the variable, wrapped to $[0, \text{period})$, as
-`Float32`; blobs of bodies without that variable hold `NaN`, which ParaView
-draws in its NaN colour rather than at one end of the colour map. The array has
-the attribute `colouring_array` saying what it is, and nothing reads it back:
-the unwrapped values are in `phase_state`.
+For every state row with a period — a row of a circle variable, such as a
+cilium's `phase` — the ParaView part carries a colouring array named after the
+row: each blob holds its body's value of that row, wrapped to
+$[0, \text{period})$, as `Float32`; blobs of bodies without that row hold `NaN`,
+which ParaView draws in its NaN colour rather than at one end of the colour map.
+The array has the attribute `colouring_array` saying what it is, and nothing
+reads it back: the unwrapped values are in `phase_state`.
 
-No method exists for oscillators: a body without circle variables adds no
-colouring array, and a body with two angles adds two. The choice of which to
-colour by is made in ParaView's "Color by" list. `exclude = (:colouring,)`
-leaves them all out.
+No method exists for oscillators: the periods come from the spaces the bodies
+declare. A body with no circle variable adds no colouring array, and a body
+with two adds two. The choice of which to colour by is made in ParaView's
+"Color by" list. `exclude = (:colouring,)` leaves them all out.
 
 ## Writing
 
@@ -481,19 +478,22 @@ directory has no run file, and continues the run otherwise:
 2. **Trim.** Datasets longer than `length(time)` (a batch cut short by the kill)
    are cut back.
 3. **Load the last frame.** Its state goes into the bodies
-   (`unpack_phase_state!`); its phase velocities into the solver workspace, so
-   no priming solve is needed; its `previous_step_phase_velocities` into the
-   time integrator; and, when that frame holds blob forces, those forces as the
-   solver's starting guess.
-4. **Continue.** A new launch is recorded, and frames are appended.
+   (`unpack_phase_state!`), and the simulation takes its time and step.
+4. **Restore the integrator's history** where the file holds it. Adams–Bashforth
+   2 needs the phase velocity of the step before. When the frame before the last
+   is exactly one full step earlier (stride 1), its `phase_velocities` is that
+   velocity — recorded and applied velocities come from the same helper
+   ([simulation_loop.md](../solver/simulation_loop.md) §7) — and is handed to the
+   integrator. Otherwise (a stride above 1, or a last step shortened to land on
+   `t_end`), the integrator restarts with one Euler step, as `run!` does after a
+   shortened step. That one step's error is of order $\Delta t^2$, the order of
+   the method's global error, so the accuracy of the run is unchanged.
+5. **Continue.** A new launch is recorded, `run!` performs its priming solve at
+   the loaded state without writing a frame (the last frame already holds it),
+   and frames are appended.
 
-The run file holds history only at saved frames, so with a stride above 1 the
-step before the last frame is not in the body series; that is what
-`previous_step_phase_velocities` stores. With it, Adams–Bashforth 2 continues
-without an Euler restart. Where it is `NaN` — the frame came from a shortened
-step — the integrator restarts that body's history, as `run!` does for a
-shortened step. The continuation matches an uninterrupted run exactly when the
-last frame holds the blob forces, and to the solver tolerance otherwise.
+The continuation agrees with an uninterrupted run to the solver tolerance when
+the history was restored, and to the integrator's accuracy otherwise.
 
 ## Viewing in ParaView
 
@@ -521,11 +521,18 @@ wrap, where the physics is continuous.
 ### Blobs at their true radius
 
 Blobs are points. To draw them as spheres of the blob radius ($a = 1$ in the
-nondimensional units), apply a **Glyph** filter with Glyph Type = Sphere,
-Radius = 1, Scale Array = No scale array, Scale Factor = 1. All four are
-non-default: ParaView's sphere source has radius 0.5, and its Scale Factor is
-picked from the data bounds unless set. Two blobs $2a$ apart must render as
-touching spheres.
+nondimensional units), set the representation to **Point Gaussian** with
+Gaussian Radius = 1 and Shader Preset = Sphere. No filter is needed, and it
+stays fast for many blobs. Checked 2026-12-13 on an E1 screenshot: matching the
+blob spacing of a cilium against the run gives a drawn radius of 1.02 $a$,
+within the measurement's few percent.
+
+A **Glyph** filter does the same with solid geometry (for export, or a filter
+that needs surfaces): Glyph Type = Sphere, Radius = 1, Scale Array = No scale
+array, Scale Factor = 1. All four are non-default: ParaView's sphere source has
+radius 0.5, and its Scale Factor is picked from the data bounds unless set.
+
+Either way, two blobs $2a$ apart must render as touching spheres.
 
 ## Design Rationale
 
@@ -552,6 +559,16 @@ The layout was chosen against the obligations above (design pass of
 - **From H5MD** (an HDF5 layout standard for particle simulations) the layout
   borrows a time axis shared through hard links, a free-form parameters group,
   and creator metadata. Full compliance is not sought.
+- **A per-body list of angle periods** was rejected: a special-purpose question
+  every body would have to answer, with the knowledge of wrapping split between
+  bodies and writer. The spaces of the declared phase variables own it instead.
+- **Typed phase values** — state fields whose types integrators dispatch on to
+  choose their update — are deferred. The run file needs only what the declared
+  spaces say (row names, periods); the values stay in each body's fields.
+- **Storing the integrator's history at every frame** would make a resume with
+  a stride above 1 bit-identical, at the cost of an extra dataset and an
+  integrator interface; one Euler step at the resume point keeps the accuracy
+  and needs neither.
 - **Grouping by kind** was rejected: it merges the cilia of two organisms, and
   then needs a per-member label saying which organism — the composite model's
   declaration again. A manual naming API was rejected for the same reason: the
@@ -575,7 +592,7 @@ Recorded so the decisions are not revisited from scratch:
   second file to give other languages natural shapes. Replaced by the groups,
   plain values and hard links above.
 - **`:blob_phase`.** A colouring array built from the prescription axis. Replaced
-  by colouring arrays derived from declared circle variables.
+  by colouring arrays derived from the periods of declared phase variables.
 - **Per-frame flush.** Every frame appended and flushed alone (about 1 ms per
   frame whatever its size). Replaced by batches.
 - **XDMF, `WriteVTK` `.pvd`/`.vtp`, per-frame groups.** ParaView 6.1.0's XDMF

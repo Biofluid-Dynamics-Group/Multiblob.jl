@@ -60,11 +60,16 @@ Return the number of blobs owned by `body`.
 blob_count(body::RigidBody) = length(body.reference_blobs)
 
 """
-    phase_dof_count(::RigidBody) -> Int
+    phase_variables(::RigidBody) -> Tuple
 
-Return 6: the rigid-body phase space dimension (3 translational + 3 rotational).
+The reference point's `position` in ℝ³ and the `orientation` in the rotation
+group: 7 stored numbers, 6 DOFs (v₀, ω) — specs/bodies/rigid_body.md §Phase
+State Packing, specs/bodies/phase_variables.md.
 """
-phase_dof_count(::RigidBody) = 6
+phase_variables(::RigidBody) = (
+    PhaseVariable("position", EuclideanSpace("x", "y", "z")),
+    PhaseVariable("orientation", RotationGroup()),
+)
 
 """
     write_blob_positions!(positions, body::RigidBody, assigned_blob_range) -> Nothing
@@ -188,15 +193,6 @@ specs/data-handling/prescriptions.md §Body Parameters and Validation.
 body_parameters(body::RigidBody) = body.parameters
 
 """
-    phase_state_count(::RigidBody) -> Int
-
-Return 7: 3 scalars for `centre_position` + 4 scalars for the unit quaternion
-(`orientation.q0` then `orientation.qv[1:3]`) — specs/bodies/rigid_body.md
-§Phase State Packing.
-"""
-phase_state_count(::RigidBody) = 7
-
-"""
     pack_phase_state!(buffer, body::RigidBody, offset) -> Int
 
 Pack the rigid body's phase state into a flat buffer starting at `offset + 1`:
@@ -214,6 +210,29 @@ function pack_phase_state!(
     buffer[offset + 5] = body.orientation.qv[1]
     buffer[offset + 6] = body.orientation.qv[2]
     buffer[offset + 7] = body.orientation.qv[3]
+    return offset + 7
+end
+
+"""
+    unpack_phase_state!(body::RigidBody, values, offset) -> Int
+
+Set `centre_position` from `values[offset + 1 : offset + 3]` and `orientation`
+from the quaternion in `values[offset + 4 : offset + 7]`, the reverse of
+`pack_phase_state!`; returns `offset + 7` — specs/bodies/rigid_body.md §Phase
+State Packing. The orientation is rebuilt with `orientation_from_unit_quaternion`,
+which keeps the four stored numbers as they are; `Orientation(q0, qv)` would
+renormalise them and change the last digits of a restored state.
+"""
+function unpack_phase_state!(
+    body::RigidBody{T}, values::AbstractVector, offset::Int,
+) where {T<:AbstractFloat}
+    body.centre_position = SVector{3,T}(
+        values[offset + 1], values[offset + 2], values[offset + 3],
+    )
+    body.orientation = orientation_from_unit_quaternion(
+        T(values[offset + 4]),
+        SVector{3,T}(values[offset + 5], values[offset + 6], values[offset + 7]),
+    )
     return offset + 7
 end
 

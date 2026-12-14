@@ -2,6 +2,7 @@ using Test
 
 @testset "Multiblob" begin
     include("test_orientation.jl")
+    include("test_phase_variables.jl")
     include("test_rigid_body.jl")
     include("test_bead_spring_dumbbell.jl")
     include("test_fourier_type_beat.jl")

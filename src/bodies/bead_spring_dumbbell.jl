@@ -127,11 +127,18 @@ specs/bodies/bead_spring_dumbbell.md §Topology.
 blob_count(::BeadSpringDumbbell) = 2
 
 """
-    phase_dof_count(::BeadSpringDumbbell) -> Int
+    phase_variables(::BeadSpringDumbbell) -> Tuple
 
-Return 7: (v₁, ω, l̇) — specs/bodies/bead_spring_dumbbell.md §Topology.
+The first bead's `position` in ℝ³, the `orientation` in the rotation group and
+the spring `length` in ℝ: 8 stored numbers, 7 DOFs (v₁, ω, l̇) —
+specs/bodies/bead_spring_dumbbell.md §Phase State Packing,
+specs/bodies/phase_variables.md.
 """
-phase_dof_count(::BeadSpringDumbbell) = 7
+phase_variables(::BeadSpringDumbbell) = (
+    PhaseVariable("position", EuclideanSpace("x", "y", "z")),
+    PhaseVariable("orientation", RotationGroup()),
+    PhaseVariable("length", EuclideanSpace()),
+)
 
 """
     write_blob_positions!(
@@ -283,16 +290,6 @@ specs/data-handling/prescriptions.md §Body Parameters and Validation.
 body_parameters(body::BeadSpringDumbbell) = body.parameters
 
 """
-    phase_state_count(::BeadSpringDumbbell) -> Int
-
-Return 8: 3 scalars for `first_bead_position` + 4 for the unit quaternion +
-1 for `spring_length`. 8 ≠ 7 = `phase_dof_count` because the direction is
-carried as a unit quaternion — specs/bodies/bead_spring_dumbbell.md
-§Phase State Packing.
-"""
-phase_state_count(::BeadSpringDumbbell) = 8
-
-"""
     pack_phase_state!(buffer, body::BeadSpringDumbbell, offset) -> Int
 
 Pack the dumbbell's phase state into a flat buffer starting at `offset + 1`:
@@ -311,6 +308,29 @@ function pack_phase_state!(
     buffer[offset + 6] = body.orientation.qv[2]
     buffer[offset + 7] = body.orientation.qv[3]
     buffer[offset + 8] = body.spring_length
+    return offset + 8
+end
+
+"""
+    unpack_phase_state!(body::BeadSpringDumbbell, values, offset) -> Int
+
+Set `first_bead_position`, `orientation` and `spring_length` from the 8 scalars
+`pack_phase_state!` writes, starting at `values[offset + 1]`; returns
+`offset + 8` — specs/bodies/bead_spring_dumbbell.md §Phase State Packing. The
+orientation keeps its four stored numbers exactly
+(`orientation_from_unit_quaternion`), as for the rigid body.
+"""
+function unpack_phase_state!(
+    body::BeadSpringDumbbell{T}, values::AbstractVector, offset::Int,
+) where {T<:AbstractFloat}
+    body.first_bead_position = SVector{3,T}(
+        values[offset + 1], values[offset + 2], values[offset + 3],
+    )
+    body.orientation = orientation_from_unit_quaternion(
+        T(values[offset + 4]),
+        SVector{3,T}(values[offset + 5], values[offset + 6], values[offset + 7]),
+    )
+    body.spring_length = T(values[offset + 8])
     return offset + 8
 end
 

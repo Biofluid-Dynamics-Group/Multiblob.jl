@@ -128,11 +128,13 @@ Return the number of retained filament blobs — the base node is skipped
 blob_count(body::Cilium) = length(body.node_coordinates)
 
 """
-    phase_dof_count(::Cilium) -> Int
+    phase_variables(::Cilium{T}) -> Tuple
 
-Return 1: the single beat-phase rate ψ̇ — specs/bodies/fourier_cilium.md §Topology.
+The beat `phase`, an angle of period 2π stored unwrapped: one stored number, one
+DOF (ψ̇) — specs/bodies/fourier_cilium.md §Phase State Packing,
+specs/bodies/phase_variables.md.
 """
-phase_dof_count(::Cilium) = 1
+phase_variables(::Cilium{T}) where {T} = (PhaseVariable("phase", Circle(T(2π))),)
 
 """
     write_blob_positions!(positions, body::Cilium, assigned_blob_range) -> Nothing
@@ -245,14 +247,6 @@ specs/bodies/fourier_cilium.md §Body Parameters.
 body_parameters(body::Cilium) = body.parameters
 
 """
-    phase_state_count(::Cilium) -> Int
-
-Return 1: the single scalar phase ψ — specs/bodies/fourier_cilium.md
-§Phase State Packing. Here `phase_state_count = phase_dof_count = 1`.
-"""
-phase_state_count(::Cilium) = 1
-
-"""
     pack_phase_state!(buffer, body::Cilium, offset) -> Int
 
 Pack the unwrapped phase ψ into `buffer[offset + 1]` and return `offset + 1` —
@@ -261,6 +255,20 @@ wrapped value) is the informative quantity for downstream analysis.
 """
 function pack_phase_state!(buffer::AbstractVector, body::Cilium, offset::Int)
     buffer[offset + 1] = body.phase
+    return offset + 1
+end
+
+"""
+    unpack_phase_state!(body::Cilium, values, offset) -> Int
+
+Set the unwrapped phase ψ from `values[offset + 1]` and return `offset + 1`, the
+reverse of `pack_phase_state!` — specs/bodies/fourier_cilium.md §Phase State
+Packing.
+"""
+function unpack_phase_state!(
+    body::Cilium{T}, values::AbstractVector, offset::Int,
+) where {T<:AbstractFloat}
+    body.phase = T(values[offset + 1])
     return offset + 1
 end
 

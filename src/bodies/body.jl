@@ -13,11 +13,15 @@ Return number of blobs owned by `body`.
 function blob_count end
 
 """
-    phase_dof_count(body::AbstractBody) -> Int
+    phase_variables(body::AbstractBody) -> Tuple{Vararg{PhaseVariable}}
 
-Return number of phase degrees of freedom owned by `body`.
+Return the body's phase variables — each named part of its phase state with the
+space it lives in — in packing order: specs/bodies/phase_variables.md
+§Declaration. The state and DOF counts, the row names and the row periods derive
+from this declaration (`phase_state_count`, `phase_dof_count`,
+`phase_state_names`, `phase_dof_names`, `phase_state_periods`).
 """
-function phase_dof_count end
+function phase_variables end
 
 """
     write_blob_positions!(
@@ -146,26 +150,26 @@ Used at run-start to gate prescription reuse and to feed `metadata.toml`.
 function body_parameters end
 
 """
-    phase_state_count(body::AbstractBody) -> Int
-
-Return the number of scalars that pack the body's full phase state into a flat
-buffer — specs/bodies/body.md §Phase State Packing. Distinct from
-`phase_dof_count`: a rigid body has 6 velocity DOFs (`phase_dof_count`) but 7
-state scalars (`phase_state_count = 3 + 4` for centre position + quaternion).
-Body-specific layout; queried at I/O setup time to size the per-frame buffer.
-"""
-function phase_state_count end
-
-"""
     pack_phase_state!(buffer::AbstractVector, body::AbstractBody, offset::Int) -> Int
 
 Write `phase_state_count(body)` scalars representing the body's current phase
-state into `buffer[offset + 1 : offset + phase_state_count(body)]`, returning
-the new offset `offset + phase_state_count(body)`. The caller chains the
-returned value into the next body's pack call —
-specs/bodies/body.md §Phase State Packing.
+state into `buffer[offset + 1 : offset + phase_state_count(body)]`, in the
+order of `phase_variables(body)`, returning the new offset
+`offset + phase_state_count(body)`. The caller chains the returned value into
+the next body's pack call — specs/bodies/body.md §Phase State Packing.
 """
 function pack_phase_state! end
+
+"""
+    unpack_phase_state!(body::AbstractBody, values::AbstractVector, offset::Int) -> Int
+
+Set the body's phase state from the `phase_state_count(body)` scalars starting
+at `values[offset + 1]`, as `pack_phase_state!` writes them, and return the new
+offset `offset + phase_state_count(body)` — its exact reverse: unpacking what
+was packed restores the state bit for bit, so a resumed run continues from the
+saved state itself — specs/bodies/body.md §Phase State Packing.
+"""
+function unpack_phase_state! end
 
 """
     update_state!(body::AbstractBody, phase_velocity::AbstractVector, dt::Real) -> Nothing

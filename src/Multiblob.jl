@@ -13,6 +13,7 @@ using Interpolations
 include("utils/orientation.jl")
 include("utils/array_layout.jl")
 include("bodies/body.jl")
+include("bodies/phase_variables.jl")
 include("prescriptions/prescription.jl")
 # The reader is self-contained (HDF5 + TOML only) and is included before
 # `prescriptions/io.jl`, which annotates against `SimulationRun`.
@@ -97,7 +98,13 @@ export Orientation,
     blob_count,
     phase_dof_count,
     phase_state_count,
+    PhaseVariable,
+    phase_variables,
+    phase_state_names,
+    phase_dof_names,
+    phase_state_periods,
     pack_phase_state!,
+    unpack_phase_state!,
     write_blob_positions!,
     apply_kinematics!,
     apply_adjoint_kinematics!,
@@ -125,4 +132,14 @@ export Orientation,
     apply_saddle_point!,
     step!,
     advance_timestep!
+
+# The spaces of phase variables are part of the body-extension interface but are
+# not exported: their names are generic (`Circle` is also exported by Makie, which
+# the examples load next to Multiblob) — specs/bodies/phase_variables.md.
+public EuclideanSpace,
+    Circle,
+    RotationGroup,
+    component_labels,
+    dof_labels,
+    component_periods
 end

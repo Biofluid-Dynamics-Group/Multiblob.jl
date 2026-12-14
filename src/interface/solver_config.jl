@@ -34,3 +34,21 @@ function SolverConfig{T}(;
         gmres_reltol, gmres_abstol, Int(gmres_maxiter), Int(gmres_restart)
     )
 end
+
+"""
+    parameters(solver::SolverConfig) -> Dict{String, Any}
+
+The saddle-point solver for the run file: GMRES without a preconditioner, and its
+four settings under plain names — specs/interface/simulation_builder.md
+§SolverConfig.
+"""
+function parameters(solver::SolverConfig)
+    return Dict{String,Any}(
+        "method" => "GMRES",
+        "preconditioner" => "none",
+        "relative_tolerance" => solver.gmres_reltol,
+        "absolute_tolerance" => solver.gmres_abstol,
+        "max_iterations" => solver.gmres_maxiter,
+        "restart" => solver.gmres_restart,
+    )
+end

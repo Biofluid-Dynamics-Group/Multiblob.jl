@@ -12,6 +12,10 @@ through the system.
 """
 struct RPBMobility{T<:AbstractFloat} <: AbstractMobility end
 
+# specs/mobility/half_space_rpb.md §Reported Settings; the wall is the domain's.
+parameters(::RPBMobility{T}) where {T} =
+    Dict{String,Any}("method" => "Rotne-Prager-Blake", "blob_radius" => one(T))
+
 """
     _validate_initial_blob_positions!(workspace, ::RPBMobility{T}) -> Nothing
 

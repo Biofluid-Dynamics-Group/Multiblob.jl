@@ -6,6 +6,10 @@ Matrix-free: action computed by O(N²) pairwise blob traversal — theory/mobili
 """
 struct RPYMobility{T<:AbstractFloat} <: AbstractMobility end
 
+# specs/mobility/free_space_rpy.md §Reported Settings
+parameters(::RPYMobility{T}) where {T} =
+    Dict{String,Any}("method" => "Rotne-Prager-Yamakawa", "blob_radius" => one(T))
+
 """
     _rpy_pair_velocity(x_α, x_β, f_β) -> SVector{3,T}
 

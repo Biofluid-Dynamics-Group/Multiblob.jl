@@ -15,6 +15,7 @@ using Test
     include("test_mixed_dof.jl")
     include("test_type_stability.jl")
     include("test_adams_bashforth_2.jl")
+    include("test_settings.jl")
     include("test_io.jl")
     include("test_logging.jl")
     include("test_simulation_builder.jl")

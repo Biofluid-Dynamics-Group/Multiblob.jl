@@ -18,6 +18,16 @@ Overwrite `blob_velocity` with the mobility action for the current configuration
 function apply_mobility! end
 
 """
+    parameters(mobility::AbstractMobility) -> Dict{String, Any}
+
+The mobility's `"method"` and every setting that changes the result, for the run
+file — specs/mobility/abstract_mobility.md §Interface. This default records a
+mobility that reports nothing by its type name.
+"""
+parameters(mobility::AbstractMobility) =
+    Dict{String,Any}("method" => string(nameof(typeof(mobility))))
+
+"""
     _validate_initial_blob_positions!(workspace, mobility::AbstractMobility) -> Nothing
 
 Mobility-specific validation of the initial blob configuration, called once

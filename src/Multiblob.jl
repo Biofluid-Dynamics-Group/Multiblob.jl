@@ -24,6 +24,7 @@ include("bodies/rigid_sphere.jl")
 include("bodies/bead_spring_dumbbell.jl")
 include("bodies/fourier_type_beat.jl")
 include("bodies/fourier_cilium.jl")
+include("io/settings.jl")
 include("mobility/abstract_mobility.jl")
 include("mobility/domain.jl")
 include("mobility/rpy_mobility.jl")
@@ -133,13 +134,18 @@ export Orientation,
     step!,
     advance_timestep!
 
-# The spaces of phase variables are part of the body-extension interface but are
-# not exported: their names are generic (`Circle` is also exported by Makie, which
-# the examples load next to Multiblob) — specs/bodies/phase_variables.md.
+# Extension interfaces that a script never calls are public but not exported, so
+# their generic names stay out of the user's namespace: the spaces of phase
+# variables (`Circle` is also exported by Makie, which the examples load next to
+# Multiblob) — specs/bodies/phase_variables.md; the settings report
+# `parameters` — specs/data-handling/io.md §Settings; and `restore_history!`,
+# which only resume calls — specs/time/adams_bashforth_2.md §History at Resume.
 public EuclideanSpace,
     Circle,
     RotationGroup,
     component_labels,
     dof_labels,
-    component_periods
+    component_periods,
+    parameters,
+    restore_history!
 end

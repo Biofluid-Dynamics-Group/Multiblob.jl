@@ -294,7 +294,8 @@ end
 Record a launch of `run!` towards `t_end` and write the frame of the state it
 starts from — specs/interface/simulation_builder.md §run! Driver. The batch is
 written at once, so the launch and its first frame are on disk before the first
-step.
+step. Its time counts towards the writer's total but no frame's window —
+specs/data-handling/io.md §Diagnostics.
 """
 function _start_launch!(writer::SimulationWriter, sim, t_end::Real)
     started_ns = time_ns()
@@ -310,7 +311,9 @@ function _start_launch!(writer::SimulationWriter, sim, t_end::Real)
     _capture_frame!(writer, sim.time[], sim.step_counter[])
     _capture_blob_frame!(writer, sim.time[], sim.step_counter[])
     _write_batch!(writer)
-    _add_write_time!(writer, started_ns)
+    # In no frame's window, as the priming solve is in no step's time: in a fresh
+    # session this is also where the writer compiles.
+    writer.write_wall_clock_ns += time_ns() - started_ns
     return nothing
 end
 

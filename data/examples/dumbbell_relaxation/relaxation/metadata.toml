@@ -1,39 +1,63 @@
-[physics]
-n_bodies = 2
-n_blobs = 4
-mobility = "RPYMobility"
+# A copy of the run file's settings, for reading by eye.
+# Nothing reads this file back: simulation.vtkhdf is the record.
 
-    [[physics.bodies]]
-    kind = "BeadSpringDumbbell"
-    resting_length = 3.0
+[[bodies]]
+body_type = "BeadSpringDumbbell"
+group = "body_1"
+member = 1
+
+    [bodies.parameters]
     direction = [0.5773502691896258, 0.5773502691896258, 0.5773502691896258]
     initial_length = 4.5
-    spring_constant = 5.0
-    [[physics.bodies]]
     kind = "BeadSpringDumbbell"
     resting_length = 3.0
+    spring_constant = 5.0
+[[bodies]]
+body_type = "BeadSpringDumbbell"
+group = "body_2"
+member = 1
+
+    [bodies.parameters]
     direction = [1.0, 0.0, 0.0]
     initial_length = 2.2
+    kind = "BeadSpringDumbbell"
+    resting_length = 3.0
     spring_constant = 8.0
 
-[io]
-fields = ["phase_state", "blob_positions"]
+[numerics]
+float_type = "Float64"
+
+    [numerics.mobility]
+    blob_radius = 1.0
+    method = "Rotne-Prager-Yamakawa"
+
+    [numerics.saddle_point_solver]
+    absolute_tolerance = 0.0
+    max_iterations = 200
+    method = "GMRES"
+    preconditioner = "none"
+    relative_tolerance = 1.0e-10
+    restart = 50
+
+    [numerics.time_integrator]
+    dt = 0.02
+    initial_time = 0.0
+    method = "explicit Euler"
+
+[output]
+blob_stride = 2
+excluded = []
 stride = 2
 
-[time]
-integrator = "ExplicitEulerIntegrator"
-t_end = 14.0
-dt = 0.02
-initial_time = 0.0
+[physics]
+units = "nondimensional: length scale a (the blob radius), viscosity scale mu, time scale chosen by the user"
+viscosity = 1.0
+
+    [physics.domain]
+    name = "free space"
 
 [run]
-julia_version = "1.12.6"
-hostname = "DESKTOP-XXXXXXX"
-simulation_name = "relaxation"
-started_at = "2026-08-16T16:20:07.238"
-
-[solver]
-gmres_maxiter = 200
-gmres_abstol = 0.0
-gmres_reltol = 1.0e-10
-gmres_restart = 50
+created = "2026-12-15T12:29:14.260Z"
+name = "relaxation"
+run_id = "7d281854-9bbc-4ca5-ac63-4ff1a4f2fd6c"
+script = "dumbbell_relaxation.jl"

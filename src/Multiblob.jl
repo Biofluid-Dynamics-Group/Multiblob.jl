@@ -42,6 +42,7 @@ include("io/body_groups.jl")
 include("io/vtkhdf.jl")
 include("io/metadata.jl")
 include("io/simulation_writer.jl")
+include("io/run_file.jl")
 include("solver/simulation.jl")
 include("solver/advance_timestep.jl")
 include("solver/run.jl")
@@ -74,6 +75,8 @@ export Orientation,
     IOConfig,
     SimulationWriter,
     on_step!,
+    blob_series,
+    load_frame!,
     StepRecord,
     StepLogger,
     RunSummary,

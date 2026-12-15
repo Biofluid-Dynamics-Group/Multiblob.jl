@@ -1,15 +1,16 @@
 # # Tutorial: Multi-cilium I/O and visualisation
 #
 # This tutorial is about **getting data out** of a simulation with many bodies.
-# It runs a row of four cilia on a wall, each started at a different phase so
-# the row sweeps as a travelling wave, and then shows the two things you do
-# with the result: read it back per body for analysis, and open it in ParaView
-# with each cilium individually selectable.
+# It runs a row of four cilia on a wall, each started a quarter-cycle behind its
+# neighbour so the row sweeps as a travelling wave, and then shows what the run
+# file holds and how to read it: per body and by name, by replaying saved states,
+# from other languages, and in ParaView with each cilium selectable and coloured
+# by its phase.
 #
 # The cilia here are *prescribed*, not emergent — each phase advances at a
 # rate `ψ̇ = ω`, so the initial phase offsets are simply carried
 # along. That is deliberate: the subject is the I/O layer, and a prescribed
-# beat gives a known answer to check the readers against. Emergent
+# beat gives a known answer to check the reading against. Emergent
 # metachronal coordination, where the offsets are produced by hydrodynamics
 # rather than imposed, is the subject of the `emergent_cilia` tutorial.
 #
@@ -19,6 +20,7 @@
 
 using Multiblob
 using StaticArrays
+using HDF5
 using CairoMakie
 
 const repo_root = normpath(joinpath(@__DIR__, "..", ".."))
@@ -65,9 +67,13 @@ end
 # ## 2. The run
 #
 # The cilia beat near a wall, so the half-space domain (`HalfSpace()` → the RPB
-# wall mobility) applies. One full beat period, and every field the writer
-# offers but the `blob_phase` colouring aid, which the emergent-cilia tutorial
-# demonstrates — this is the I/O tutorial, so we store the lot.
+# wall mobility) applies. The run lasts one beat period.
+#
+# The run file records everything unless told to leave a part out; what we
+# choose is how often. Every step is a *frame*: the time, and each body's phase
+# state, phase velocity and generalised force. Every fifth step is also a *blob
+# frame*: the blob positions, velocities and forces. `blob_stride` thins out the
+# large per-blob fields while the phases keep their full resolution.
 
 const num_steps = 60
 const time_step = T(2π) / (ω * num_steps)
@@ -79,42 +85,51 @@ simulation = Simulation(
     TimeConfig(ExplicitEulerIntegrator(), time_step),
     IOConfig(
         "row";
-        output_directory = output_directory, stride = 1,
-        fields = (
-            :blob_positions, :blob_velocities, :blob_forces,
-            :phase_state, :phase_velocities, :generalised_forces,
-        ),
-        overwrite = true,
+        output_directory = output_directory, blob_stride = 5, existing = :replace,
     ),
 )
 run!(simulation, t_end; show_progress = true)
 
-const run_directory = joinpath(output_directory, "row")
+const run_file = joinpath(output_directory, "row", "simulation.vtkhdf")
 
-# ## 3. Reading it back, one body at a time
+# ## 3. What the run file says about itself
 #
-# The run records where each body's data lives, so a reader asks for a body
-# rather than computing row offsets. `body_records` lists what is in the file.
+# Reading the run file needs no Multiblob: it is HDF5, and the names, roles and
+# settings in it are plain values. Each body is its own group, `body_1` to
+# `body_4`, in the order the bodies were given to `PhysicsConfig`; a group's
+# arrays have one column per member. Each degree of freedom records whether its
+# velocity or its force was prescribed. (Makie also exports a function named
+# `attributes`, hence `HDF5.attributes`.)
 
-SimulationRun(run_directory) do run
-    println("bodies in $(basename(run_directory)):")
-    for (index, record) in enumerate(body_records(run))
+h5open(run_file) do file
+    bodies = file["bodies"]
+    for (index, name) in enumerate(read(bodies["body_group"]))
+        group = bodies[name]
+        description = HDF5.attributes(group)
         println(
-            "  body $(index): $(record.kind), blobs $(record.blob_range), ",
-            "phase rows $(record.phase_state_rows), ",
-            "Q rows $(record.generalised_force_rows)",
+            "body $(index): /bodies/$(name), a ", read(description["body_type"]),
+            " with state rows ", read(description["phase_state_names"]),
+            "; prescribed: ", vec(read(group["dof_prescription"])),
         )
     end
+    integrator = HDF5.attributes(file["numerics/time_integrator"])
+    println(
+        "integrated with ", read(integrator["method"]), ", dt = ",
+        round(read(integrator["dt"]); digits = 4), "; status: ",
+        read(HDF5.attributes(file["run"])["status"]),
+    )
 end
 
-# The phase of each cilium, and the tip of each filament, come out per body.
-# A `Cilium` packs a single scalar — its unwrapped phase `ψ` — so its phase
-# block is one row (specs/bodies/fourier_cilium.md §Phase State).
+# ## 4. Reading the phases
+#
+# `phase_state` has shape `(state rows, members, frames)`. A cilium's only state
+# row is its phase, stored unwrapped, so differences and rates stay smooth.
 
-const times, phases, tips = SimulationRun(run_directory) do run
-    phase_rows = [read_phase_state(run; body = i)[1, :] for i in 1:n_cilia]
-    tip_rows = [read_blob_field(run, :positions; body = i)[:, end, :] for i in 1:n_cilia]
-    (read_time(run), phase_rows, tip_rows)
+const times, phases = h5open(run_file) do file
+    (
+        read(file["time"]),
+        [read(file["bodies/body_$(i)/phase_state"])[1, 1, :] for i in 1:n_cilia],
+    )
 end
 
 # The prescribed rate makes the answer predictable, which is the point of
@@ -126,7 +141,49 @@ for index in 1:n_cilia
 end
 println("all $(n_cilia) phase series match ψ_i(t) = ψ_i(0) + ω t")
 
-# ## 4. The travelling wave
+# ## 5. Replay: the tips at every frame
+#
+# Blob positions were stored at every fifth step only, but the phase state is
+# enough to recompute them. `load_frame!` puts a frame's state back into body
+# objects — here the cilia themselves, which the run has finished with — and
+# each body then computes its blobs from that state, as the solver did. This
+# works for anything a body computes from its state, without having stored it.
+
+const blob_positions = blob_series(run_file, :positions)   # (3, n_blobs, blob frames)
+const blob_times = h5open(file -> read(file["blobs/time"]), run_file)
+const blob_first = h5open(run_file) do file
+    [only(read(file["bodies/body_$(i)/blob_first"])) for i in 1:n_cilia]
+end
+
+const tips = [zeros(T, 3, length(times)) for _ in 1:n_cilia]
+let positions = zeros(T, 3 * num_blobs)
+    h5open(run_file) do file
+        for frame in eachindex(times)
+            load_frame!(cilia, file, frame)
+            for (index, cilium) in enumerate(cilia)
+                write_blob_positions!(positions, cilium, 1:blob_count(cilium))
+                tips[index][:, frame] = positions[(end - 2):end]
+            end
+        end
+    end
+end
+
+# Where blob fields were stored, the replayed tips must equal them exactly: the
+# state is restored bit for bit, and the computation is the solver's own.
+
+for (blob_frame, t) in enumerate(blob_times)
+    frame = findfirst(==(t), times)
+    for index in 1:n_cilia
+        tip_blob = blob_first[index] + blob_count(cilia[index]) - 1
+        @assert tips[index][:, frame] == blob_positions[:, tip_blob, blob_frame]
+    end
+end
+println(
+    "replayed tips equal the stored positions at all $(length(blob_times)) blob ",
+    "frames, and fill in the $(length(times) - length(blob_times)) frames between",
+)
+
+# ## 6. The travelling wave
 #
 # Plotting each cilium's phase and tip height against time shows the quarter-
 # cycle offsets directly: the four curves are the same curve, shifted.
@@ -140,7 +197,7 @@ phase_axis = Axis(
 tip_axis = Axis(
     wave_figure[2, 1];
     xlabel = L"t", ylabel = L"z_{\mathrm{tip}}",
-    title = "tip height — the same beat, quarter-cycle apart",
+    title = "tip height (replayed) — the same beat, quarter-cycle apart",
 )
 for index in 1:n_cilia
     colour = get(cgrad(:batlowK), (index - 1) / max(n_cilia - 1, 1))
@@ -153,61 +210,88 @@ end
 axislegend(phase_axis; position = :lt, framevisible = false)
 save(joinpath(figures_directory, "travelling_wave.png"), wave_figure)
 
-# The row seen from the side, at one instant, with each filament drawn from its
-# base: the wave is visible as the shape difference along `y`.
+# The row seen from the side at one stored blob frame, each filament drawn from
+# its base: the wave is visible as the shape difference along `y`.
 
+const snapshot_frame = length(blob_times) ÷ 3
 snapshot_figure = Figure(size = (900, 420))
 snapshot_axis = Axis(
     snapshot_figure[1, 1];
     xlabel = L"x", ylabel = L"z",
-    title = "the row at $(round(times[end ÷ 3]; digits = 2)) — projected onto the beat plane",
+    title = "the row at t = $(round(blob_times[snapshot_frame]; digits = 2)), " *
+        "projected onto the beat plane",
     aspect = DataAspect(),
 )
 hlines!(snapshot_axis, [zero(T)]; color = (:black, 0.4), linestyle = :dash)
-const snapshot_frame = length(times) ÷ 3
-SimulationRun(run_directory) do run
-    for index in 1:n_cilia
-        positions = read_blob_field(run, :positions; body = index)
-        colour = get(cgrad(:batlowK), (index - 1) / max(n_cilia - 1, 1))
-        lines!(
-            snapshot_axis,
-            vcat(zero(T), positions[1, :, snapshot_frame]),
-            vcat(zero(T), positions[3, :, snapshot_frame]);
-            color = colour, linewidth = 2.5, label = "cilium $(index)",
-        )
-    end
+for index in 1:n_cilia
+    blobs = blob_first[index]:(blob_first[index] + blob_count(cilia[index]) - 1)
+    colour = get(cgrad(:batlowK), (index - 1) / max(n_cilia - 1, 1))
+    lines!(
+        snapshot_axis,
+        vcat(zero(T), blob_positions[1, blobs, snapshot_frame]),
+        vcat(zero(T), blob_positions[3, blobs, snapshot_frame]);
+        color = colour, linewidth = 2.5, label = "cilium $(index)",
+    )
 end
 axislegend(snapshot_axis; position = :rt, framevisible = false)
 save(joinpath(figures_directory, "row_snapshot.png"), snapshot_figure)
 
-# ## 5. A plain-array copy for other tools
+# ## 7. What writing cost
 #
-# The run is already an HDF5 file, but its point coordinates are laid out the
-# way ParaView wants them — one long run of frames. `export_hdf5` writes a
-# second file with conventional `(3, n_blobs, n_frames)` arrays, for numpy or
-# MATLAB.
+# Every frame records, over the steps since the previous one, the time spent
+# stepping and the time spent in the writer, so the cost of output is measured
+# in every run.
 
-const export_path = export_hdf5(run_directory)
-println("plain-array export: $(export_path)")
+h5open(run_file) do file
+    diagnostics = file["diagnostics"]
+    writing = sum(read(diagnostics["write_seconds"]))
+    stepping = sum(read(diagnostics["step_seconds"]))
+    println(
+        "writing took $(round(100 * writing / (writing + stepping); digits = 2))% ",
+        "of the run",
+    )
+end
 
-# ## 6. In ParaView
+# ## 8. Other languages
+#
+# The same paths read the same data in Python and MATLAB. Python's `h5py` sees
+# every shape reversed, so one cilium's phase is `[:, 0, 0]`:
+#
+# ```python
+# import h5py
+# with h5py.File("row/simulation.vtkhdf", "r") as f:
+#     t = f["time"][:]
+#     psi = f["bodies/body_1/phase_state"][:, 0, 0]
+# ```
+#
+# MATLAB sees the shapes as Julia does:
+#
+# ```matlab
+# t   = h5read(file, '/time');
+# psi = squeeze(h5read(file, '/bodies/body_1/phase_state'));
+# ```
+#
+# See [`specs/data-handling/io.md`](../../specs/data-handling/io.md) §Reading.
+
+# ## 9. In ParaView
 #
 # Open `row/simulation.vtkhdf`. The whole time series is in that one file — no
-# `.pvd`, no per-frame files. Then:
+# descriptor, no per-frame files — with one ParaView step per blob frame. Then:
 #
-# - **Mask by cilium.** Apply a `Threshold` filter on `body_id`, with lower and
-#   upper limits both set to the cilium you want. `body_id` is `1…4` here, in
-#   the order the bodies were passed to `PhysicsConfig`.
-# - **See the blobs at their true size.** Apply a `Glyph` filter with
-#   `Glyph Type = Sphere`, `Radius = 1`, `Scale Array = No scale array`,
-#   `Scale Factor = 1`. All four settings are non-default and all four matter:
-#   ParaView's sphere source defaults to radius `0.5`, and it picks a Scale
-#   Factor from the data bounds unless told otherwise.
-# - **Colour by the flow.** `blob_velocities` and `blob_forces` are point
-#   vectors; colour by magnitude or by component.
+# - **Mask by cilium.** Apply a `Threshold` filter on `body_index`, with lower
+#   and upper limits both set to the cilium you want, `1` to `4` in the order
+#   the bodies were given to `PhysicsConfig`.
+# - **See the blobs at their true size.** Set the representation to
+#   `Point Gaussian` with `Gaussian Radius = 1` and `Shader Preset = Sphere`;
+#   two blobs `2a` apart then render as touching spheres.
+# - **Colour by phase.** Colour by `phase`, each blob's cilium phase wrapped to
+#   `[0, 2π)`, with a *cyclic* colour map over `[0, 2π]`: a sequential map would
+#   show a false jump at the wrap.
+# - **Colour by the flow.** `velocities` and `forces` are point vectors; colour
+#   by magnitude or by component.
 #
-# See [`specs/data-handling/io.md`](../../specs/data-handling/io.md) §Viewing in
-# ParaView. If ParaView fails to open the file with a
-# `REQUEST_DATA_OBJECT` error, the run is probably on a network or WSL path —
-# copy it to a local disk first; that error is HDF5 file locking, not a
-# malformed file.
+# ParaView on Windows cannot open an HDF5 file on a WSL path; it fails with a
+# `REQUEST_DATA_OBJECT` error that looks like a malformed file. Copy the run
+# directory to a Windows disk first. See
+# [`specs/data-handling/io.md`](../../specs/data-handling/io.md) §Viewing in
+# ParaView.

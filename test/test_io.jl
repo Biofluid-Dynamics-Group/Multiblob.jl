@@ -87,6 +87,12 @@ end
 
 _same_object(a, b) = HDF5.API.h5o_get_info(a).token == HDF5.API.h5o_get_info(b).token
 
+function _packed(body)
+    state = zeros(eltype(body), phase_state_count(body))
+    pack_phase_state!(state, body, 0)
+    return state
+end
+
 # Allocation is measured inside a function (the Julia 1.11 rule in CLAUDE.md).
 _capture_bytes(writer, sim, metrics) = @allocated on_step!(writer, sim, metrics)
 _batch_bytes(writer) = @allocated flush(writer)
@@ -517,6 +523,22 @@ end
             @test sum(read(diagnostics["write_seconds"])) > 0
         end
     end
+
+    @testset "The start of a launch is in no window" begin
+        # As the priming solve is in no step's time, the writer's start of a
+        # launch (in a fresh session, its compilation too) is in no frame's
+        # write time. With stride 1 the second frame's window then holds no
+        # writing at all: a frame's own copy counts towards the next frame.
+        mktempdir() do directory
+            sim = _io_simulation((_io_sphere(T, 12, (0, 0, 0)),), directory)
+            run!(sim, T(0.25); show_progress = false)
+            write_seconds = h5open(_run_file(sim)) do file
+                read(file["diagnostics/write_seconds"])
+            end
+            @test write_seconds[1:2] == [0, 0]
+            @test write_seconds[3] > 0
+        end
+    end
 end
 
 @testset "The ParaView part" begin
@@ -839,6 +861,88 @@ end
             @test size(recorded) == (6, 4)           # initial frame + three steps
             @test all(recorded[1, :] .== T(0.5))     # velocity-prescribed row
             @test recorded[2:6, end] == sim.workspace.phase_velocity_u
+        end
+    end
+end
+
+@testset "blob_series" begin
+    # specs/data-handling/io.md §Julia layer.
+    T = Float64
+    mktempdir() do directory
+        bodies = (_io_sphere(T, 8, (0, 0, 0)), _io_cilium(T, 0.5, 30))
+        sim = _io_simulation(bodies, directory; blob_stride = 2, exclude = (:blob_forces,))
+        run!(sim, T(0.375); show_progress = false)   # blob frames at steps 0, 2 and 3
+        n = sim.workspace.n_blobs
+        run_file = _run_file(sim)
+
+        positions = blob_series(run_file, :positions)
+        @test size(positions) == (3, n, 3)
+        @test positions[:, :, end] == reshape(sim.workspace.blob_positions, 3, n)
+        @test size(blob_series(run_file, :velocities)) == (3, n, 3)
+        @test h5open(file -> blob_series(file, :positions), run_file) == positions
+        @test_throws ArgumentError blob_series(run_file, :forces)   # left out
+        @test_throws ArgumentError blob_series(run_file, :phase)    # not a blob field
+
+        # After a kill the data can hold a batch more than the blob time says;
+        # the blob time decides — specs/data-handling/io.md §Crash safety.
+        killed = cp(run_file, joinpath(directory, "killed.vtkhdf"))
+        h5open(killed, "r+") do file
+            points = file["VTKHDF/Points"]
+            HDF5.set_extent_dims(points, (3, size(points, 2) + n))
+        end
+        @test blob_series(killed, :positions) == positions
+    end
+end
+
+@testset "load_frame!" begin
+    # Replay: a saved frame's state, put back into body objects —
+    # specs/data-handling/io.md §Julia layer.
+    T = Float64
+    make_bodies() = (_mixed_dof_sphere(T), _io_cilium(T, 0.5, 40))
+    mktempdir() do directory
+        sim = _io_simulation(make_bodies(), directory; blob_stride = 2)
+        run!(sim, T(0.375); show_progress = false)   # frames at steps 0 to 3
+        run_file = _run_file(sim)
+
+        @testset "Restores a frame's state bit for bit and returns its time" begin
+            bodies = make_bodies()
+            @test load_frame!(bodies, run_file, 4) == 0.375
+            for (body, simulated) in zip(bodies, sim.workspace.bodies)
+                @test _packed(body) == _packed(simulated)
+            end
+            @test h5open(file -> load_frame!(bodies, file, 1), run_file) == 0
+            @test _packed(bodies[1]) == _packed(_mixed_dof_sphere(T))
+        end
+
+        @testset "A replayed state gives what the run computed from it" begin
+            # Frame 3 (step 2) is the second blob frame.
+            bodies = make_bodies()
+            workspace = SystemWorkspace(bodies, T)
+            load_frame!(bodies, run_file, 3)
+            for (index, body) in enumerate(bodies)
+                write_blob_positions!(
+                    workspace.blob_positions, body, workspace.body_blob_ranges[index],
+                )
+            end
+            stored = blob_series(run_file, :positions)[:, :, 2]
+            @test workspace.blob_positions == vec(stored)
+        end
+
+        @testset "Rejects bodies that are not the run's" begin
+            sphere, cilium = make_bodies()
+            longer = Cilium(
+                fulford_blake_beat(T), T(25), SVector{3,T}(0, 40, 0),
+                SVector{3,T}(0, 0, 1), SVector{3,T}(1, 0, 0), 8;
+                initial_phase = T(0.5),
+                prescriptions = (PrescribedPhaseVelocity(ConstantSource(one(T))),),
+            )
+            single = (_mixed_dof_sphere(Float32), _io_cilium(Float32, 0.5, 40))
+            @test_throws ArgumentError load_frame!((sphere,), run_file, 1)
+            @test_throws ArgumentError load_frame!((cilium, sphere), run_file, 1)
+            @test_throws ArgumentError load_frame!((sphere, longer), run_file, 1)
+            @test_throws ArgumentError load_frame!(single, run_file, 1)
+            @test_throws ArgumentError load_frame!((sphere, cilium), run_file, 0)
+            @test_throws ArgumentError load_frame!((sphere, cilium), run_file, 5)
         end
     end
 end

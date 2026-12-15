@@ -22,6 +22,7 @@
 
 using Multiblob
 using StaticArrays
+using HDF5
 using CairoMakie
 
 const repo_root = normpath(joinpath(@__DIR__, "..", ".."))
@@ -93,26 +94,21 @@ const calibration_body = make_cilium(
 calibration_simulation = Simulation(
     PhysicsConfig(bodies = (calibration_body,), domain = HalfSpace()),
     solver, time_config,
-    IOConfig(
-        "calibration";
-        output_directory = output_directory, stride = 1,
-        fields = (:blob_positions, :phase_state, :generalised_forces),
-        overwrite = true,
-    ),
+    IOConfig("calibration"; output_directory = output_directory, existing = :replace),
 )
 run!(calibration_simulation, T(2π) / ω; show_progress = true)
 const calibration_directory = joinpath(output_directory, "calibration")
 
 # Since `ψ` advanced linearly, `Q` can be re-expressed as a periodic function of
-# the phase rather than of time.
+# the phase rather than of time. `extract_prescriptions` writes it to a
+# prescriptions file and returns the file's path.
 
 const calibration_parameters = body_parameters(calibration_body)
-extract_prescriptions(
-    calibration_directory, 1, calibration_parameters;
-    axes = (PhaseStateAxis{1}(),),
-)
 const measured_prescriptions = load_prescriptions(
-    joinpath(calibration_directory, "prescriptions_measured", "body_1.h5"),
+    extract_prescriptions(
+        calibration_directory, 1, calibration_parameters;
+        axes = (PhaseStateAxis{1}(),),
+    ),
     calibration_parameters,
 )
 
@@ -149,9 +145,11 @@ const initial_phase_sets = (
 )
 
 # `stride = 4` keeps 15 frames per beat — smooth enough for a ParaView movie —
-# while holding the store under a megabyte. `:blob_phase` is the point array
-# that makes the movie legible: every blob carries its own cilium's wrapped
-# phase, so coordination is the moment the three colours stop differing.
+# and leaving out what this tutorial does not read holds the run file near a
+# megabyte. A cilium's `phase` is a circle variable, so the run file also gives
+# ParaView a `phase` array to colour by: every blob carries its own cilium's
+# wrapped phase, and coordination is the moment the three colours stop
+# differing.
 
 function run_emergent(name, initial_phases)
     cilia = ntuple(n_cilia) do index
@@ -162,9 +160,10 @@ function run_emergent(name, initial_phases)
         solver, time_config,
         IOConfig(
             name;
-            output_directory = output_directory, stride = 4,
-            fields = (:blob_positions, :blob_phase, :phase_state),
-            overwrite = true,
+            output_directory = output_directory, stride = 4, existing = :replace,
+            exclude = (
+                :phase_velocities, :generalised_forces, :blob_velocities, :blob_forces,
+            ),
         ),
     )
     run!(simulation, T(2π) * n_periods / ω; show_progress = true)
@@ -178,13 +177,14 @@ const run_directories = (
 
 # ## 4. Reading the phases back
 #
-# `read_phase_state` returns the **unwrapped** phase, so a difference of two
-# cilia's phases is a smooth function of time with no branch cuts to undo.
+# Each cilium's group holds its phase state, `(state rows, members, frames)`. The
+# phase is stored **unwrapped**, so a difference of two cilia's phases is a
+# smooth function of time with no branch cuts to undo.
 
 function read_phases(run_directory)
-    return SimulationRun(run_directory) do run
-        times = read_time(run)
-        phases = [read_phase_state(run; body = i)[1, :] for i in 1:n_cilia]
+    return h5open(joinpath(run_directory, "simulation.vtkhdf")) do file
+        times = read(file["time"])
+        phases = [read(file["bodies/body_$(i)/phase_state"])[1, 1, :] for i in 1:n_cilia]
         (times, phases)
     end
 end
@@ -311,12 +311,21 @@ end
 # Finally the row itself, in the beat plane, early and late in the splay run.
 # The blobs start at the first node above the base — the base blob is skipped
 # (it would sit inside the wall and contribute no coupling) — so each filament is
-# drawn from its base position through its blobs.
+# drawn from its base position through its blobs. `blob_series` gives the blob
+# positions as `(3, blobs, blob frames)`, and each body's group says which blobs
+# are its own.
 
-const snapshot_positions = SimulationRun(run_directories.splay) do run
-    [read_blob_field(run, :positions; body = i) for i in 1:n_cilia]
+const splay_file = joinpath(run_directories.splay, "simulation.vtkhdf")
+const snapshot_positions = let positions = blob_series(splay_file, :positions)
+    h5open(splay_file) do file
+        map(1:n_cilia) do index
+            group = file["bodies/body_$(index)"]
+            first_blob = only(read(group["blob_first"]))
+            positions[:, first_blob:(first_blob + only(read(group["blob_count"])) - 1), :]
+        end
+    end
 end
-const snapshot_times = results.splay[1]
+const snapshot_times = h5open(file -> read(file["blobs/time"]), splay_file)
 
 # `batlowK` is the categorical colourmap; sampling `n_cilia + 2` levels and
 # dropping the extremes avoids the near-white and near-black ends, which do not
@@ -364,21 +373,19 @@ end
 # Open `emergent_splay/simulation.vtkhdf`. The whole time series is in that one
 # file.
 #
-# - **Blobs at their true size.** `Glyph` with `Glyph Type = Sphere`,
-#   `Radius = 1`, `Scale Array = No scale array`, `Scale Factor = 1`. All four
-#   are non-default and all four matter — ParaView's sphere source defaults to
-#   radius `0.5` and picks a Scale Factor from the data bounds.
-# - **Colour by phase.** Colour by `blob_phase` and rescale the range to
-#   `[0, 2π]`. Use a **cyclic** colourmap — ParaView ships `hsv`; for
-#   publication import Crameri's `vikO`. A sequential map would put a false
-#   discontinuity at the wrap, where the physics is continuous. This is what
-#   turns the movie into the result: three colours drifting apart and together
-#   early on, then holding a fixed stagger.
-# - **Mask by cilium.** `Threshold` on `body_id`, lower and upper both set to
+# - **Blobs at their true size.** Set the representation to `Point Gaussian`
+#   with `Gaussian Radius = 1` and `Shader Preset = Sphere`.
+# - **Colour by phase.** Colour by `phase` and rescale the range to `[0, 2π]`.
+#   Use a **cyclic** colourmap — ParaView ships `hsv`; for publication import
+#   Crameri's `vikO`. A sequential map would put a false discontinuity at the
+#   wrap, where the physics is continuous. This is what turns the movie into the
+#   result: three colours drifting apart and together early on, then holding a
+#   fixed stagger.
+# - **Mask by cilium.** `Threshold` on `body_index`, lower and upper both set to
 #   the cilium you want (`1`–`3`, in the order they were passed to
 #   `PhysicsConfig`).
 #
-# The wall has no geometry in the store — `HalfSpace()` is a domain selector,
+# The wall has no geometry in the run file — `HalfSpace()` is a domain selector,
 # and the no-slip plane enters through the RPB image system without ever being
 # discretised. Add it as `Sources → Plane` at `z = 0`, Surface representation,
 # grey, opacity around `0.4`. The extents below cover the swept volume with a
@@ -394,8 +401,8 @@ let padding = T(5)
     println("  Point2  ", round.((x_low - padding, y_high + padding, 0); digits = 1))
 end
 
-# If ParaView fails to open the file with a `REQUEST_DATA_OBJECT` error, the run
-# is on a network or WSL path: copy it to a local disk first. That error is HDF5
-# file locking, not a malformed file
+# ParaView on Windows cannot open an HDF5 file on a WSL path; it fails with a
+# `REQUEST_DATA_OBJECT` error that looks like a malformed file. Copy the run
+# directory to a Windows disk first
 # ([`specs/data-handling/io.md`](../../specs/data-handling/io.md) §Viewing in
 # ParaView).

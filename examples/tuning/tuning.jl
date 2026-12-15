@@ -62,8 +62,8 @@ make_cilium(prescriptions) = Cilium(
 #
 # The cilium beats on a plane, so we select the wall-bounded half-space domain
 # (`HalfSpace()` → the RPB wall mobility). We run for exactly one beat period
-# `t_end = 2π / ω`, taking `num_steps` steps, and record the blob positions,
-# the phase state `ψ(t)`, and the generalised force `Q`.
+# `t_end = 2π / ω`, taking `num_steps` steps. The run file records, among the
+# rest, the blob positions, the phase state `ψ(t)` and the generalised force `Q`.
 
 const num_steps = 60
 const time_step = T(2π) / (ω * num_steps)
@@ -73,10 +73,7 @@ calibration_body = make_cilium(calibration_prescriptions)
 solver = SolverConfig{T}(gmres_reltol = sqrt(eps(T)), gmres_maxiter = 400)
 time_config = TimeConfig(ExplicitEulerIntegrator(), time_step)
 io_calibration = IOConfig(
-    "calibration";
-    output_directory = output_directory, stride = 1,
-    fields = (:blob_positions, :phase_state, :generalised_forces),
-    overwrite = true,
+    "calibration"; output_directory = output_directory, existing = :replace,
 )
 calibration_simulation = Simulation(
     PhysicsConfig(bodies = (calibration_body,), domain = HalfSpace()),
@@ -91,14 +88,11 @@ const calibration_directory = joinpath(output_directory, "calibration")
 # recorded phase sweep and the recorded `Q`, and writes a **periodic** `Q(ψ)`
 # `TabulatedSource` — the driving law keyed on the intrinsic phase rather than
 # on wall-clock time (specs/bodies/fourier_cilium.md §Phase-Axis Calibration
-# Support).
+# Support). It returns the path of the prescriptions file it writes.
 
 const body_parameters_dict = body_parameters(calibration_body)
-extract_prescriptions(
+const measured_path = extract_prescriptions(
     calibration_directory, 1, body_parameters_dict; axes = (PhaseStateAxis{1}(),),
-)
-const measured_path = joinpath(
-    output_directory, "calibration", "prescriptions_measured", "body_1.h5",
 )
 const loaded_prescriptions = load_prescriptions(measured_path, body_parameters_dict)
 @assert loaded_prescriptions isa NTuple{1, PrescribedGeneralisedForce}
@@ -107,10 +101,13 @@ const loaded_prescriptions = load_prescriptions(measured_path, body_parameters_d
 #
 # The tuned output is the generalised force `Q(ψ)` — the single scalar that
 # drives the beat. We evaluate the recovered periodic source on a fine phase
-# grid and overlay the values recorded during calibration.
+# grid and overlay the values recorded during calibration, read from the
+# cilium's group of the run file: arrays of shape `(rows, members, frames)`.
 
-recorded_phase, recorded_force = SimulationRun(calibration_directory) do run
-    (read_phase_state(run; body = 1), read_generalised_forces(run; body = 1))
+run_file(directory) = joinpath(directory, "simulation.vtkhdf")
+recorded_phase, recorded_force = h5open(run_file(calibration_directory)) do file
+    group = file["bodies/body_1"]
+    (read(group["phase_state"])[:, 1, :], read(group["generalised_forces"])[:, 1, :])
 end
 
 const phase_grid = range(zero(T), T(2π); length = 400)
@@ -141,12 +138,7 @@ save(joinpath(figures_directory, "driving_force.png"), force_figure)
 # single cilium this reproduces the calibrated beat.
 
 emergent_body = make_cilium(loaded_prescriptions)
-io_emergent = IOConfig(
-    "emergent";
-    output_directory = output_directory, stride = 1,
-    fields = (:blob_positions, :phase_state, :generalised_forces),
-    overwrite = true,
-)
+io_emergent = IOConfig("emergent"; output_directory = output_directory, existing = :replace)
 emergent_simulation = Simulation(
     PhysicsConfig(bodies = (emergent_body,), domain = HalfSpace()),
     solver, time_config, io_emergent,
@@ -158,14 +150,13 @@ const emergent_directory = joinpath(output_directory, "emergent")
 #
 # We read the blob positions and draw the filament in the `x`–`z` plane at
 # several phases across one cycle, coloured by phase. The base point (the
-# attachment on the wall) is prepended to each filament.
+# attachment on the wall) is prepended to each filament. `blob_series` gives the
+# blob positions as `(3, blobs, blob frames)`; here every frame is a blob frame.
 
-const emergent_positions, emergent_phase, emergent_times =
-    SimulationRun(emergent_directory) do run
-        (read_blob_field(run, :positions; body = 1),
-         read_phase_state(run; body = 1),
-         read_time(run))
-    end
+const emergent_positions = blob_series(run_file(emergent_directory), :positions)
+const emergent_phase, emergent_times = h5open(run_file(emergent_directory)) do file
+    (read(file["bodies/body_1/phase_state"])[:, 1, :], read(file["time"]))
+end
 const n_frames = size(emergent_positions, 3)
 
 beat_figure = Figure(size = (600, 700))
@@ -197,10 +188,9 @@ save(joinpath(figures_directory, "beating_cilium.png"), beat_figure)
 # The emergent beat should match the calibrated one. We compare the filament
 # tip trajectory (the last blob) in `x` and `z` over time.
 
-const calibration_positions, calibration_times =
-    SimulationRun(calibration_directory) do run
-        (read_blob_field(run, :positions; body = 1), read_time(run))
-    end
+const calibration_positions = blob_series(run_file(calibration_directory), :positions)
+const calibration_times =
+    h5open(file -> read(file["time"]), run_file(calibration_directory))
 const tip = num_blobs
 
 equivalence_figure = Figure(size = (1000, 450))

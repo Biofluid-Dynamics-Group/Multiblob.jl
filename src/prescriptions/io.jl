@@ -213,7 +213,9 @@ function load_prescriptions(
         stored_parameters = TOML.parse(
             read(HDF5.attributes(body_group)["parameters"]),
         )
-        _verify_body_parameters(stored_parameters, body_parameters_dict)
+        _verify_body_parameters(
+            stored_parameters, body_parameters_dict, "load_prescriptions",
+        )
         phase_dof_count = read(HDF5.attributes(body_group)["phase_dof_count"])
         return tuple(
             (_read_prescription(file["dof_$(j)"]) for j in 1:phase_dof_count)...,
@@ -221,8 +223,14 @@ function load_prescriptions(
     end
 end
 
+"""
+    _verify_body_parameters(stored, supplied, context) -> Nothing
+
+Throw `ArgumentError`, prefixed by `context`, unless the recorded and supplied
+body parameters are equal; the message lists the keys that differ.
+"""
 function _verify_body_parameters(
-    stored::AbstractDict, supplied::AbstractDict,
+    stored::AbstractDict, supplied::AbstractDict, context::AbstractString,
 )
     stored == supplied && return nothing
     missing_in_supplied = setdiff(keys(stored), keys(supplied))
@@ -252,7 +260,7 @@ function _verify_body_parameters(
         push!(sections, "differing: " * join(diff_lines, "; "))
     end
     throw(ArgumentError(
-        "load_prescriptions: body_parameters mismatch — " *
+        "$context: body parameters differ from the recorded ones — " *
         join(sections, " | "),
     ))
 end
@@ -507,6 +515,7 @@ function _recorded_body(
         member = read(bodies["body_member"])[body_index]
         _verify_body_parameters(
             _member_parameters(group["parameters"], member), body_parameters_dict,
+            "extract_prescriptions",
         )
         haskey(group, "generalised_forces") || throw(ArgumentError(
             "extract_prescriptions: the run left out its generalised forces " *
@@ -517,8 +526,7 @@ function _recorded_body(
         n_frames = length(file["time"])
         stride = read(HDF5.attributes(file["output"])["stride"])
         kept = findall(step -> step % stride == 0, file["step"][1:n_frames])
-        member_rows(name) =
-            dropdims(group[name][:, member:member, 1:n_frames]; dims = 2)[:, kept]
+        member_rows(name) = group[name][:, member, 1:n_frames][:, kept]
         (
             body_type = read(HDF5.attributes(group)["body_type"]),
             time = file["time"][1:n_frames][kept],

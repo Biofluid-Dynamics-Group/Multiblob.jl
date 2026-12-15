@@ -84,11 +84,11 @@ dumbbell_b = BeadSpringDumbbell(
 
 # ## 3. Building and running the simulation
 #
-# The grouped-builder API assembles the four configuration groups. We request
-# the `:phase_state` field — the flat per-frame packing of every body's phase
-# state — alongside `:blob_positions` (which also feeds the ParaView export).
-# The GMRES tolerance is deliberately tight so that, later, the deviation from
-# the isolated-dumbbell ODE is set by physics rather than by solver error.
+# The grouped-builder API assembles the four configuration groups. The run file
+# records every body's phase state, phase velocity and generalised force, and
+# the blob fields ParaView draws; we keep every second step (`stride = 2`). The
+# GMRES tolerance is deliberately tight so that, later, the deviation from the
+# isolated-dumbbell ODE is set by physics rather than by solver error.
 
 physics = PhysicsConfig(
     bodies = (dumbbell_a, dumbbell_b), domain = FreeSpace(),
@@ -97,16 +97,13 @@ solver = SolverConfig{T}(gmres_reltol = T(1e-10), gmres_maxiter = 200)
 const time_step = T(0.02)
 time_config = TimeConfig(ExplicitEulerIntegrator(), time_step)
 io_config = IOConfig(
-    "relaxation";
-    output_directory = output_directory, stride = 2,
-    fields = (:phase_state, :blob_positions),
-    overwrite = true,
+    "relaxation"; output_directory = output_directory, stride = 2, existing = :replace,
 )
 simulation = Simulation(physics, solver, time_config, io_config)
 
 # We run for roughly four relaxation times of the slower dumbbell. For
-# ParaView, open `relaxation/simulation.vtkhdf` and apply a Glyph filter
-# (Sphere, Radius 1, No scale array, Scale Factor 1) to see the beads at
+# ParaView, open `relaxation/simulation.vtkhdf` and set the representation to
+# Point Gaussian (Gaussian Radius 1, Shader Preset Sphere) to see the beads at
 # their true radius
 # ([`specs/data-handling/io.md`](../../specs/data-handling/io.md) §Viewing in
 # ParaView).
@@ -114,22 +111,27 @@ simulation = Simulation(physics, solver, time_config, io_config)
 const t_end = T(14)
 run!(simulation, t_end; show_progress = true)
 
-const run_directory = joinpath(output_directory, "relaxation")
+const run_file = joinpath(output_directory, "relaxation", "simulation.vtkhdf")
 
-# ## 4. Reading the phase-state series
+# ## 4. Reading the spring lengths
 #
-# `read_phase_state(run; body = i)` returns body `i`'s own rows, `(n_i,
-# n_frames)`. The run records where each body's block lives, so nothing here
-# has to know that a dumbbell packs 8 scalars or that body B starts at row 9.
-# What *is* body-specific is the meaning of those rows: a dumbbell packs
-# first-bead position (1:3), unit quaternion (4:7), and spring length (8)
+# Each dumbbell is its own group in the run file, `body_1` and `body_2`, and its
+# `phase_state` has shape `(state rows, members, frames)`. The rows are named in
+# the group's `phase_state_names`: a dumbbell's are its first bead's position,
+# its orientation quaternion and its spring `length`
 # ([`specs/bodies/bead_spring_dumbbell.md`](../../specs/bodies/bead_spring_dumbbell.md)
-# §Phase State Packing), so the length is the last row of each block.
+# §Phase State Packing). Asking for the row by name means nothing here has to
+# know where a dumbbell keeps its length. (Makie also exports a function named
+# `attributes`, hence `HDF5.attributes`.)
 
-recorded_times, lengths_a, lengths_b = SimulationRun(run_directory) do run
-    (read_time(run),
-     read_phase_state(run; body = 1)[end, :],
-     read_phase_state(run; body = 2)[end, :])
+function spring_length(file, group_name)
+    group = file["bodies/$(group_name)"]
+    row = findfirst(==("length"), read(HDF5.attributes(group)["phase_state_names"]))
+    return read(group["phase_state"])[row, 1, :]
+end
+
+recorded_times, lengths_a, lengths_b = h5open(run_file) do file
+    (read(file["time"]), spring_length(file, "body_1"), spring_length(file, "body_2"))
 end
 
 # ## 5. The isolated-dumbbell reference

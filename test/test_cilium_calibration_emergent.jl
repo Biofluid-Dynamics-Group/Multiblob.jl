@@ -35,7 +35,6 @@ using Multiblob
 
     solver = SolverConfig{T}(gmres_reltol = T(1e-10), gmres_maxiter = 400)
     time_config = TimeConfig(ExplicitEulerIntegrator(), dt)
-    fields = (:blob_positions, :phase_state, :generalised_forces)
 
     mktempdir() do base_directory
         # Calibration: k-type ψ̇ = ω, on the half-space wall.
@@ -43,19 +42,14 @@ using Multiblob
         sim_cal = Simulation(
             PhysicsConfig(bodies = (body_cal,), domain = HalfSpace()),
             solver, time_config,
-            IOConfig(
-                "calibration"; output_directory = base_directory,
-                stride = 1, fields = fields,
-            ),
+            IOConfig("calibration"; output_directory = base_directory),
         )
         run!(sim_cal, t_end; show_progress = false)
         run_dir_cal = joinpath(base_directory, "calibration")
 
         params = body_parameters(body_cal)
-        extract_prescriptions(run_dir_cal, 1, params; axes = (PhaseStateAxis{1}(),))
-        measured_path = joinpath(
-            base_directory, "calibration",
-            "prescriptions_measured", "body_1.h5",
+        measured_path = extract_prescriptions(
+            run_dir_cal, 1, params; axes = (PhaseStateAxis{1}(),),
         )
         loaded = load_prescriptions(measured_path, params)
 
@@ -68,22 +62,22 @@ using Multiblob
         sim_emg = Simulation(
             PhysicsConfig(bodies = (body_emg,), domain = HalfSpace()),
             solver, time_config,
-            IOConfig(
-                "emergent"; output_directory = base_directory,
-                stride = 1, fields = fields,
-            ),
+            IOConfig("emergent"; output_directory = base_directory),
         )
         run!(sim_emg, t_end; show_progress = false)
         run_dir_emg = joinpath(base_directory, "emergent")
 
-        pos_cal, phase_cal, q_cal = SimulationRun(run_dir_cal) do run
-            (read_blob_field(run, :positions), read_phase_state(run),
-             read_generalised_forces(run))
+        recorded(run_dir) = h5open(joinpath(run_dir, "simulation.vtkhdf")) do file
+            n_blobs = read(HDF5.attributes(file["bodies"])["n_blobs"])
+            group = file["bodies/body_1"]
+            (
+                reshape(read(file["blobs/positions"]), 3, n_blobs, :),
+                read(group["phase_state"])[:, 1, :],
+                read(group["generalised_forces"])[:, 1, :],
+            )
         end
-        pos_emg, phase_emg, q_emg = SimulationRun(run_dir_emg) do run
-            (read_blob_field(run, :positions), read_phase_state(run),
-             read_generalised_forces(run))
-        end
+        pos_cal, phase_cal, q_cal = recorded(run_dir_cal)
+        pos_emg, phase_emg, q_emg = recorded(run_dir_emg)
 
         @test size(pos_cal) == size(pos_emg)
         @test size(q_cal) == size(q_emg)

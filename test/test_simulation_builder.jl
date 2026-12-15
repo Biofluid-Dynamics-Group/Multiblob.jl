@@ -80,6 +80,18 @@ end
         @test physics.mobility isa RPYMobility{T}
     end
 
+    @testset "Keeps the domain for the run file" begin
+        # specs/interface/simulation_builder.md §PhysicsConfig.
+        T = Float64
+        bodies = _builder_test_bodies(T)
+        @test PhysicsConfig(bodies = bodies, domain = HalfSpace()).domain === HalfSpace()
+        @test PhysicsConfig(bodies = bodies).domain === FreeSpace()
+        physics = @test_deprecated PhysicsConfig(
+            bodies = bodies, mobility = RPYMobility{T}(),
+        )
+        @test physics.domain === nothing
+    end
+
     @testset "Type-stable dispatch (regression guard)" begin
         # Mobility selection must fold to a concrete type so PhysicsConfig
         # stays type-stable through the simulation builder. See CLAUDE.md
@@ -113,12 +125,7 @@ end
 
     @testset "With I/O attaches writer and logger" begin
         base_directory = mktempdir()
-        io_config = IOConfig(
-            "builder_run";
-            output_directory = base_directory,
-            stride = 1,
-            fields = (:blob_positions, :blob_forces)
-        )
+        io_config = IOConfig("builder_run"; output_directory = base_directory)
         sim = Simulation(physics, solver, time_config, io_config)
         @test sim.io isa SimulationWriter
         @test sim.logger isa StepLogger{T}
@@ -137,30 +144,21 @@ end
     @testset "Drives advance_timestep! to t_end and emits HDF5 + metadata + summary" begin
         base_directory = mktempdir()
         time_config = TimeConfig(ExplicitEulerIntegrator(), T(0.001))
-        io_config = IOConfig(
-            "run_e2e";
-            output_directory = base_directory,
-            stride = 2,
-            fields = (:blob_positions, :blob_forces)
-        )
+        io_config = IOConfig("run_e2e"; output_directory = base_directory, stride = 2)
         sim = Simulation(physics, solver, time_config, io_config)
 
         t_end = T(0.005)
         run!(sim, t_end; show_progress = false)
 
-        # Five steps were planned; closing at run! end has produced a final HDF5
-        # file. The initial frame at t=0 is always written; subsequent frames
-        # come every `stride` steps. With stride=2 and 5 completed steps, frames
-        # land at step counts {2, 4} → frames {1, 2} on top of the initial
-        # frame {0}, so 3 frames total.
+        # Five steps with stride 2: frames at the start (step 0), on the stride
+        # (steps 2 and 4) and at the end (step 5) — specs/data-handling/io.md
+        # §Frames and time.
         run_directory = joinpath(base_directory, "run_e2e")
         @test isfile(joinpath(run_directory, "simulation.vtkhdf"))
-        SimulationRun(run_directory) do run
-            @test length(read_time(run)) == 3
-            # Blob positions come back as `(3, n_blobs, n_frames)`; n_frames = 3
-            # (initial + 2 strided), n_blobs = 12 from `_builder_test_bodies` —
-            # specs/data-handling/io.md.
-            @test size(read_blob_field(run, :positions)) == (3, 12, 3)
+        HDF5.h5open(joinpath(run_directory, "simulation.vtkhdf")) do file
+            @test read(file["step"]) == [0, 2, 4, 5]
+            # 12 blobs from `_builder_test_bodies`, at four blob frames.
+            @test size(reshape(read(file["blobs/positions"]), 3, 12, :)) == (3, 12, 4)
         end
         @test isfile(joinpath(base_directory, "run_e2e", "metadata.toml"))
         # CSV logging is opt-in and not enabled here, so the file must be absent.

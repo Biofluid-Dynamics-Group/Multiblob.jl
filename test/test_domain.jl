@@ -87,10 +87,7 @@ end
         # creates no run directory and leaves no open store behind. A valid
         # configuration with the same I/O still opens its store.
         base_directory = mktempdir()
-        io_config(name) = IOConfig(
-            name; output_directory = base_directory, stride = 1,
-            fields = (:blob_positions,),
-        )
+        io_config(name) = IOConfig(name; output_directory = base_directory)
         below_wall = PhysicsConfig(
             bodies = _domain_test_bodies(T, zero(T)), domain = HalfSpace(),
         )

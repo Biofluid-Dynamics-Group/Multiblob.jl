@@ -55,13 +55,15 @@ using Multiblob
             solver, time_config,
             IOConfig(
                 name;
-                output_directory = directory, stride = 1,
-                fields = (:phase_state,), overwrite = true,
+                output_directory = directory, existing = :replace,
+                exclude = (
+                    :phase_velocities, :generalised_forces, :blob_velocities, :blob_forces,
+                ),
             ),
         )
         run!(simulation, t_end; show_progress = false)
-        return SimulationRun(joinpath(directory, name)) do run
-            [read_phase_state(run; body = i)[1, :] for i in 1:length(bodies)]
+        return h5open(joinpath(directory, name, "simulation.vtkhdf")) do file
+            [read(file["bodies/body_$(i)/phase_state"])[1, 1, :] for i in 1:length(bodies)]
         end
     end
 
@@ -73,21 +75,16 @@ using Multiblob
         calibration = Simulation(
             PhysicsConfig(bodies = (calibration_body,), domain = HalfSpace()),
             solver, time_config,
-            IOConfig(
-                "calibration";
-                output_directory = base_directory, stride = 1,
-                fields = (:phase_state, :generalised_forces), overwrite = true,
-            ),
+            IOConfig("calibration"; output_directory = base_directory, existing = :replace),
         )
         run!(calibration, T(2π) / ω; show_progress = false)
 
         calibration_directory = joinpath(base_directory, "calibration")
         parameters = body_parameters(calibration_body)
-        extract_prescriptions(
-            calibration_directory, 1, parameters; axes = (PhaseStateAxis{1}(),),
-        )
         measured = load_prescriptions(
-            joinpath(calibration_directory, "prescriptions_measured", "body_1.h5"),
+            extract_prescriptions(
+                calibration_directory, 1, parameters; axes = (PhaseStateAxis{1}(),),
+            ),
             parameters,
         )
         @test measured isa NTuple{1, PrescribedGeneralisedForce}

@@ -8,6 +8,13 @@ using Multiblob
 # Unit tests for the prescription system —
 # specs/data-handling/prescriptions.md.
 
+# Reading a run file directly — specs/data-handling/io.md §Reading.
+_run_file(run_dir) = joinpath(run_dir, "simulation.vtkhdf")
+_recorded_time(run_dir) = h5open(file -> read(file["time"]), _run_file(run_dir))
+_recorded(run_dir, body_index, name) = h5open(_run_file(run_dir)) do file
+    read(file["bodies/body_$(body_index)/$(name)"])[:, 1, :]
+end
+
 @testset "Prescriptions" begin
 
     @testset "ConstantSource evaluates independently of axes and time" begin
@@ -311,33 +318,15 @@ using Multiblob
         )
     end
 
-    @testset "extract_prescriptions raises on body_parameters mismatch" begin
-        T = Float64
-        run_dir = mktempdir()
-        mkpath(joinpath(run_dir, "prescriptions"))
-        zero_source = ConstantSource(zero(T))
-        body = RigidSphere(
-            8, T(2),
-            SVector{3,T}(0, 0, 0), Orientation{T}(),
-            ntuple(_ -> PrescribedGeneralisedForce(zero_source), Val(6)),
-        )
-        time_axis = range(zero(T), T(1); step = T(0.1))
-        save_prescriptions(
-            joinpath(run_dir, "prescriptions", "body_1.h5"), body, time_axis,
-        )
-
-        corrupted = copy(body_parameters(body))
-        corrupted["radius"] = T(7)
-        @test_throws ArgumentError extract_prescriptions(
-            run_dir, 1, corrupted,
-        )
+    @testset "extract_prescriptions needs a run file" begin
+        params = Dict{String, Any}("kind" => "RigidSphere")
+        @test_throws ArgumentError extract_prescriptions(mktempdir(), 1, params)
     end
 
     # Shared helper for the extraction round-trip tests: configures a one-body
-    # simulation that records :generalised_forces, runs to t_end, and returns
-    # both the run directory and the body so individual tests can replay the
-    # extraction step.
-    function _extract_run_one_body(T::Type, run_name::AbstractString)
+    # simulation, runs it for five steps of 0.001, and returns both the run
+    # directory and the body so individual tests can replay the extraction step.
+    function _extract_run_one_body(T::Type, run_name::AbstractString; stride = 1)
         base_directory = mktempdir()
         num_blobs = 12
         sphere_radius = T(0.6) * sqrt(T(num_blobs))
@@ -361,15 +350,42 @@ using Multiblob
         physics = PhysicsConfig(bodies = (body,), domain = FreeSpace())
         solver = SolverConfig{T}(gmres_reltol = T(1e-8), gmres_maxiter = 200)
         time_config = TimeConfig(ExplicitEulerIntegrator(), T(0.001))
-        io_config = IOConfig(
-            run_name;
-            output_directory = base_directory,
-            stride = 1,
-            fields = (:generalised_forces,),
-        )
+        io_config = IOConfig(run_name; output_directory = base_directory, stride = stride)
         sim = Simulation(physics, solver, time_config, io_config)
         run!(sim, T(0.005); show_progress = false)
         return base_directory, run_name, body
+    end
+
+    @testset "extract_prescriptions raises on body_parameters mismatch" begin
+        T = Float64
+        base_directory, run_name, body = _extract_run_one_body(T, "extract_mismatch")
+        corrupted = copy(body_parameters(body))
+        corrupted["radius"] = T(7)
+        @test_throws ArgumentError extract_prescriptions(
+            joinpath(base_directory, run_name), 1, corrupted,
+        )
+    end
+
+    @testset "extract_prescriptions uses only frames on the stride" begin
+        # Five steps with stride 2 record steps 0, 2, 4 and, at the end, 5.
+        # The last is off the stride and would break the uniform sample grid —
+        # specs/data-handling/prescriptions.md §Reaction-Force Recovery.
+        T = Float64
+        base_directory, run_name, body = _extract_run_one_body(
+            T, "extract_stride"; stride = 2,
+        )
+        run_dir = joinpath(base_directory, run_name)
+        @test length(_recorded_time(run_dir)) == 4
+        recorded_q = _recorded(run_dir, 1, "generalised_forces")
+        output = extract_prescriptions(run_dir, 1, body_parameters(body))
+        HDF5.h5open(output, "r") do file
+            for j in 1:phase_dof_count(body)
+                @test read(file["dof_$(j)"]["axes"]["1"]) ≈ [0, 0.002, 0.004]
+                @test isapprox(
+                    read(file["dof_$(j)"]["values"]), recorded_q[j, 1:3]; atol = T(1e-13),
+                )
+            end
+        end
     end
 
     @testset "extract_prescriptions reproduces recorded generalised_forces" begin
@@ -398,9 +414,8 @@ using Multiblob
         # spline definition is interpolating in exact arithmetic. The
         # contract `extract_prescriptions` promises is that the recorded
         # Q rows are written verbatim into the output file.
-        recorded_times, recorded_q = SimulationRun(run_dir) do run
-            (read_time(run), read_generalised_forces(run))
-        end
+        recorded_times = _recorded_time(run_dir)
+        recorded_q = _recorded(run_dir, 1, "generalised_forces")
         recorded_range = range(
             T(first(recorded_times)), T(last(recorded_times));
             length = length(recorded_times),
@@ -460,12 +475,7 @@ using Multiblob
         )
         solver = SolverConfig{T}(gmres_reltol = T(1e-8), gmres_maxiter = 200)
         time_config = TimeConfig(ExplicitEulerIntegrator(), T(0.001))
-        io_config = IOConfig(
-            "extract_two";
-            output_directory = base_directory,
-            stride = 1,
-            fields = (:generalised_forces,),
-        )
+        io_config = IOConfig("extract_two"; output_directory = base_directory)
         sim = Simulation(physics, solver, time_config, io_config)
         run!(sim, T(0.003); show_progress = false)
 
@@ -478,14 +488,9 @@ using Multiblob
         )
         @test isfile(default_output)
 
-        # The second body's rows live in indices 7:12 of the global Q vector
-        # (body1 has phase_dof_count = 6). The output file's stored values
-        # must match THAT slice, not the body 1 slice.
-        recorded_q = SimulationRun(run_dir) do run
-            read_generalised_forces(run)
-        end
-        body2_rows = recorded_q[7:12, :]
-        body1_rows = recorded_q[1:6, :]
+        # The output file's stored values must match body 2's rows, not body 1's.
+        body2_rows = _recorded(run_dir, 2, "generalised_forces")
+        body1_rows = _recorded(run_dir, 1, "generalised_forces")
         HDF5.h5open(default_output, "r") do file
             for j in 1:6
                 stored_values = read(file["dof_$(j)"]["values"])
@@ -547,9 +552,7 @@ using Multiblob
         base_directory, run_name, body = _extract_run_one_body(T, "extract_up")
         run_dir = joinpath(base_directory, run_name)
 
-        recorded_count = SimulationRun(run_dir) do run
-            length(read_time(run))
-        end
+        recorded_count = length(_recorded_time(run_dir))
         try
             extract_prescriptions(
                 run_dir, 1, body_parameters(body);
@@ -567,9 +570,8 @@ using Multiblob
         base_directory, run_name, body = _extract_run_one_body(T, "extract_down")
         run_dir = joinpath(base_directory, run_name)
 
-        recorded_times, recorded_q = SimulationRun(run_dir) do run
-            (read_time(run), read_generalised_forces(run))
-        end
+        recorded_times = _recorded_time(run_dir)
+        recorded_q = _recorded(run_dir, 1, "generalised_forces")
         n_recorded = length(recorded_times)
         target = max(2, n_recorded ÷ 2)
         custom_output = joinpath(mktempdir(), "down.h5")
@@ -687,11 +689,7 @@ using Multiblob
         physics = PhysicsConfig(bodies = (body,), domain = FreeSpace())
         solver = SolverConfig{T}(gmres_reltol = T(1e-10), gmres_maxiter = 300)
         time_config = TimeConfig(ExplicitEulerIntegrator(), dt)
-        io_config = IOConfig(
-            "cilium_calibration";
-            output_directory = base_directory, stride = 1,
-            fields = (:phase_state, :generalised_forces),
-        )
+        io_config = IOConfig("cilium_calibration"; output_directory = base_directory)
         sim = Simulation(physics, solver, time_config, io_config)
         run!(sim, T(2π); show_progress = false)
         run_dir = joinpath(base_directory, "cilium_calibration")
@@ -709,9 +707,8 @@ using Multiblob
         @test loaded[1].source isa TabulatedSource{1, Tuple{PhaseStateAxis{1}}}
 
         # The reconstructed Q(ψ) matches the recorded Q at the recorded phases.
-        recorded_phase, recorded_q = SimulationRun(run_dir) do run
-            (read_phase_state(run), read_generalised_forces(run))
-        end
+        recorded_phase = _recorded(run_dir, 1, "phase_state")
+        recorded_q = _recorded(run_dir, 1, "generalised_forces")
         for k in 1:size(recorded_q, 2)
             ψ = recorded_phase[1, k]
             @test isapprox(

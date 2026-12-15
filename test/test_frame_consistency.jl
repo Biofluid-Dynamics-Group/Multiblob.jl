@@ -35,18 +35,13 @@ using Multiblob
     physics = PhysicsConfig(bodies = (body,), domain = FreeSpace())
     solver = SolverConfig{T}(gmres_reltol = T(1e-10), gmres_maxiter = 200)
     time_config = TimeConfig(ExplicitEulerIntegrator(), T(0.001))
-    io_config = IOConfig(
-        "frame_consistency";
-        output_directory = base_directory,
-        stride = 1,
-        fields = (:generalised_forces,),
-    )
+    io_config = IOConfig("frame_consistency"; output_directory = base_directory)
     sim = Simulation(physics, solver, time_config, io_config)
     run!(sim, T(0.005); show_progress = false)
 
-    run_dir = joinpath(base_directory, "frame_consistency")
-    times, q_all = SimulationRun(run_dir) do run
-        (read_time(run), read_generalised_forces(run))
+    run_file = joinpath(base_directory, "frame_consistency", "simulation.vtkhdf")
+    times, q_all = h5open(run_file) do file
+        read(file["time"]), read(file["bodies/body_1/generalised_forces"])[:, 1, :]
     end
 
     # 5 steps with t_end = 5·dt → initial frame + 5 in-loop frames = 6.

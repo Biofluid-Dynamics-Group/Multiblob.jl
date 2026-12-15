@@ -42,21 +42,15 @@ using Multiblob
         physics_cal = PhysicsConfig(
             bodies = (body_cal,), domain = FreeSpace(),
         )
-        io_cal = IOConfig(
-            "calibration";
-            output_directory = base_directory, stride = 1,
-            fields = (:blob_positions, :generalised_forces),
-        )
+        io_cal = IOConfig("calibration"; output_directory = base_directory)
         sim_cal = Simulation(physics_cal, solver, time_config, io_cal)
         run!(sim_cal, t_end; show_progress = false)
         run_dir_cal = joinpath(base_directory, "calibration")
 
         params = body_parameters(body_cal)
-        extract_prescriptions(run_dir_cal, 1, params)
-        measured_path = joinpath(
-            base_directory, "calibration",
-            "prescriptions_measured", "body_1.h5",
-        )
+        measured_path = extract_prescriptions(run_dir_cal, 1, params)
+        @test measured_path ==
+            joinpath(base_directory, "calibration", "prescriptions_measured", "body_1.h5")
         loaded = load_prescriptions(measured_path, params)
 
         @test loaded isa NTuple{6, PrescribedGeneralisedForce}
@@ -70,21 +64,19 @@ using Multiblob
         physics_emg = PhysicsConfig(
             bodies = (body_emg,), domain = FreeSpace(),
         )
-        io_emg = IOConfig(
-            "emergent";
-            output_directory = base_directory, stride = 1,
-            fields = (:blob_positions, :generalised_forces),
-        )
+        io_emg = IOConfig("emergent"; output_directory = base_directory)
         sim_emg = Simulation(physics_emg, solver, time_config, io_emg)
         run!(sim_emg, t_end; show_progress = false)
         run_dir_emg = joinpath(base_directory, "emergent")
 
-        blob_cal, q_cal = SimulationRun(run_dir_cal) do run
-            (read_blob_field(run, :positions), read_generalised_forces(run))
+        recorded(run_dir) = h5open(joinpath(run_dir, "simulation.vtkhdf")) do file
+            (
+                reshape(read(file["blobs/positions"]), 3, num_blobs, :),
+                read(file["bodies/body_1/generalised_forces"])[:, 1, :],
+            )
         end
-        blob_emg, q_emg = SimulationRun(run_dir_emg) do run
-            (read_blob_field(run, :positions), read_generalised_forces(run))
-        end
+        blob_cal, q_cal = recorded(run_dir_cal)
+        blob_emg, q_emg = recorded(run_dir_emg)
 
         @test size(blob_cal) == size(blob_emg)
         @test size(q_cal) == size(q_emg)

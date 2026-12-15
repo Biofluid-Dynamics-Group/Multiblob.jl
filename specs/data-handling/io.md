@@ -309,7 +309,9 @@ parameters added for reading by eye.
 empty and every value is zero. A solve that made no iteration reports no
 residual and leaves the maximum unchanged. `write_seconds` is the time spent in
 the writer, so the cost of output is measured in every run; time spent writing
-a frame counts towards the next one.
+a frame counts towards the next one. The start of a launch — its first frame
+and, in a fresh Julia session, the writer's compilation — is in no window, as
+the priming solve is in no step's time.
 
 ### Data stays independent of code
 
@@ -403,22 +405,28 @@ first frame are on disk before the first step.
 Writing a batch appends the data first, then `time`, `step`, the ParaView index
 and `NSteps`, and then flushes the file.
 
-Measured with `benchmark/io_write.jl`'s rigid-sphere configurations, writing
-positions, velocities, forces, phase state and generalised forces, on the
-development machine (2026-12-13; repeated runs differ by up to about 50% at the
-largest size):
+Measured with `benchmark/io_write.jl`'s rigid-sphere configurations, every part
+written at every step, on the development machine: the writer's mean time per
+frame, its share of the batch writes included (2026-12-15), against the writer
+it replaced, which appended and flushed every frame alone (2026-12-13; repeated
+runs differ by up to about 50% at the largest size):
 
-| configuration (bodies × blobs) | frame size | per frame, written alone | per frame, batched (1 MiB) |
+| configuration (bodies × blobs) | frame size | per frame, written alone | per frame, batched |
 |---|---|---|---|
-| 2 × 12 | 1.9 KB | 0.70 ms | 0.012 ms |
-| 4 × 50 | 14.5 KB | 0.86 ms | 0.06–0.13 ms |
-| 16 × 50 | 58 KB | 0.85 ms | 0.21 ms |
-| 64 × 50 | 231 KB | 1.0–1.3 ms | 1.3–1.7 ms |
+| 2 × 12 | 2.1 KB | 0.70 ms | 0.004 ms |
+| 4 × 50 | 15 KB | 0.86 ms | 0.08 ms |
+| 16 × 50 | 60 KB | 0.85 ms | 0.37 ms |
+| 64 × 50 | 240 KB | 1.0–1.3 ms | 3.8 ms |
 
-Small frames gain 10–60×, because the cost of a frame written alone is the
-number of HDF5 calls, not its bytes. Large frames are limited by write
-bandwidth either way; there a step costs far more than a millisecond, and
-`blob_stride` is the lever that reduces the bytes.
+Small frames gain up to two orders of magnitude, because the cost of a frame
+written alone is the number of HDF5 calls, not its bytes. Many bodies cost a
+batch more calls: until composite bodies exist every body is its own group, so
+each body adds an append per body series to every batch, while large blob
+frames fill their buffers after a few frames (4 at 64 × 50). That makes the
+largest configuration dearer per frame than before; a step of that size still
+takes seconds, so the share of a run spent writing stays small (0.04% for a run
+of 16 × 50). `blob_stride` reduces the bytes, and composite bodies will gather
+many bodies into few groups.
 
 ### Crash safety
 
@@ -440,8 +448,10 @@ Every appended dataset is chunked along the frame dimension in whole frames,
 $k = \mathrm{clamp}(\lfloor B / \text{frame bytes} \rfloor, 1, 1024)$ with
 $B$ = 64 KB: inside libhdf5's 1 MB chunk cache, and small enough that a short
 run does not waste space on a half-empty chunk (HDF5 allocates whole chunks).
-`benchmark/io_write.jl` measured file sizes of 1.33× to 1.01× the data at
-this value, against 2.46× at 512 KB for small runs.
+At this value the run files of `benchmark/io_write.jl` are 1.1 to 1.8 times
+their data, the excess at small sizes being the file's fixed structure and
+partly filled chunks (2026-12-15); at 512 KB a small run's file was 2.46 times
+its data.
 
 ### Invariants
 
@@ -485,14 +495,20 @@ returns a single string attribute (such as `run/@status`) as bytes too, and
 Multiblob adds only what needs its own types:
 
 - `blob_series(run_file, field) -> Array{T,3}` — a blob field reshaped to
-  $(3, N, T_b)$; `field` is `:positions`, `:velocities` or `:forces`.
+  $(3, N, T_b)$; `field` is `:positions`, `:velocities` or `:forces`. $T_b$ is
+  the length of `/blobs/time`, so a batch cut short by a kill is ignored.
 - `load_frame!(bodies, run_file, frame) -> time` — sets the state of body
   objects to a saved frame (through `unpack_phase_state!`,
-  [body.md](../bodies/body.md)) and returns its time. The bodies must match the
-  run: same types, phase variables and parameters, checked against the file.
-  This is replay: any quantity a body can compute from its state — tip
-  positions, curvature, energy — can be evaluated at every frame without having
-  been stored.
+  [body.md](../bodies/body.md)), bit for bit, and returns its time. The bodies
+  must be the run's — as many, in the same order, each with the recorded body
+  type, float type, phase variables and parameters — checked against the file;
+  a difference is an `ArgumentError` naming the body. This is replay: any
+  quantity a body can compute from its state — tip positions, curvature,
+  energy — can be evaluated at every frame without having been stored, blob
+  positions included at frames without blob fields.
+
+Both take a path or an open `HDF5.File`; keep the file open to replay many
+frames.
 
 ## Resume
 

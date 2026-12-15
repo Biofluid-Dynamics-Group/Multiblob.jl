@@ -1,27 +1,27 @@
 # Tutorial: Multi-Cilium I/O and Visualisation
 
 This specification defines the `multi_cilium_io` tutorial: a row of four driven
-`Cilium` bodies on a wall, used to demonstrate the I/O layer on several bodies —
-reading a run back per body, exporting it
-for external tools, and rendering it in ParaView with each cilium individually
-selectable.
+`Cilium` bodies on a wall, used to demonstrate the run file on several bodies —
+what it records about itself, reading it per body and by name, replaying saved
+states, reading it from other languages, and rendering it in ParaView with each
+cilium selectable and coloured by its phase.
 
 Tutorial source: [`examples/multi_cilium_io/`](../../examples/multi_cilium_io/).
 Taxonomy and conventions: [`README.md`](README.md).
 
 ## Purpose
 
-[`data-handling/io.md`](../data-handling/io.md) specifies a VTKHDF store, a
-per-body index map, a reader API, and a plain-array export. Nothing in the
-tutorial collection exercised any of them across more than two bodies, and the
-ParaView workflow — masking by body, glyphing blobs at their true radius — had
-no worked example at all.
+[`data-handling/io.md`](../data-handling/io.md) specifies the run file: body
+groups with named rows and roles, blob fields at their own stride, replay
+through `load_frame!`, diagnostics, and a ParaView part. This tutorial is the
+demonstration across more than two bodies, and the worked example of the
+ParaView workflow — masking by body, drawing blobs at their true radius,
+colouring by phase.
 
-This tutorial is the demonstration. It is deliberately an **I/O** tutorial and
-not a physics one: the cilia are driven at a prescribed phase rate, so the
-answer is known in closed form and the readers can be checked against it. The
-physics of emergent metachronal coordination is the subject of
-[`emergent_cilia.md`](emergent_cilia.md).
+It is deliberately an **I/O** tutorial and not a physics one: the cilia are
+driven at a prescribed phase rate, so the answer is known in closed form and
+the reading can be checked against it. The physics of emergent metachronal
+coordination is the subject of [`emergent_cilia.md`](emergent_cilia.md).
 
 ## Core Idea
 
@@ -35,9 +35,11 @@ $$
 
 The row displays a travelling wave whose wavelength is the whole row — the
 *appearance* of metachrony without the hydrodynamic coordination that would
-produce it. Because $\psi_i(t)$ is known exactly, every read-back path has an
+produce it. Because $\psi_i(t)$ is known exactly, the phases read back have an
 analytic reference to be checked against, which is what makes this an I/O test
-rather than a demonstration.
+rather than a demonstration. The blob positions, stored at every fifth step
+only, have a second reference: replaying a frame's state recomputes them, and
+at the stored frames the two must agree exactly.
 
 ## Data and Ownership
 
@@ -51,10 +53,9 @@ Bases sit at $y = 0, 30, 60, 90$ — far enough apart that the filaments never
 approach one another. The domain is `HalfSpace()` (RPB wall mobility).
 
 One beat period, $t_{\text{end}} = 2\pi/\omega$ with $\omega = 1$, over 60
-steps, `stride = 1`. Every `IOConfig` field except `:blob_phase` is recorded:
-this is the I/O tutorial, so the store must exercise the fields the writer
-offers. `:blob_phase` is a colouring aid, demonstrated by
-[`emergent_cilia.md`](emergent_cilia.md) (§Out of Scope).
+steps. Nothing is left out — this is the I/O tutorial, so the run file holds
+every part the writer offers — with `stride = 1` and `blob_stride = 5`: every
+step is a frame, every fifth a blob frame.
 
 ### Produced output
 
@@ -63,52 +64,61 @@ not committed — [`README.md`](README.md) §Regeneration policy):
 
 ```text
 row/
-├── simulation.vtkhdf     canonical store, 32 blobs × 62 frames
-├── simulation.h5         the export_hdf5 plain-array copy
+├── simulation.vtkhdf     the run file: 32 blobs, a frame per step, a blob frame
+│                         every fifth step and at the end
 ├── metadata.toml
 ├── summary.toml
 └── prescriptions/body_<i>.h5
 figures/
-├── travelling_wave.png   per-cilium phase and tip height against time
-└── row_snapshot.png      the four filaments in the beat plane at one instant
+├── travelling_wave.png   per-cilium phase and replayed tip height against time
+└── row_snapshot.png      the four filaments in the beat plane at one blob frame
 ```
 
 ## Tutorial Outline
 
 1. **A row of cilia.** The beat, the shared geometry, the per-cilium initial
    phase offset, and the constant-rate `PrescribedPhaseVelocity`.
-2. **The run.** `HalfSpace()`, one period, every field but `:blob_phase` recorded.
-3. **Reading it back, one body at a time.** `body_records` lists what the store
-   holds; `read_phase_state(run; body = i)` and
-   `read_blob_field(run, :positions; body = i)` slice per body. The recovered
-   $\psi_i(t)$ is asserted against the closed form.
-4. **The travelling wave.** Phase and tip height per cilium, showing the
-   quarter-cycle offsets.
-5. **A plain-array copy.** `export_hdf5` for numpy/MATLAB consumers.
-6. **In ParaView.** Opening the store; `Threshold` on `body_id` to mask by
-   cilium; the four-setting `Glyph` recipe; colouring by `blob_velocities` and
-   `blob_forces`; the WSL/network-path caveat.
+2. **The run.** `HalfSpace()`, one period, frames and blob frames.
+3. **What the run file says about itself.** Each body's group, type, state-row
+   names and DOF roles, and the integrator's settings, read with HDF5.jl alone.
+4. **Reading the phases.** One cilium's $\psi_i(t)$ is
+   `bodies/body_i/phase_state[1, 1, :]`; each is asserted against the closed
+   form.
+5. **Replay.** `load_frame!` restores each frame's state into the cilia, which
+   recompute their blob positions; the tips are taken at every frame, and at
+   the blob frames asserted equal to `blob_series(run_file, :positions)`.
+6. **The travelling wave.** Phase and replayed tip height per cilium, showing
+   the quarter-cycle offsets, and the row at one blob frame.
+7. **What writing cost.** The share of the run spent writing, from
+   `/diagnostics`.
+8. **Other languages.** The same paths in Python (`h5py`) and MATLAB.
+9. **In ParaView.** `Threshold` on `body_index` to mask by cilium; Point
+   Gaussian at radius 1 for true-size blobs; colouring by `phase` with a cyclic
+   map, and by `velocities` and `forces`; the WSL-path caveat.
 
 ## Required Interface
 
 Everything the tutorial uses is public: `Cilium`, `fulford_blake_beat`,
 `PrescribedPhaseVelocity`, `ConstantSource`, the grouped-builder configs,
-`run!`, `SimulationRun`, `body_records`, `read_time`, `read_phase_state`,
-`read_blob_field`, and `export_hdf5`. The tutorial introduces no helper that
-belongs in the package — if it needs one, that is a gap in the reader API.
+`run!`, `blob_count`, `write_blob_positions!`, `load_frame!` and `blob_series`;
+everything else is read from the run file's documented layout with HDF5.jl. The
+tutorial introduces no helper that belongs in the package — if it needs one,
+that is a gap in the Julia layer.
 
 ## Acceptance Criteria
 
 1. The tutorial runs end-to-end from a clean environment in under a minute.
-2. `body_records` reports four `Cilium` bodies with disjoint, contiguous blob
-   ranges covering all 32 blobs, and one phase row and one $Q$ row each.
-3. The recovered phase satisfies
+2. The run file lists four `Cilium` groups, `body_1` to `body_4`, each with the
+   state row `phase` and a velocity-prescribed DOF.
+3. The phases read back satisfy
    $\max_i \max_t |\psi_i(t) - (\psi_i(0) + \omega t)| < 10^{-8}$; the
    tutorial asserts this rather than plotting it and hoping.
-4. Both figures are produced and show four curves offset by a quarter period.
-5. `export_hdf5` writes `(3, 32, 62)` blob arrays.
-6. `simulation.vtkhdf` opens in ParaView; `Threshold` on `body_id` isolates a
-   single cilium; the `Glyph` recipe renders blobs as spheres.
+4. The replayed tip positions equal the stored blob positions exactly at every
+   blob frame; the tutorial asserts this too.
+5. Both figures are produced and show four curves offset by a quarter period.
+6. `simulation.vtkhdf` opens in ParaView; `Threshold` on `body_index` isolates
+   a single cilium; Point Gaussian at radius 1 renders blobs as spheres; the
+   `phase` array colours each cilium by its phase.
 
 ## Out of Scope
 
@@ -119,14 +129,13 @@ belongs in the package — if it needs one, that is a gap in the reader API.
 - **Phase space-time analysis.** Kymographs, metachronal wavelength and speed,
   and phase defects are cilia-specific analysis that belongs in the planned
   sister package, not in core or in this tutorial.
-- **Colouring by phase in ParaView.** Demonstrated by
-  [`emergent_cilia.md`](emergent_cilia.md) through the `blob_phase` point array
-  ([`data-handling/io.md`](../data-handling/io.md) §Colouring).
+- **Python and MATLAB scripts.** The tutorial shows the reading in those
+  languages as snippets; runnable scripts sit next to it once they exist.
 
 ## References
 
-- [`data-handling/io.md`](../data-handling/io.md) — the store, the index map,
-  the reader, the export, and the ParaView workflow.
+- [`data-handling/io.md`](../data-handling/io.md) — the run file, its Julia
+  layer, and the ParaView workflow.
 - [`bodies/fourier_cilium.md`](../bodies/fourier_cilium.md) — the cilium body.
 - [`tuning.md`](tuning.md) — the calibration → emergent round-trip.
 - [`interface/simulation_builder.md`](../interface/simulation_builder.md) —

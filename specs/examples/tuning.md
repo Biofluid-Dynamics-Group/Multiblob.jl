@@ -110,13 +110,14 @@ The literate script is structured as seven sections. Each section is one or more
    normal $\hat{\boldsymbol{z}}$, stroke $\hat{\boldsymbol{x}}$). Note the wall
    clearance constraint on `filament_length` / `num_blobs`.
 2. **The calibration run.** k-type $\dot{\psi} = \omega$, `domain =
-   HalfSpace()`, one period `t_end = 2π/ω`, `fields = (:blob_positions,
-   :phase_state, :generalised_forces)`. Output to
-   `data/examples/tuning/calibration/`.
+   HalfSpace()`, one period `t_end = 2π/ω`; the run file records, among the
+   rest, the blob positions, the phase state and the generalised forces. Output
+   to `data/examples/tuning/calibration/`.
 3. **Extracting the driving force over the phase.**
-   `extract_prescriptions(sim_h5, 1, params; axes = (PhaseStateAxis{1}(),))`
-   then `load_prescriptions`, yielding an
-   `NTuple{1, PrescribedGeneralisedForce}` backed by a periodic phase source.
+   `extract_prescriptions(run_directory, 1, params; axes = (PhaseStateAxis{1}(),))`
+   returns the path of the prescriptions file it writes; `load_prescriptions`
+   then yields an `NTuple{1, PrescribedGeneralisedForce}` backed by a periodic
+   phase source.
 4. **The forcing over the phase.** A Makie plot of the recovered $Q(\psi)$ on a
    fine phase grid, overlaid with the calibration samples. Saved to
    `figures/driving_force.png`. This figure is the *tuning output*.
@@ -145,7 +146,8 @@ The tutorial exercises only public exports from
 - Builder + driver: `PhysicsConfig`, `SolverConfig`, `TimeConfig`, `IOConfig`,
   `Simulation`, `run!`.
 - Integrator: `ExplicitEulerIntegrator`.
-- I/O helpers: `extract_prescriptions`, `load_prescriptions`.
+- I/O helpers: `extract_prescriptions`, `load_prescriptions`, `blob_series`;
+  everything else is read from the run file's documented layout with HDF5.jl.
 
 If a future revision needs a name not on this list, that name must be exported
 first (separate pass), not introduced unannounced by the tutorial.

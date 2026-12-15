@@ -95,15 +95,15 @@ not call the production kernel to build its own reference.
 2. **Constructing the dumbbells** — parameters, initial stretch/compression,
    off-axis directions; note the all-u-type zero default (passive body).
 3. **Building and running the simulation** — `PhysicsConfig` /
-   `SolverConfig` / `TimeConfig` / `IOConfig` with
-   `fields = (:phase_state, :blob_positions)`; `run!`; ParaView pointer
-   (`simulation.vtkhdf`, Glyph filter — see
+   `SolverConfig` / `TimeConfig` / `IOConfig` with `stride = 2`; `run!`;
+   ParaView pointer (`simulation.vtkhdf`, Point Gaussian at radius 1 — see
    [`data-handling/io.md`](../data-handling/io.md) §Viewing in ParaView).
-4. **Reading the phase-state series** — the flat `(Σ phase_state_count,
-   n_frames)` layout; per-body row blocks (A: rows 1–8, B: rows 9–16;
-   `l` at rows 8 and 16 per
-   [`bodies/bead_spring_dumbbell.md`](../bodies/bead_spring_dumbbell.md)
-   §Phase State Packing).
+4. **Reading the spring lengths** — each dumbbell is its own group,
+   `bodies/body_1` and `bodies/body_2`, whose `phase_state` is
+   `(state rows, members, frames)`; the spring length is the row named
+   `length` in the group's `phase_state_names`
+   ([`bodies/bead_spring_dumbbell.md`](../bodies/bead_spring_dumbbell.md)
+   §Phase State Packing), found by name rather than by position.
 5. **Isolated-dumbbell reference** — Euler-integrate the §7 ODE on the
    simulation's time grid.
 6. **Relaxation figure** — $l(t)$ for both dumbbells with dashed same-colour

@@ -28,7 +28,7 @@ A tutorial is a triple:
    Heavy tutorial-only deps stay out of the top-level `Project.toml`'s
    `[extras]` / `[targets.test]`.
 3. A produced-data tree `data/examples/<name>/<simulation>/...` holding
-   every artefact the tutorial generates: the `simulation.vtkhdf` store,
+   every artefact the tutorial generates: the `simulation.vtkhdf` run file,
    `metadata.toml`, `summary.toml`, prescription records, and figures.
 
 Source lives under `examples/`; produced data lives under `data/`.

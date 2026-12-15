@@ -130,7 +130,7 @@ recorded here but not run.
 ```
 examples/emergent_cilia/
 ├── README.md              # short overview + run instructions
-├── Project.toml           # dev Multiblob + Literate + CairoMakie + StaticArrays
+├── Project.toml           # dev Multiblob + HDF5 + Literate + CairoMakie + StaticArrays
 └── emergent_cilia.jl      # Literate.jl source
 ```
 
@@ -160,22 +160,23 @@ data/examples/emergent_cilia/
 Nothing under `data/` is committed except the figures — `.gitignore` excludes
 `*.vtkhdf` and `*.h5` ([`README.md`](README.md) §Regeneration policy).
 
-`initial_phase` is **not** part of `body_parameters`, so `metadata.toml` does not
-record the per-cilium initial phases. They are recoverable from frame 1 of
-`/multiblob/phase_state`, which is why `:phase_state` is recorded.
+`initial_phase` is **not** part of `body_parameters`, so the run's parameters do
+not record the per-cilium initial phases. They are frame 1 of each cilium's
+`phase_state`, which the run file always records.
 
 ### Output configuration
 
-Both emergent runs record
-`(:blob_positions, :blob_phase, :phase_state)` at `stride = 4`, giving
-$901$ frames over $60$ periods — $15$ frames per beat, smooth enough for video,
-and a store comfortably under 1 MB. `:blob_velocities`, `:blob_forces` and
-`:generalised_forces` are not recorded: neither figure nor the video needs them,
-and they would roughly triple the store. `export_hdf5` is not called.
-
-`:blob_phase` ([`data-handling/io.md`](../data-handling/io.md) §Colouring) is
-what makes the video legible — each blob carries its own cilium's wrapped phase,
-so coordination is the moment the three colours stop differing.
+Both emergent runs write at `stride = 4`, giving $901$ frames over $60$ periods
+— $15$ frames per beat, smooth enough for video, in a run file of about a
+megabyte — and leave out the phase
+velocities, generalised forces, blob velocities and blob forces
+(`IOConfig(exclude = ...)`): neither figure nor the video needs them, and they
+would roughly triple the run file. What remains is the phase state, the blob
+positions, and the `phase` colouring array
+([`data-handling/io.md`](../data-handling/io.md) §Colouring), which the run file
+adds because a cilium's `phase` is a circle variable. It is what makes the video
+legible — each blob carries its own cilium's wrapped phase, so coordination is
+the moment the three colours stop differing.
 
 ## Tutorial Outline
 
@@ -200,33 +201,32 @@ Cilium, fulford_blake_beat, body_parameters,
 PrescribedPhaseVelocity, PrescribedGeneralisedForce, ConstantSource,
 PhaseStateAxis, extract_prescriptions, load_prescriptions,
 PhysicsConfig, SolverConfig, TimeConfig, IOConfig, HalfSpace,
-ExplicitEulerIntegrator, Simulation, run!,
-SimulationRun, read_time, read_phase_state, read_blob_field
+ExplicitEulerIntegrator, Simulation, run!, blob_series
 ```
 
-If a future revision needs a name not on this list, that name must be exported
+and reads everything else from the run file's documented layout with HDF5.jl. If
+a future revision needs a name not on this list, that name must be exported
 first, in a separate pass.
 
 ## Viewing in ParaView
 
-The wall has **no geometry in the store**. `HalfSpace()` is a domain selector;
-the no-slip plane enters through the RPB image system and is never discretised,
-so there is nothing to write. It is added in ParaView as a `Plane` source. The
-tutorial prints the run's actual $x$ and $y$ extrema so the reader can size it,
-and the README quotes concrete values from a real run.
+The wall has **no geometry in the run file**. `HalfSpace()` is a domain
+selector; the no-slip plane enters through the RPB image system and is never
+discretised, so there is nothing to write. It is added in ParaView as a `Plane`
+source. The tutorial prints the run's actual $x$ and $y$ extrema so the reader
+can size it, and the README quotes concrete values from a real run.
 
 The recipe, in full:
 
 1. Open `emergent_splay/simulation.vtkhdf`.
-2. **Glyph** filter: `Glyph Type = Sphere`, `Radius = 1`,
-   `Scale Array = No scale array`, `Scale Factor = 1`. All four are non-default
-   and all four matter ([`data-handling/io.md`](../data-handling/io.md)
-   §Rendering blobs at their true radius).
-3. Colour by `blob_phase` with a **cyclic** colourmap, range rescaled to
+2. Representation **Point Gaussian**, `Gaussian Radius = 1`,
+   `Shader Preset = Sphere`: the blobs at their true radius
+   ([`data-handling/io.md`](../data-handling/io.md) §Blobs at their true radius).
+3. Colour by `phase` with a **cyclic** colourmap, range rescaled to
    $[0, 2\pi]$. A sequential map puts a false discontinuity at the wrap.
 4. `Sources → Plane` at $z = 0$ spanning the printed extrema, Surface
    representation, grey, opacity $\approx 0.4$.
-5. Optional: `Threshold` on `body_id` to isolate one cilium.
+5. Optional: `Threshold` on `body_index` to isolate one cilium.
 
 ParaView on Windows cannot open an HDF5 file over a WSL path — it fails at
 `REQUEST_DATA_OBJECT`, which looks exactly like a malformed file. Copy the run
@@ -252,11 +252,12 @@ directory to the Windows filesystem first
    the band marked, over a shared axis. `phase_plane.png` shows both
    trajectories converging on the same region of the
    $(\Delta\psi_{21}, \Delta\psi_{31})$ plane.
-7. Each emergent `simulation.vtkhdf` carries a `blob_phase` point array, finite
-   on every blob, valued in $[0, 2\pi)$.
-8. Each emergent `simulation.vtkhdf` is under 1 MB. *Measured:* 936 KB at
-   $901$ frames — the margin is thin, so raising `n_periods` or lowering
-   `stride` requires re-checking this rather than assuming headroom.
+7. Each emergent `simulation.vtkhdf` carries a `phase` point array, finite on
+   every blob, valued in $[0, 2\pi)$.
+8. Each emergent `simulation.vtkhdf` is under 1.2 MB. *Measured:* 1.09 MB at
+   $901$ frames (2026-12-15; 936 KB before the run file gained per-frame
+   diagnostics and step numbers) — the margin is thin, so raising `n_periods` or
+   lowering `stride` requires re-checking this rather than assuming headroom.
 9. The tutorial body contains no `@test` calls. The physics regression is
    [`test/test_emergent_cilia_coupling.jl`](../../test/test_emergent_cilia_coupling.jl).
 

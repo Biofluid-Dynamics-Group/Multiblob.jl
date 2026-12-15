@@ -21,7 +21,7 @@ offsets are simply carried along. Here they are solved for.
 - [`tuning/`](../tuning/) — the single-cilium calibration → emergent loop this
   builds on.
 - [`specs/data-handling/io.md`](../../specs/data-handling/io.md) §Colouring —
-  the `blob_phase` point array.
+  the `phase` point array.
 
 ## Running
 
@@ -57,19 +57,18 @@ the neighbours, which survives time-step refinement.
 Open `emergent_splay/simulation.vtkhdf`. The whole time series is in that one
 file.
 
-- **Blobs at their true size.** `Glyph` with `Glyph Type = Sphere`,
-  `Radius = 1`, `Scale Array = No scale array`, `Scale Factor = 1`. All four
-  are non-default and all four matter — ParaView's sphere source defaults to
-  radius `0.5` and picks a Scale Factor from the data bounds.
-- **Colour by phase.** Colour by `blob_phase`, rescaled to `[0, 2π]`, with a
+- **Blobs at their true size.** Representation `Point Gaussian`,
+  `Gaussian Radius = 1`, `Shader Preset = Sphere`.
+- **Colour by phase.** Colour by `phase`, rescaled to `[0, 2π]`, with a
   **cyclic** colourmap (ParaView ships `hsv`; for publication import Crameri's
   `vikO`). A sequential map puts a false discontinuity at the wrap. This is
   what turns the movie into the result: three colours drifting apart and
   together early on, then holding a fixed stagger.
-- **Mask by cilium.** `Threshold` on `body_id`, lower and upper both set to the
-  cilium you want (`1`–`3`, in the order they were passed to `PhysicsConfig`).
+- **Mask by cilium.** `Threshold` on `body_index`, lower and upper both set to
+  the cilium you want (`1`–`3`, in the order they were passed to
+  `PhysicsConfig`).
 
-The wall has **no geometry in the store**: `HalfSpace()` is a domain selector,
+The wall has **no geometry in the run file**: `HalfSpace()` is a domain selector,
 and the no-slip plane enters through the RPB image system without ever being
 discretised. Add it by hand as `Sources → Plane`, Surface representation, grey,
 opacity around `0.4`. The tutorial prints extents sized to the run; from the
@@ -81,9 +80,9 @@ reference run they are
 | Point1 | `(18.9, -5.0, 0.0)` |
 | Point2 | `(-15.6, 25.0, 0.0)` |
 
-If ParaView fails to open the file with a `REQUEST_DATA_OBJECT` error, the run
-is on a network or WSL path: copy it to a local disk first. That error is HDF5
-file locking, not a malformed file.
+ParaView on Windows cannot open an HDF5 file on a WSL path; it fails with a
+`REQUEST_DATA_OBJECT` error that looks like a malformed file. Copy the run
+directory to a Windows disk first.
 
 ## Specification
 

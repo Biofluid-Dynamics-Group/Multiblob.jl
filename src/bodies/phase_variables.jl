@@ -96,6 +96,29 @@ struct PhaseVariable{S<:AbstractPhaseSpace}
     space::S
 end
 
+"""
+    _check_phase_variable_names(body_type, variables) -> Nothing
+
+Throw `ArgumentError` unless every name is non-empty ASCII without `/` and no
+two are equal — specs/bodies/phase_variables.md §Declaration. The run file uses
+the names as HDF5 group names, so the writer checks them when it is built.
+"""
+function _check_phase_variable_names(body_type::AbstractString, variables::Tuple)
+    names = String[variable.name for variable in variables]
+    for name in names
+        if isempty(name) || !isascii(name) || occursin('/', name)
+            throw(ArgumentError(
+                "$body_type declares a phase variable named $(repr(name)); a name " *
+                "must be non-empty ASCII without '/'.",
+            ))
+        end
+    end
+    allunique(names) || throw(ArgumentError(
+        "$body_type declares two phase variables with the same name: $(names).",
+    ))
+    return nothing
+end
+
 _component_count(variable::PhaseVariable) = length(component_labels(variable.space))
 _dof_count(variable::PhaseVariable) = length(dof_labels(variable.space))
 

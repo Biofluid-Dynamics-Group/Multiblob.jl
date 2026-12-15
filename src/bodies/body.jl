@@ -177,3 +177,15 @@ function unpack_phase_state! end
 Update body state using local phase velocity and timestep `dt`.
 """
 function update_state! end
+
+"""
+    body_groups(bodies::Tuple) -> Vector{Pair{String, Vector{Int}}}
+
+A group table for which bodies share body-series arrays in the run file, as
+`group name => member bodies` entries in which every body appears exactly once
+— specs/data-handling/io.md §Bodies and groups. Without composite bodies every
+body is its own group, named `body_<i>` after its position in `bodies`. The
+composite model will supply its own table, with names such as
+`ciliate_1/cilia`, and the run file's layout will not change.
+"""
+body_groups(bodies::Tuple) = ["body_$(index)" => [index] for index in eachindex(bodies)]

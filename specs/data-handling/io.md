@@ -145,10 +145,11 @@ as $(T, M, n)$.
 ### Frames and time
 
 A frame is written at the start of a run (step 0), every `stride` steps, and at
-the end of `run!` when the last step was not on the stride. `time` and `step`
-hold one entry per frame, and the number of frames is `length(time)`. After a
-kill, other datasets can hold one batch more than `time` (§Crash Safety);
-readers use `length(time)`.
+the end of `run!` when the last step was not on the stride. A run that fails
+keeps the frames it has and gains no final frame, since its state may be part
+way through a step. `time` and `step` hold one entry per frame, and the number
+of frames is `length(time)`. After a kill, other datasets can hold one batch
+more than `time` (§Crash Safety); readers use `length(time)`.
 
 ### Bodies and groups
 
@@ -158,8 +159,11 @@ column per member, so its members must have the same body type and the same
 phase variables; the writer checks this when it is built.
 
 The writer does not decide the groups. It takes a **group table** from the body
-model — a list of (group name, member bodies) entries in which every body
-appears exactly once:
+model, `body_groups(bodies) -> Vector{Pair{String, Vector{Int}}}` — a list of
+`group name => member bodies` entries in which every body appears exactly once.
+The writer checks the table, and that the phase-variable names can name HDF5
+groups ([phase_variables.md](../bodies/phase_variables.md) §Declaration), before
+anything touches disk.
 
 - **Today**, without composite bodies, every body is its own group, named
   `body_1`, `body_2`, … in PhysicsConfig order.
@@ -256,15 +260,18 @@ $\mathbf{\Lambda}$.
 
 A blob frame is written at the start of a run, every `blob_stride` steps, and
 at the end of `run!`. Leaving out `:blob_positions` removes the ParaView part,
-since there are no points to draw; any remaining blob fields are then ordinary
-datasets under `/blobs`, with the same names and shapes.
+since there are no points to draw, and with it the colouring arrays; any
+remaining blob fields are then ordinary datasets under `/blobs`, with the same
+names and shapes. With no blob field at all, there are no blob frames and
+`/blobs/time` stays empty.
 
 ### Settings: run, physics, numerics, output
 
 - `run/` — `@name`; `@run_id`, a random UUID identifying the run;
-  `@status` (`"running"`, then `"completed"` or `"failed: <error>"` — a killed
-  run stays `"running"`); `@created` and `@finished` (UTC, ISO 8601); `@script`,
-  the file name of the Julia script, without its directory.
+  `@status` (`"running"`, then `"completed"` or `"failed: <error>"`, the first
+  line of the error's message — a killed run stays `"running"`); `@created` and
+  `@finished` (UTC, ISO 8601; `@finished` is empty until a launch ends);
+  `@script`, the file name of the Julia script, without its directory.
 - `run/launches/` — one entry per launch, in datasets of equal length:
   `started_at`, `first_frame`, `t_end`, `status`, `julia_version`,
   `multiblob_version`.
@@ -286,15 +293,23 @@ parses natively. The writer stores what they report as attributes, so a
 user-supplied domain, mobility, solver or preconditioner is recorded without
 changing the writer. A component that does not implement the function is
 recorded by its type name, as its `"name"` or `"method"`. Each component's spec
-lists what it reports.
+lists what it reports. When the deprecated `mobility` keyword of
+`PhysicsConfig` chose the mobility, there is no domain, and `physics/domain/`
+records `@name = "unspecified"`.
+
+The settings are written when the writer is built, and copied into
+`metadata.toml` from the same values, with each body's group, type and
+parameters added for reading by eye.
 
 ### Diagnostics
 
 `diagnostics/` holds, per frame, values over the steps since the previous frame:
 `steps`, `solver_iterations` (sum), `solver_residual_max`, `mobility_seconds`,
 `step_seconds` and `write_seconds` (sums). At the first frame the window is
-empty and every value is zero. `write_seconds` is the time spent in the writer,
-so the cost of output is measured in every run.
+empty and every value is zero. A solve that made no iteration reports no
+residual and leaves the maximum unchanged. `write_seconds` is the time spent in
+the writer, so the cost of output is measured in every run; time spent writing
+a frame counts towards the next one.
 
 ### Data stays independent of code
 
@@ -371,13 +386,19 @@ with two adds two. The choice of which to colour by is made in ParaView's
 
 ### Batches
 
-`write_frame!` copies a frame into buffers prepared when the writer is built:
-no memory is allocated per frame, and this copy is where a future GPU run moves
-data to the CPU. A batch is written to the file
+After each step, `on_step!(writer, sim, metrics)` adds the step to the
+diagnostics and, on the stride, copies a frame (and on the blob stride a blob
+frame) into buffers prepared when the writer is built: no memory is allocated
+per frame, and this copy is where a future GPU run moves data to the CPU. A
+batch is written to the file
 
-- when its buffers are full (they hold up to 1 MiB of frames, at least one),
-- when its oldest frame is at least 1 s old, or
-- when the writer closes.
+- when its buffers are full (the frame buffers and the blob-frame buffers each
+  hold up to 1 MiB, at least one frame),
+- when its oldest frame is at least 1 s old, checked after every step, or
+- on `flush(writer)` and `close(writer)`.
+
+`run!` also writes the batch at once when a launch starts, so the launch and its
+first frame are on disk before the first step.
 
 Writing a batch appends the data first, then `time`, `step`, the ParaView index
 and `NSteps`, and then flushes the file.
@@ -426,8 +447,8 @@ this value, against 2.46× at 512 KB for small runs.
 
 - No dataset or group is created after the writer is built; writing only
   extends and assigns.
-- `write_frame!` allocates nothing; a batch write allocates only the handles
-  `HDF5.jl` creates for each append.
+- Taking a frame allocates nothing; a batch write allocates only the handles
+  `HDF5.jl` creates for each append (about 700 bytes each).
 - The set of written datasets is fixed when the writer is built, so the frame
   copy dispatches statically.
 - Timing lives on the writer, not on the solver workspace.
@@ -455,7 +476,9 @@ t, ψ = h5open("simulation.vtkhdf") do f
 end
 ```
 
-`h5py` returns string datasets as bytes; `.asstr()[...]` gives `str`.
+`h5py` returns string datasets as bytes; `.asstr()[...]` gives `str`. It
+returns a single string attribute (such as `run/@status`) as bytes too, and
+`.decode()` gives `str`.
 
 ### Julia layer
 

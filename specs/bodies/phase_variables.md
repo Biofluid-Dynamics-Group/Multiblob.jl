@@ -79,7 +79,9 @@ in its own fields (a cilium's `phase` is a number), as before.
 
 Rules:
 
-- Names are ASCII, unique within a body, and contain no `/`.
+- Names are non-empty ASCII, unique within a body, and contain no `/`: the run
+  file uses them as HDF5 group names, and its writer checks them when it is
+  built.
 - A circle's period is positive.
 - The declaration is fixed for a body's lifetime and costs nothing to build
   (string literals, immutable values), so derived views fold to constants.

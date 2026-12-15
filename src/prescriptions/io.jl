@@ -278,13 +278,13 @@ end
         axes = (TimeAxis(),),
         output_path = nothing,
         n_samples = nothing,
-    ) -> Nothing
+    ) -> String
 
-Read body `body_index`'s recorded generalised forces from the run in
-`run_directory` and write a fresh `prescriptions.h5`
-populated with `PrescribedGeneralisedForce(TabulatedSource(...))` entries
-flagged `original = "measured"` — specs/data-handling/prescriptions.md
-§Reaction-Force Recovery.
+Read body `body_index`'s recorded generalised forces from the run file in
+`run_directory` and write a fresh prescriptions file populated with
+`PrescribedGeneralisedForce(TabulatedSource(...))` entries flagged
+`original = "measured"`; return its path — specs/data-handling/prescriptions.md
+§Reaction-Force Recovery. Only frames on the run's stride are used.
 
 Every DOF is emitted as `PrescribedGeneralisedForce`, regardless of how
 it was partitioned during the calibration run: k-type rows carry the
@@ -346,20 +346,11 @@ function _extract_prescriptions_time(
     output_path::Union{Nothing, AbstractString},
     n_samples::Union{Nothing, Int},
 )
-    # The store records each body's identity and its row block, so the body's
-    # Q rows are read directly instead of reconstructed by summing prior
-    # bodies' DOF counts out of the prescription sidecars —
-    # specs/data-handling/io.md §Per-body index map.
-    body_type, phase_dof_count_i, recorded_times, body_rows =
-        SimulationRun(run_directory) do run
-            record = _extraction_record(run, body_index, body_parameters_dict)
-            (
-                record.kind,
-                length(record.generalised_force_rows),
-                read_time(run),
-                read_generalised_forces(run; body = body_index),
-            )
-        end
+    recorded = _recorded_body(run_directory, body_index, body_parameters_dict)
+    body_type = recorded.body_type
+    recorded_times = recorded.time
+    body_rows = recorded.generalised_forces
+    phase_dof_count_i = size(body_rows, 1)
 
     n_recorded = length(recorded_times)
     output_count = n_samples === nothing ? n_recorded : n_samples
@@ -412,7 +403,7 @@ function _extract_prescriptions_time(
         prescription_axis_count = 0,
         original = "measured",
     )
-    return nothing
+    return final_output
 end
 
 # Phase-axis recovery: build a periodic Q(ψ) from the recorded phase state
@@ -432,20 +423,14 @@ function _extract_prescriptions_phase(
         "phase axis; got n_samples = $n_samples.",
     ))
 
-    body_type, phase_dof_count_i, phase_state_count_i, recorded_phase, body_rows =
-        SimulationRun(run_directory) do run
-            record = _extraction_record(run, body_index, body_parameters_dict)
-            # The single-phase body exposes the first row of its phase-state
-            # block as its 2π-periodic phase axis.
-            phase_rows = read_phase_state(run; body = body_index)
-            (
-                record.kind,
-                length(record.generalised_force_rows),
-                length(record.phase_state_rows),
-                phase_rows[1, :],
-                read_generalised_forces(run; body = body_index),
-            )
-        end
+    recorded = _recorded_body(run_directory, body_index, body_parameters_dict)
+    body_type = recorded.body_type
+    body_rows = recorded.generalised_forces
+    phase_dof_count_i = size(body_rows, 1)
+    phase_state_count_i = size(recorded.phase_state, 1)
+    # The single-phase body exposes the first row of its phase state as its
+    # 2π-periodic phase axis.
+    recorded_phase = recorded.phase_state[1, :]
 
     issorted(recorded_phase) || throw(ArgumentError(
         "extract_prescriptions: recorded phase is not monotonic; the phase-axis " *
@@ -489,27 +474,58 @@ function _extract_prescriptions_phase(
         phase_state_count = phase_state_count_i,
         original = "measured",
     )
-    return nothing
+    return final_output
 end
 
 """
-    _extraction_record(run, body_index, body_parameters_dict) -> BodyRecord
+    _recorded_body(run_directory, body_index, body_parameters_dict) -> NamedTuple
 
-Look up a body's record in the run's index map and check the caller's body
-parameters against the ones the run was produced with, so a recovered `Q` can
-never be attached to a body it was not measured on.
+Read what extraction needs of body `body_index` from the run file: its type, and
+the `time`, `phase_state` and `generalised_forces` of the frames on the stride.
+The body's group and member come from `/bodies/body_group` and
+`/bodies/body_member`. Its recorded parameters must equal
+`body_parameters_dict`, so a recovered `Q` is never attached to a body it was not
+measured on. Frames off the stride — the final frame `run!` writes at `t_end` —
+are dropped, so the samples stay uniform —
+specs/data-handling/prescriptions.md §Reaction-Force Recovery.
 """
-function _extraction_record(
-    run::SimulationRun, body_index::Int, body_parameters_dict::AbstractDict,
+function _recorded_body(
+    run_directory::AbstractString, body_index::Int, body_parameters_dict::AbstractDict,
 )
-    records = body_records(run)
-    checkbounds(Bool, records, body_index) || throw(ArgumentError(
-        "extract_prescriptions: run has $(length(records)) bodies; " *
-        "asked for body $(body_index).",
+    run_file = joinpath(run_directory, "simulation.vtkhdf")
+    isfile(run_file) || throw(ArgumentError(
+        "extract_prescriptions: no run file in $(run_directory).",
     ))
-    record = records[body_index]
-    _verify_body_parameters(record.parameters, body_parameters_dict)
-    return record
+    return HDF5.h5open(run_file, "r") do file
+        bodies = file["bodies"]
+        group_names = read(bodies["body_group"])
+        checkbounds(Bool, group_names, body_index) || throw(ArgumentError(
+            "extract_prescriptions: run has $(length(group_names)) bodies; " *
+            "asked for body $(body_index).",
+        ))
+        group = bodies[group_names[body_index]]
+        member = read(bodies["body_member"])[body_index]
+        _verify_body_parameters(
+            _member_parameters(group["parameters"], member), body_parameters_dict,
+        )
+        haskey(group, "generalised_forces") || throw(ArgumentError(
+            "extract_prescriptions: the run left out its generalised forces " *
+            "(IOConfig exclude); there is nothing to extract.",
+        ))
+        # Datasets can hold a batch more than `time` after a kill; `time` says
+        # how many frames there are — specs/data-handling/io.md §Frames and time.
+        n_frames = length(file["time"])
+        stride = read(HDF5.attributes(file["output"])["stride"])
+        kept = findall(step -> step % stride == 0, file["step"][1:n_frames])
+        member_rows(name) =
+            dropdims(group[name][:, member:member, 1:n_frames]; dims = 2)[:, kept]
+        (
+            body_type = read(HDF5.attributes(group)["body_type"]),
+            time = file["time"][1:n_frames][kept],
+            phase_state = member_rows("phase_state"),
+            generalised_forces = member_rows("generalised_forces"),
+        )
+    end
 end
 
 function _read_source(group::HDF5.Group)

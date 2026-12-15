@@ -119,7 +119,8 @@ function Simulation(
     # so a rejected configuration leaves nothing on disk. The inner constructor
     # repeats the check for the positional path; it is idempotent and O(N).
     _validate_initial_blob_positions!(workspace, physics.mobility)
-    writer = io_config === nothing ? nothing : SimulationWriter(io_config, workspace)
+    writer = io_config === nothing ? nothing :
+        SimulationWriter(io_config, physics, solver, time_config, workspace)
     logger = if log
         StepLogger{T}(
             integrator_name = string(typeof(time_config.integrator).name.name),

@@ -63,11 +63,11 @@ function run!(
     _solve_saddle!(sim, sim.time[]; gmres_kwargs...)
 
     if sim.io !== nothing
-        write_metadata!(sim.io, sim, dt, t_target, gmres_kwargs)
         _save_run_start_prescriptions(sim, dt, t_target)
-        write_frame!(sim.io, sim.time[])
+        _start_launch!(sim.io, sim, t_target)
     end
 
+    failure = nothing
     try
         while sim.time[] < t_target - dt / 2
             advance_timestep!(sim, dt; gmres_kwargs...)
@@ -89,6 +89,9 @@ function run!(
                 ProgressMeter.next!(progress)
             end
         end
+    catch exception
+        failure = exception
+        rethrow()
     finally
         if progress !== nothing
             ProgressMeter.finish!(progress)
@@ -101,7 +104,11 @@ function run!(
             end
             close(sim.logger)
         end
-        sim.io !== nothing && close(sim.io)
+        if sim.io !== nothing
+            # The final frame, or the failure, and the run's status.
+            _finish_launch!(sim.io, sim, failure)
+            close(sim.io)
+        end
     end
     return nothing
 end

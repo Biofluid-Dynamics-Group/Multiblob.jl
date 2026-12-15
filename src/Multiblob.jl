@@ -8,6 +8,7 @@ using HDF5
 using ProgressMeter
 using Dates
 using TOML
+using UUIDs
 using Interpolations
 
 include("utils/orientation.jl")
@@ -15,9 +16,6 @@ include("utils/array_layout.jl")
 include("bodies/body.jl")
 include("bodies/phase_variables.jl")
 include("prescriptions/prescription.jl")
-# The reader is self-contained (HDF5 + TOML only) and is included before
-# `prescriptions/io.jl`, which annotates against `SimulationRun`.
-include("io/reader.jl")
 include("prescriptions/io.jl")
 include("bodies/rigid_body.jl")
 include("bodies/rigid_sphere.jl")
@@ -31,8 +29,6 @@ include("mobility/rpy_mobility.jl")
 include("mobility/rpb_mobility.jl")
 include("io/io_config.jl")
 include("solver/system_workspace.jl")
-include("io/simulation_writer.jl")
-include("io/export_hdf5.jl")
 include("solver/saddle_point_system.jl")
 include("solver/step_logger.jl")
 include("time/explicit_euler.jl")
@@ -40,8 +36,13 @@ include("time/adams_bashforth_2.jl")
 include("interface/physics_config.jl")
 include("interface/solver_config.jl")
 include("interface/time_config.jl")
-include("solver/simulation.jl")
+# The writer records the configuration, so it follows the configuration types.
+include("io/buffered_dataset.jl")
+include("io/body_groups.jl")
+include("io/vtkhdf.jl")
 include("io/metadata.jl")
+include("io/simulation_writer.jl")
+include("solver/simulation.jl")
 include("solver/advance_timestep.jl")
 include("solver/run.jl")
 
@@ -72,16 +73,6 @@ export Orientation,
     SaddlePointSystem,
     IOConfig,
     SimulationWriter,
-    SimulationRun,
-    BodyRecord,
-    body_records,
-    read_time,
-    read_blob_field,
-    read_phase_state,
-    read_phase_velocities,
-    read_generalised_forces,
-    export_hdf5,
-    write_frame!,
     on_step!,
     StepRecord,
     StepLogger,

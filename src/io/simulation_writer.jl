@@ -1,614 +1,471 @@
+const _RUN_FILE_NAME = "simulation.vtkhdf"
+
+# A batch is written when its buffers are full, which they are at about this many
+# bytes of frames (at least one frame), or when its oldest frame is this old —
+# specs/data-handling/io.md §Batches.
+const _BATCH_BYTES = 1024 * 1024
+const _BATCH_AGE_NS = 1_000_000_000
+
 """
-    SimulationWriter{T,N,WS,BK,PF,FF}
+    DiagnosticSeries
 
-Runtime resource writing a simulation to a VTKHDF store —
-specs/data-handling/io.md.
-
-Holds the open `HDF5.File`, one handle per dataset it appends to, the
-run-directory path, frame and step counters, and a back-reference to the
-workspace whose flat global arrays are the source of every field. Constructed
-from an `IOConfig` and a `SystemWorkspace`; the file is opened during
-construction and must be closed explicitly via `close(writer)` (`run!` wraps
-that in a `try/finally`).
-
-Every dataset is created once, at construction. `write_frame!` only extends and
-assigns — there is no per-frame file, group, or dataset creation.
-
-Type parameters: `T` is the workspace element type; `N` the number of selected
-fields (from `IOConfig{N}`); `WS` the concrete workspace type; `BK` the VTKHDF
-bookkeeping bundle (`Nothing` when no point cloud is stored); `PF` and `FF` the
-concretely-typed tuples of per-frame field writers, so the per-frame walk is
-statically dispatched rather than a chain of runtime `!== nothing` branches.
+The datasets of `/diagnostics`: per frame, over the steps since the previous
+frame — specs/data-handling/io.md §Diagnostics.
 """
-
-# The four PolyData cell categories, in the order VTKHDF fixes them. All four
-# groups are mandatory even when empty, and `NTopologies = 4` sizes the
-# `CellOffsets` / `ConnectivityIdOffsets` tables —
-# specs/data-handling/io.md §Schema.
-const _VTKHDF_TOPOLOGIES = ("Vertices", "Lines", "Polygons", "Strips")
-
-# Per-chunk byte target for appended datasets. Two constraints, both measured
-# by benchmark/io_write.jl:
-#
-#   * it must stay within libhdf5's raw-data chunk cache (1 MB by default),
-#     since a single frame is a *partial* write of a multi-frame chunk and is
-#     serviced through the cache until the chunk fills; and
-#   * HDF5 allocates whole chunks, so an over-deep chunk wastes file space on
-#     any run shorter than one chunk. At 512 KB a short small-body run paid
-#     2.46× its payload in file size; at 64 KB that falls to 1.33×, and to
-#     1.01× at multi-cilium scale, with no measurable time cost either way.
-#
-# specs/data-handling/io.md §Chunking.
-const _CHUNK_BYTES_TARGET = 64 * 1024
-
-# Chunk depth for the two 1-D datasets appended one scalar per frame.
-const _SCALAR_CHUNK_FRAMES = 256
-
-function _chunk_frames(frame_size::Int, ::Type{E}) where {E}
-    frame_bytes = frame_size * sizeof(E)
-    return clamp(_CHUNK_BYTES_TARGET ÷ max(frame_bytes, 1), 1, 1024)
+struct DiagnosticSeries
+    steps::BufferedDataset{Int64,0}
+    solver_iterations::BufferedDataset{Int64,0}
+    solver_residual_max::BufferedDataset{Float64,0}
+    mobility_seconds::BufferedDataset{Float64,0}
+    step_seconds::BufferedDataset{Float64,0}
+    write_seconds::BufferedDataset{Float64,0}
 end
 
-"""
-    _create_appendable(parent, name, E, frame_shape, chunk_frames) -> HDF5.Dataset
-
-Create a chunked dataset holding zero frames, extendable along its last
-dimension. `frame_shape` is the shape of one frame's block; `()` gives a 1-D
-dataset of one scalar per frame.
-"""
-function _create_appendable(
-    parent, name::AbstractString, ::Type{E}, frame_shape::Tuple, chunk_frames::Int,
-) where {E}
-    return HDF5.create_dataset(
-        parent, name, HDF5.datatype(E),
-        HDF5.dataspace((frame_shape..., 0), max_dims = (frame_shape..., -1));
-        chunk = (frame_shape..., chunk_frames),
+function DiagnosticSeries(parent, capacity::Int)
+    series(name, E) = BufferedDataset(parent, name, E, (), 1, capacity)
+    return DiagnosticSeries(
+        series("steps", Int64), series("solver_iterations", Int64),
+        series("solver_residual_max", Float64), series("mobility_seconds", Float64),
+        series("step_seconds", Float64), series("write_seconds", Float64),
     )
 end
 
-"""
-    _write_ascii_attribute!(parent, name, value) -> Nothing
+"The steps since the last frame, summed (the residual: its maximum)."
+mutable struct StepWindow
+    steps::Int
+    solver_iterations::Int
+    solver_residual_max::Float64
+    mobility_seconds::Float64
+    step_seconds::Float64
+    write_seconds::Float64
+end
 
-Write a fixed-length ASCII string attribute.
+StepWindow() = StepWindow(0, 0, 0.0, 0.0, 0.0, 0.0)
 
-VTKHDF's `Type` attribute is an ASCII string, and the reference writer emits it
-as a fixed-length ASCII dtype rather than an HDF5 variable-length string.
-`HDF5.jl`'s default `String` attribute is variable-length, so build the type
-explicitly.
-"""
-function _write_ascii_attribute!(parent, name::AbstractString, value::AbstractString)
-    dtype = HDF5.Datatype(HDF5.API.h5t_copy(HDF5.API.H5T_C_S1))
-    HDF5.API.h5t_set_size(dtype, length(value))
-    HDF5.API.h5t_set_cset(dtype, HDF5.API.H5T_CSET_ASCII)
-    dataspace = HDF5.Dataspace(HDF5.API.h5s_create(HDF5.API.H5S_SCALAR))
-    attribute = HDF5.create_attribute(parent, name, dtype, dataspace)
-    HDF5.API.h5a_write(attribute, dtype, Vector{UInt8}(value))
-    close(attribute)
+function _record_step!(window::StepWindow, metrics)
+    window.steps += 1
+    window.solver_iterations += metrics.gmres_iterations
+    # A step whose solve made no iteration reports a NaN residual; a comparison
+    # with NaN is false, so it leaves the maximum alone.
+    residual = Float64(metrics.gmres_residual)
+    residual > window.solver_residual_max && (window.solver_residual_max = residual)
+    window.mobility_seconds += metrics.mobility_wall_clock_seconds
+    window.step_seconds += metrics.total_wall_clock_seconds
+    return nothing
+end
+
+function _capture!(diagnostics::DiagnosticSeries, window::StepWindow, slot::Int)
+    diagnostics.steps.buffer[slot] = window.steps
+    diagnostics.solver_iterations.buffer[slot] = window.solver_iterations
+    diagnostics.solver_residual_max.buffer[slot] = window.solver_residual_max
+    diagnostics.mobility_seconds.buffer[slot] = window.mobility_seconds
+    diagnostics.step_seconds.buffer[slot] = window.step_seconds
+    diagnostics.write_seconds.buffer[slot] = window.write_seconds
+    window.steps = 0
+    window.solver_iterations = 0
+    window.solver_residual_max = 0.0
+    window.mobility_seconds = 0.0
+    window.step_seconds = 0.0
+    window.write_seconds = 0.0
+    return nothing
+end
+
+function _write_frames!(diagnostics::DiagnosticSeries, frames_before::Int, n::Int)
+    _write_frames!(diagnostics.steps, frames_before, n)
+    _write_frames!(diagnostics.solver_iterations, frames_before, n)
+    _write_frames!(diagnostics.solver_residual_max, frames_before, n)
+    _write_frames!(diagnostics.mobility_seconds, frames_before, n)
+    _write_frames!(diagnostics.step_seconds, frames_before, n)
+    _write_frames!(diagnostics.write_seconds, frames_before, n)
     return nothing
 end
 
 """
-    StepCount
+    SimulationWriter{T,WS,Index}
 
-One per-frame `Int64` table of the VTKHDF index: a `Steps` offset table or a
-`NumberOf*` count. Every such entry is affine in the frame number —
-`PartOffsets` is `frame - 1`, `PointOffsets` is `(frame - 1) * n_blobs`, the cell
-counts are constant because the topology is static — so a table is its dataset
-plus `constant + slope * (frame - 1)`.
+The open run file of a simulation and everything that writes to it —
+specs/data-handling/io.md. Built once, from the configuration the run file
+records and the workspace whose arrays are the source of every frame; every
+group and dataset is created then, and writing only extends and assigns.
+
+Two series of snapshots are kept. A *frame* — time, step, every group's body
+series and the diagnostics — is taken every `stride` steps; a *blob frame* — the
+blob fields and colouring arrays — every `blob_stride` steps. Both are copied
+into buffers and reach the file in batches: when a buffer is full, when the
+oldest buffered frame is a second old (checked every step), and on `flush` and
+`close`. `Index` is `ParaViewIndex`, or `Nothing` when blob positions are left
+out.
 """
-struct StepCount
-    values::HDF5.Dataset
-    constant::Int64
-    slope::Int64
-end
-
-"""
-    VTKHDFBookkeeping
-
-The VTKHDF machinery that is not itself simulation data: the point coordinates,
-the per-frame time values, and the index that tells a reader where each frame
-lives.
-
-The index — `NSteps`, every `Steps` offset table, every `NumberOf*` count — is
-appended **every frame**, after the frame's data, and the file is then flushed.
-A run killed between frames therefore leaves a store that opens and reads up
-to its last complete frame; it never depends on `close` running —
-specs/data-handling/io.md §Crash safety.
-"""
-struct VTKHDFBookkeeping
-    points::HDF5.Dataset
-    step_values::HDF5.Dataset
-    # Every one-entry-per-frame Int64 table of the index.
-    step_counts::Vector{StepCount}
-    # `CellOffsets` and `ConnectivityIdOffsets`: one zero column per frame
-    # (`(NSteps, NTopologies)` on disk), since the topology never changes.
-    topology_offsets::NTuple{2,HDF5.Dataset}
-    zero_column::Vector{Int64}
-    # The `Steps/@NSteps` attribute, rewritten every frame from `n_steps_value`.
-    n_steps::HDF5.Attribute
-    n_steps_value::Base.RefValue{Int64}
-    n_blobs::Int
-end
-
-"""
-    PointFieldWriter{Field}
-
-One per-frame VTKHDF `PointData` array. `Field` is the `IOConfig` field symbol,
-carried in the type so the source array is resolved by dispatch rather than by
-a runtime branch.
-"""
-struct PointFieldWriter{Field}
-    values::HDF5.Dataset
-end
-
-"""
-    FlatFieldWriter{Field}
-
-One per-frame `(d, n_frames)` dataset under `/multiblob`. These are not point
-arrays — they have one row per phase DOF or state scalar, not one per blob.
-"""
-struct FlatFieldWriter{Field}
-    values::HDF5.Dataset
-end
-
-"""
-    ScalarPointFieldWriter{Field, T}
-
-One per-frame VTKHDF `PointData` array holding a single scalar per blob, as
-opposed to `PointFieldWriter`'s 3-vector per blob. The source is not a flat
-global array the workspace already maintains, so the writer owns the scratch
-buffer it scatters into — one allocation at construction, none per frame.
-"""
-struct ScalarPointFieldWriter{Field, T}
-    values::HDF5.Dataset
-    buffer::Vector{T}
-end
-
-@inline _point_source(workspace, ::PointFieldWriter{:blob_velocities}) =
-    workspace.blob_velocities
-@inline _point_source(workspace, ::PointFieldWriter{:blob_forces}) =
-    workspace.blob_forces
-
-"""
-    _fill_blob_phase!(buffer, workspace) -> buffer
-
-Broadcast each body's phase across the blobs it owns.
-
-The value is the body's prescription-axis state — for a `Cilium`, `mod2pi(ψ)`
-(src/bodies/fourier_cilium.jl). Bodies that declare no prescription axis
-(`RigidBody`, `BeadSpringDumbbell`) have no cyclic phase to colour by and get
-`NaN`, which ParaView renders in its NaN colour rather than as a spurious zero.
-
-Reusing `prescription_axis_state_vector` rather than adding a body method
-keeps the render-side array off the `AbstractBody` interface: the declaration
-that a body has a wrapped, bounded phase axis already exists for the
-prescription machinery — specs/data-handling/io.md §Colouring.
-"""
-function _fill_blob_phase!(buffer::Vector{T}, workspace) where {T<:AbstractFloat}
-    for (index, body) in enumerate(workspace.bodies)
-        axis_state = prescription_axis_state_vector(body)
-        value = isempty(axis_state) ? T(NaN) : T(axis_state[1])
-        @views buffer[workspace.body_blob_ranges[index]] .= value
-    end
-    return buffer
-end
-
-mutable struct SimulationWriter{
-    T<:AbstractFloat, N, WS, BK, PF<:Tuple, FF<:Tuple,
-}
-    config::IOConfig{N}
+mutable struct SimulationWriter{T<:AbstractFloat,WS<:SystemWorkspace{T},Index}
     run_directory::String
-    store::HDF5.File
+    file::HDF5.File
     workspace::WS
+    stride::Int
+    blob_stride::Int
 
-    bookkeeping::BK
-    point_fields::PF
-    flat_fields::FF
+    # Frames.
+    time::BufferedDataset{Float64,0}
+    step::BufferedDataset{Int64,0}
+    body_series::Vector{GatheredSeries{T,2}}
+    diagnostics::DiagnosticSeries
+    window::StepWindow
+    # Every body's packed phase state, refreshed before each capture.
+    phase_state::Vector{T}
 
-    # `/multiblob/time`. Mirrors `Steps/Values` so each half of the file is
-    # self-contained; a run without a point cloud still records its times.
-    time_dataset::HDF5.Dataset
+    # Blob frames.
+    blob_time::BufferedDataset{Float64,0}
+    blob_series::Vector{GatheredSeries{T,1}}
+    colouring::Vector{ColouringSeries}
+    paraview_index::Index
 
-    # Preallocated pack buffer for `:phase_state`; empty when not selected.
-    phase_state_buffer::Vector{T}
+    # Batches.
+    frame_capacity::Int
+    blob_frame_capacity::Int
+    frames_buffered::Int
+    frames_written::Int
+    blob_frames_buffered::Int
+    blob_frames_written::Int
+    batch_started_ns::UInt64
+    last_frame_step::Int
+    last_blob_frame_step::Int
 
-    frame_counter::Int
-    step_counter::Int
+    # The run's history: `run/@status`, `run/@finished` and `run/launches`.
+    run_group::HDF5.Group
+    launches::HDF5.Group
 
-    # Accumulated wall clock spent writing, in nanoseconds. Instrumentation
-    # lives on the component being instrumented, not on `SystemWorkspace` —
-    # specs/data-handling/io.md §Performance.
+    # Time spent in the writer. It lives here, on the component being measured,
+    # not on the solver workspace.
     write_wall_clock_ns::UInt64
 end
 
 """
-    SimulationWriter(config::IOConfig, workspace::SystemWorkspace{T}) -> SimulationWriter
+    SimulationWriter(
+        io_config, physics, solver, time_config, workspace;
+        groups = body_groups(workspace.bodies),
+    ) -> SimulationWriter
 
-Construct a writer rooted at `config.output_directory/config.simulation_name`.
-
-Creates the run directory (an error if it already exists unless
-`config.overwrite`), opens `simulation.vtkhdf`, and builds every dataset the run
-will append to, plus the static arrays (`body_id`, cell connectivity) and the
-per-body index map. The file stays open until `close(writer)`.
-
-The `/VTKHDF` group is created only when `:blob_positions` is selected: without
-blob positions there is no point cloud to render, and VTKHDF requires one.
-`/multiblob` is always created.
+Create the run directory and the run file, record the settings (and copy them
+into `metadata.toml`), and create every group and dataset the run will write.
+`groups` is the group table (`body_groups`); the writer checks that it fits the
+bodies, and that the phase-variable names can name HDF5 groups, before anything
+touches disk. The file stays open until `close(writer)`.
 """
 function SimulationWriter(
-    config::IOConfig{N}, workspace::SystemWorkspace{T},
-) where {T<:AbstractFloat, N}
-    run_directory = joinpath(config.output_directory, config.simulation_name)
-    if isdir(run_directory) && !config.overwrite
-        error(
-            "Run directory $(run_directory) already exists. " *
-            "Pass overwrite=true on IOConfig to reuse it."
-        )
+    io_config::IOConfig, physics::PhysicsConfig, solver::SolverConfig,
+    time_config::TimeConfig, workspace::SystemWorkspace{T};
+    groups::Vector{Pair{String,Vector{Int}}} = body_groups(workspace.bodies),
+) where {T<:AbstractFloat}
+    bodies = workspace.bodies
+    group_of_body, member_of_body = _check_group_table(groups, bodies)
+    for (_, members) in groups
+        body = bodies[first(members)]
+        _check_phase_variable_names(string(nameof(typeof(body))), phase_variables(body))
     end
-    mkpath(run_directory)
 
-    # Cap the HDF5 format to the earliest, universally-readable version.
-    # `HDF5_jll` tracks bleeding-edge libhdf5 (2.x), whose default on-disk
-    # format is newer than the HDF5 ParaView bundles; HDF5's compatibility
-    # guarantee is one-directional, so an older library cannot read it —
-    # specs/data-handling/io.md §HDF5 format version.
-    store = HDF5.h5open(
-        joinpath(run_directory, "simulation.vtkhdf"), "w";
+    run_directory = _make_run_directory(io_config)
+    file = HDF5.h5open(
+        joinpath(run_directory, _RUN_FILE_NAME), "w";
+        # The oldest format every reader can read (superblock version 0).
+        # `HDF5_jll` follows recent libhdf5, whose default format the older HDF5
+        # bundled with ParaView cannot read — specs/data-handling/io.md §HDF5 format.
         libver_bounds = (:earliest, v"1.10"),
     )
+    try
+        settings = _run_settings(io_config, physics, solver, time_config, T)
+        _write_settings!(file, settings)
+        _write_metadata_toml(run_directory, settings, [
+            Dict{String,Any}(
+                "group" => first(groups[group_of_body[index]]),
+                "member" => member_of_body[index],
+                "body_type" => string(nameof(typeof(body))),
+                "parameters" => body_parameters(body),
+            )
+            for (index, body) in enumerate(bodies)
+        ])
+        run_group = file["run"]
+        HDF5.attributes(run_group)["status"] = "running"
+        HDF5.attributes(run_group)["finished"] = ""
+        launches = _create_launches!(run_group)
 
-    bookkeeping, point_fields = :blob_positions in config.fields ?
-        _build_vtkhdf!(store, workspace, config, T) :
-        (nothing, ())
+        exclude = io_config.exclude
+        state_ranges = _phase_state_ranges(bodies)
+        colouring_rows = :blob_positions in exclude || :colouring in exclude ?
+            ColouringRows[] : _colouring_rows(bodies, state_ranges)
+        frame_capacity, blob_frame_capacity =
+            _batch_capacities(workspace, exclude, length(colouring_rows))
 
-    multiblob = HDF5.create_group(store, "multiblob")
-    HDF5.attributes(multiblob)["n_bodies"] = length(workspace.bodies)
-    HDF5.attributes(multiblob)["n_blobs"] = workspace.n_blobs
-    HDF5.attributes(multiblob)["schema_version"] = 1
-    time_dataset = _create_appendable(multiblob, "time", T, (), _SCALAR_CHUNK_FRAMES)
-    _write_body_index_map!(multiblob, workspace)
+        phase_state = Vector{T}(undef, last(last(state_ranges)))
+        time = BufferedDataset(file, "time", Float64, (), 1, frame_capacity)
+        step = BufferedDataset(file, "step", Int64, (), 1, frame_capacity)
+        body_series = _create_body_groups!(
+            file, workspace, groups, group_of_body, member_of_body, exclude,
+            phase_state, state_ranges, frame_capacity,
+        )
+        diagnostics = DiagnosticSeries(
+            HDF5.create_group(file, "diagnostics"), frame_capacity,
+        )
+        blob_time, blob_series, colouring, paraview_index = _create_blob_part!(
+            file, workspace, exclude, colouring_rows, blob_frame_capacity,
+        )
+        flush(file)
 
-    phase_state_size = sum(phase_state_count(body) for body in workspace.bodies)
-    flat_fields = _build_flat_fields!(
-        multiblob, config, T, phase_state_size, workspace.total_phase_dof_count,
-    )
-    phase_state_buffer = :phase_state in config.fields ?
-        Vector{T}(undef, phase_state_size) :
-        Vector{T}(undef, 0)
-
-    return SimulationWriter{
-        T, N, typeof(workspace), typeof(bookkeeping),
-        typeof(point_fields), typeof(flat_fields),
-    }(
-        config, run_directory, store, workspace,
-        bookkeeping, point_fields, flat_fields,
-        time_dataset, phase_state_buffer,
-        0, 0, zero(UInt64),
-    )
+        return SimulationWriter{T,typeof(workspace),typeof(paraview_index)}(
+            run_directory, file, workspace, io_config.stride, io_config.blob_stride,
+            time, step, body_series, diagnostics, StepWindow(), phase_state,
+            blob_time, blob_series, colouring, paraview_index,
+            frame_capacity, blob_frame_capacity, 0, 0, 0, 0, zero(UInt64), -1, -1,
+            run_group, launches, zero(UInt64),
+        )
+    catch
+        close(file)
+        rethrow()
+    end
 end
 
-function _build_vtkhdf!(
-    store::HDF5.File, workspace, config::IOConfig, ::Type{T},
+function _make_run_directory(io_config::IOConfig)
+    run_directory = joinpath(io_config.output_directory, io_config.simulation_name)
+    if ispath(run_directory)
+        io_config.existing === :replace || throw(ArgumentError(
+            "Run directory $(run_directory) already exists. Pass " *
+            "`existing = :replace` to IOConfig to delete it and start again.",
+        ))
+        rm(run_directory; recursive = true)
+    end
+    mkpath(run_directory)
+    return run_directory
+end
+
+"""
+    _batch_capacities(workspace, exclude, n_colouring) -> (frames, blob_frames)
+
+How many frames and blob frames the buffers hold: as many as fit in
+`_BATCH_BYTES` each, and at least one.
+"""
+function _batch_capacities(
+    workspace::SystemWorkspace{T}, exclude::Tuple, n_colouring::Int,
 ) where {T<:AbstractFloat}
-    n_blobs = workspace.n_blobs
-    root = HDF5.create_group(store, "VTKHDF")
-    HDF5.attributes(root)["Version"] = Int64[2, 0]
-    _write_ascii_attribute!(root, "Type", "PolyData")
+    dof_series = count(part -> !(part in exclude), (:phase_velocities, :generalised_forces))
+    body_values = sum(
+        phase_state_count(body) + dof_series * phase_dof_count(body)
+        for body in workspace.bodies
+    )
+    # time, step and six diagnostics, eight bytes each.
+    frame_bytes = 8 * 8 + body_values * sizeof(T)
+    blob_fields = count(
+        part -> !(part in exclude), (:blob_positions, :blob_velocities, :blob_forces),
+    )
+    # Blob time, then per blob the fields and Float32 colouring arrays.
+    blob_frame_bytes =
+        8 + workspace.n_blobs * (3 * blob_fields * sizeof(T) + 4 * n_colouring)
+    return max(1, _BATCH_BYTES ÷ frame_bytes), max(1, _BATCH_BYTES ÷ blob_frame_bytes)
+end
 
-    block_chunk = _chunk_frames(3 * n_blobs, T) * n_blobs
-    points = _create_appendable(root, "Points", T, (3,), block_chunk)
+# ------------------------------------------------------------------ launches --
 
-    # The index tables start empty and gain one entry per frame.
-    step_counts = StepCount[]
-    count_table(group, name, constant, slope) = push!(step_counts, StepCount(
-        _create_appendable(group, name, Int64, (), _SCALAR_CHUNK_FRAMES),
-        constant, slope,
+const _LAUNCH_FIELDS = (
+    "started_at" => String, "first_frame" => Int64, "t_end" => Float64,
+    "status" => String, "julia_version" => String, "multiblob_version" => String,
+)
+
+function _create_launches!(run_group::HDF5.Group)
+    launches = HDF5.create_group(run_group, "launches")
+    for (name, E) in _LAUNCH_FIELDS
+        HDF5.create_dataset(
+            launches, name, HDF5.datatype(E), HDF5.dataspace((0,); max_dims = (-1,));
+            chunk = (8,),
+        )
+    end
+    return launches
+end
+
+function _append_launch!(launches::HDF5.Group, entry::NamedTuple)
+    for (name, value) in pairs(entry)
+        dataset = launches[String(name)]
+        index = length(dataset) + 1
+        HDF5.set_extent_dims(dataset, (index,))
+        dataset[index] = value
+    end
+    return nothing
+end
+
+"""
+    _start_launch!(writer, sim, t_end) -> Nothing
+
+Record a launch of `run!` towards `t_end` and write the frame of the state it
+starts from — specs/interface/simulation_builder.md §run! Driver. The batch is
+written at once, so the launch and its first frame are on disk before the first
+step.
+"""
+function _start_launch!(writer::SimulationWriter, sim, t_end::Real)
+    started_ns = time_ns()
+    _append_launch!(writer.launches, (
+        started_at = _utc_now(),
+        first_frame = writer.frames_written + writer.frames_buffered + 1,
+        t_end = Float64(t_end),
+        status = "running",
+        julia_version = string(VERSION),
+        multiblob_version = string(pkgversion(@__MODULE__)),
     ))
-    count_table(root, "NumberOfPoints", n_blobs, 0)
-
-    for name in _VTKHDF_TOPOLOGIES
-        group = HDF5.create_group(root, name)
-        populated = name == "Vertices"
-        # Static connectivity: one `Verts` cell per blob, written once and
-        # re-read at offset 0 every step. An empty cell category still carries
-        # a one-element offsets array.
-        group["Offsets"] = populated ? collect(Int64, 0:n_blobs) : Int64[0]
-        group["Connectivity"] = populated ? collect(Int64, 0:(n_blobs - 1)) : Int64[]
-        cell_count = populated ? n_blobs : 0
-        count_table(group, "NumberOfCells", cell_count, 0)
-        count_table(group, "NumberOfConnectivityIds", cell_count, 0)
-    end
-
-    point_data = HDF5.create_group(root, "PointData")
-    # Static point array assigning each blob its owning body's index — the
-    # mechanism for masking by body in ParaView (Threshold on `body_id`).
-    point_data["body_id"] = _body_id_array(workspace)
-
-    steps = HDF5.create_group(root, "Steps")
-    HDF5.attributes(steps)["NSteps"] = Int64(0)
-    n_steps = HDF5.open_attribute(steps, "NSteps")
-    step_values = _create_appendable(steps, "Values", T, (), _SCALAR_CHUNK_FRAMES)
-    count_table(steps, "PartOffsets", 0, 1)
-    count_table(steps, "NumberOfParts", 1, 0)
-    count_table(steps, "PointOffsets", 0, n_blobs)
-    topology_offsets = ntuple(2) do index
-        name = ("CellOffsets", "ConnectivityIdOffsets")[index]
-        _create_appendable(
-            steps, name, Int64, (length(_VTKHDF_TOPOLOGIES),), _SCALAR_CHUNK_FRAMES,
-        )
-    end
-
-    # A streamed point array's frames stride by n_blobs; `body_id`, written
-    # once, is re-read at offset 0 every step.
-    point_data_offsets = HDF5.create_group(steps, "PointDataOffsets")
-    count_table(point_data_offsets, "body_id", 0, 0)
-
-    point_fields = ()
-    for field in (:blob_velocities, :blob_forces)
-        field in config.fields || continue
-        name = String(field)
-        values = _create_appendable(point_data, name, T, (3,), block_chunk)
-        count_table(point_data_offsets, name, 0, n_blobs)
-        point_fields = (point_fields..., PointFieldWriter{field}(values))
-    end
-
-    # One scalar per point, so the frame shape is `()` and the chunk counts
-    # elements rather than 3-vectors.
-    if :blob_phase in config.fields
-        values = _create_appendable(
-            point_data, "blob_phase", T, (), _chunk_frames(n_blobs, T) * n_blobs,
-        )
-        count_table(point_data_offsets, "blob_phase", 0, n_blobs)
-        point_fields = (
-            point_fields...,
-            ScalarPointFieldWriter{:blob_phase,T}(values, Vector{T}(undef, n_blobs)),
-        )
-    end
-
-    bookkeeping = VTKHDFBookkeeping(
-        points, step_values, step_counts, topology_offsets,
-        zeros(Int64, length(_VTKHDF_TOPOLOGIES)), n_steps, Ref(zero(Int64)), n_blobs,
-    )
-    return (bookkeeping, point_fields)
-end
-
-function _build_flat_fields!(
-    multiblob::HDF5.Group, config::IOConfig, ::Type{T},
-    phase_state_size::Int, total_phase_dof_count::Int,
-) where {T<:AbstractFloat}
-    writers = ()
-    if :phase_state in config.fields
-        dataset = _create_appendable(
-            multiblob, "phase_state", T, (phase_state_size,),
-            _chunk_frames(phase_state_size, T),
-        )
-        writers = (writers..., FlatFieldWriter{:phase_state}(dataset))
-    end
-    # Phase velocities and generalised forces share the per-DOF rows.
-    for field in (:phase_velocities, :generalised_forces)
-        field in config.fields || continue
-        dataset = _create_appendable(
-            multiblob, String(field), T, (total_phase_dof_count,),
-            _chunk_frames(total_phase_dof_count, T),
-        )
-        writers = (writers..., FlatFieldWriter{field}(dataset))
-    end
-    return writers
-end
-
-"Per-blob owning-body index, in the global blob ordering."
-function _body_id_array(workspace)
-    body_id = Vector{Int32}(undef, workspace.n_blobs)
-    for (index, range) in enumerate(workspace.body_blob_ranges)
-        body_id[range] .= Int32(index)
-    end
-    return body_id
+    _set_attribute!(writer.run_group, "status", "running")
+    _capture_frame!(writer, sim.time[], sim.step_counter[])
+    _capture_blob_frame!(writer, sim.time[], sim.step_counter[])
+    _write_batch!(writer)
+    _add_write_time!(writer, started_ns)
+    return nothing
 end
 
 """
-    _write_body_index_map!(multiblob, workspace) -> Nothing
+    _finish_launch!(writer, sim, failure) -> Nothing
 
-Record each body's identity and its row blocks in the flat datasets, so
-consumers read row ranges from the file instead of re-deriving them by summing
-counts across bodies — specs/data-handling/io.md §Per-body index map.
+End the launch. A completed one (`failure === nothing`) gains a final frame and
+blob frame at the end time when its last step was not on the strides; a failed
+one keeps the frames it has, since its state may be half-way through a step. The
+status — `"completed"` or `"failed: <error>"` — goes to the launch and the run.
 """
-function _write_body_index_map!(multiblob::HDF5.Group, workspace)
-    bodies_group = HDF5.create_group(multiblob, "bodies")
-    phase_state_first = 1
-    generalised_force_first = 1
-    for (index, body) in enumerate(workspace.bodies)
-        group = HDF5.create_group(bodies_group, "body_$(index)")
-        attributes = HDF5.attributes(group)
-        attributes["kind"] = string(nameof(typeof(body)))
-        attributes["parameters"] = _toml_encode(body_parameters(body))
-        attributes["blob_first"] = first(workspace.body_blob_ranges[index])
-        attributes["blob_last"] = last(workspace.body_blob_ranges[index])
-        attributes["phase_state_first"] = phase_state_first
-        attributes["phase_state_count"] = phase_state_count(body)
-        attributes["generalised_force_first"] = generalised_force_first
-        attributes["phase_dof_count"] = phase_dof_count(body)
-        phase_state_first += phase_state_count(body)
-        generalised_force_first += phase_dof_count(body)
+function _finish_launch!(writer::SimulationWriter, sim, failure)
+    started_ns = time_ns()
+    status = if failure === nothing
+        time, step = sim.time[], sim.step_counter[]
+        writer.last_frame_step == step || _capture_frame!(writer, time, step)
+        writer.last_blob_frame_step == step || _capture_blob_frame!(writer, time, step)
+        "completed"
+    else
+        "failed: " * first(eachsplit(sprint(showerror, failure), '\n'))
     end
+    _write_batch!(writer)
+    launch_status = writer.launches["status"]
+    launch_status[length(launch_status)] = status
+    _set_attribute!(writer.run_group, "status", status)
+    _set_attribute!(writer.run_group, "finished", _utc_now())
+    flush(writer.file)
+    _add_write_time!(writer, started_ns)
     return nothing
 end
 
-# ---------------------------------------------------------------- appending --
+# ------------------------------------------------------------------- frames --
 
-@inline function _append_scalar!(dataset::HDF5.Dataset, frame::Int, value)
-    HDF5.set_extent_dims(dataset, (frame,))
-    dataset[frame] = value
-    return nothing
-end
-
-@inline function _append_column!(
-    dataset::HDF5.Dataset, source::AbstractVector, frame::Int,
-)
-    HDF5.set_extent_dims(dataset, (length(source), frame))
-    dataset[:, frame] = source
-    return nothing
-end
-
-@inline function _append_point_block!(
-    dataset::HDF5.Dataset, source::AbstractVector, n_blobs::Int, frame::Int,
-)
-    # `reshape` returns a zero-allocation `ReshapedArray` sharing memory with
-    # the workspace's flat global array. On disk the block presents as
-    # `(n_blobs, 3)` — the canonical list-of-3D-points layout.
-    HDF5.set_extent_dims(dataset, (3, frame * n_blobs))
-    dataset[:, ((frame - 1) * n_blobs + 1):(frame * n_blobs)] =
-        reshape(source, 3, n_blobs)
-    return nothing
-end
-
-# Scalar-per-point sibling of `_append_point_block!`: one flat run of `n_blobs`
-# values per frame, so the dataset is 1-D and needs no reshape.
-@inline function _append_point_scalars!(
-    dataset::HDF5.Dataset, source::AbstractVector, n_blobs::Int, frame::Int,
-)
-    HDF5.set_extent_dims(dataset, (frame * n_blobs,))
-    dataset[((frame - 1) * n_blobs + 1):(frame * n_blobs)] = source
-    return nothing
-end
-
-# Val-recursive walks over the field tuples: each recursive call specialises on
-# a concrete index, so every field access is statically dispatched even though
-# the tuples are heterogeneous.
-@inline _write_point_fields!(::Tuple, _ws, ::Int, ::Int, ::Val{0}) = nothing
-@inline function _write_point_fields!(
-    fields::Tuple, workspace, n_blobs::Int, frame::Int, ::Val{I},
-) where {I}
-    _write_point_field!(fields[I], workspace, n_blobs, frame)
-    return _write_point_fields!(fields, workspace, n_blobs, frame, Val(I - 1))
-end
-
-# One method per point-array kind, mirroring `_write_flat_field!`: the writer's
-# type says both where the values come from and how a frame is shaped.
-@inline function _write_point_field!(
-    field::PointFieldWriter, workspace, n_blobs::Int, frame::Int,
-)
-    _append_point_block!(
-        field.values, _point_source(workspace, field), n_blobs, frame,
-    )
-    return nothing
-end
-
-@inline function _write_point_field!(
-    field::ScalarPointFieldWriter{:blob_phase}, workspace, n_blobs::Int, frame::Int,
-)
-    _fill_blob_phase!(field.buffer, workspace)
-    _append_point_scalars!(field.values, field.buffer, n_blobs, frame)
-    return nothing
-end
-
-@inline _write_flat_fields!(::Tuple, _ws, ::Vector, ::Int, ::Val{0}) = nothing
-@inline function _write_flat_fields!(
-    fields::Tuple, workspace, buffer::Vector, frame::Int, ::Val{I},
-) where {I}
-    _write_flat_field!(fields[I], workspace, buffer, frame)
-    return _write_flat_fields!(fields, workspace, buffer, frame, Val(I - 1))
-end
-
-@inline function _write_flat_field!(
-    field::FlatFieldWriter{:generalised_forces}, workspace, _buffer, frame::Int,
-)
-    _append_column!(field.values, workspace.assembled_generalised_forces, frame)
-    return nothing
-end
-
-@inline function _write_flat_field!(
-    field::FlatFieldWriter{:phase_velocities}, workspace, _buffer, frame::Int,
-)
-    _append_column!(field.values, workspace.assembled_phase_velocities, frame)
-    return nothing
-end
-
-@inline function _write_flat_field!(
-    field::FlatFieldWriter{:phase_state}, workspace, buffer::Vector, frame::Int,
-)
+function _pack_phase_state!(writer::SimulationWriter)
     offset = 0
-    for body in workspace.bodies
-        offset = pack_phase_state!(buffer, body, offset)
+    for body in writer.workspace.bodies
+        offset = pack_phase_state!(writer.phase_state, body, offset)
     end
-    _append_column!(field.values, buffer, frame)
     return nothing
 end
 
-_write_vtkhdf_frame!(::Nothing, _workspace, ::Int, _time) = nothing
-function _write_vtkhdf_frame!(
-    bookkeeping::VTKHDFBookkeeping, workspace, frame::Int, simulation_time,
-)
-    _append_scalar!(bookkeeping.step_values, frame, simulation_time)
-    _append_point_block!(
-        bookkeeping.points, workspace.blob_positions, bookkeeping.n_blobs, frame,
-    )
+function _start_batch_clock!(writer::SimulationWriter)
+    if writer.frames_buffered == 0 && writer.blob_frames_buffered == 0
+        writer.batch_started_ns = time_ns()
+    end
     return nothing
 end
 
-# The index entries for one frame. Called after the frame's data is written, so
-# the index never points at data that is not yet in the file.
-_append_vtkhdf_index!(::Nothing, ::Int) = nothing
-function _append_vtkhdf_index!(bookkeeping::VTKHDFBookkeeping, frame::Int)
-    for count in bookkeeping.step_counts
-        _append_scalar!(count.values, frame, count.constant + count.slope * (frame - 1))
+"Copy a frame — time, step, body series, diagnostics — into the buffers."
+function _capture_frame!(writer::SimulationWriter, time::Real, step::Int)
+    _start_batch_clock!(writer)
+    slot = writer.frames_buffered + 1
+    writer.time.buffer[slot] = time
+    writer.step.buffer[slot] = step
+    _pack_phase_state!(writer)
+    for series in writer.body_series
+        _capture!(series, slot)
     end
-    for offsets in bookkeeping.topology_offsets
-        _append_column!(offsets, bookkeeping.zero_column, frame)
+    _capture!(writer.diagnostics, writer.window, slot)
+    writer.frames_buffered = slot
+    writer.last_frame_step = step
+    return nothing
+end
+
+"Copy a blob frame — blob fields and colouring arrays — into the buffers."
+function _capture_blob_frame!(writer::SimulationWriter, time::Real, step::Int)
+    isempty(writer.blob_series) && return nothing
+    _start_batch_clock!(writer)
+    slot = writer.blob_frames_buffered + 1
+    writer.blob_time.buffer[slot] = time
+    for series in writer.blob_series
+        _capture!(series, slot)
     end
-    bookkeeping.n_steps_value[] = frame
-    HDF5.API.h5a_write(
-        bookkeeping.n_steps, HDF5.hdf5_type_id(Int64), bookkeeping.n_steps_value,
-    )
+    if !isempty(writer.colouring)
+        _pack_phase_state!(writer)
+        blob_ranges = writer.workspace.body_blob_ranges
+        for colouring in writer.colouring
+            _capture!(colouring, writer.phase_state, blob_ranges, slot)
+        end
+    end
+    writer.blob_frames_buffered = slot
+    writer.last_blob_frame_step = step
+    return nothing
+end
+
+function _batch_due(writer::SimulationWriter)
+    writer.frames_buffered + writer.blob_frames_buffered == 0 && return false
+    return writer.frames_buffered == writer.frame_capacity ||
+        writer.blob_frames_buffered == writer.blob_frame_capacity ||
+        time_ns() - writer.batch_started_ns >= _BATCH_AGE_NS
+end
+
+"""
+    _write_batch!(writer) -> Nothing
+
+Write the buffered frames: the data first, then `time` and `step`, which say how
+many frames there are, then the ParaView index, then flush the file. A kill
+during the write can leave some datasets one batch longer than `time`, which
+readers ignore — specs/data-handling/io.md §Crash safety.
+"""
+function _write_batch!(writer::SimulationWriter)
+    frames, blob_frames = writer.frames_buffered, writer.blob_frames_buffered
+    frames + blob_frames == 0 && return nothing
+    frames_before, blob_frames_before = writer.frames_written, writer.blob_frames_written
+    for series in writer.body_series
+        _write_frames!(series.buffered, frames_before, frames)
+    end
+    _write_frames!(writer.diagnostics, frames_before, frames)
+    for series in writer.blob_series
+        _write_frames!(series.buffered, blob_frames_before, blob_frames)
+    end
+    for colouring in writer.colouring
+        _write_frames!(colouring.buffered, blob_frames_before, blob_frames)
+    end
+    _write_frames!(writer.time, frames_before, frames)
+    _write_frames!(writer.step, frames_before, frames)
+    _write_frames!(writer.blob_time, blob_frames_before, blob_frames)
+    _write_index!(writer.paraview_index, blob_frames_before, blob_frames)
+    flush(writer.file)
+    writer.frames_written += frames
+    writer.blob_frames_written += blob_frames
+    writer.frames_buffered = 0
+    writer.blob_frames_buffered = 0
+    return nothing
+end
+
+function _add_write_time!(writer::SimulationWriter, started_ns::UInt64)
+    elapsed_ns = time_ns() - started_ns
+    writer.write_wall_clock_ns += elapsed_ns
+    writer.window.write_seconds += elapsed_ns * 1e-9
     return nothing
 end
 
 """
-    write_frame!(writer::SimulationWriter, simulation_time) -> Nothing
+    flush(writer::SimulationWriter) -> Nothing
 
-Append one frame at the given simulation time. Every selected field gains one
-frame's worth of data, appended to a dataset that already exists; the source
-data is read directly from the workspace's flat global arrays. The VTKHDF
-index then gains the frame's entries and the file is flushed, so the store on
-disk is complete and readable after every frame — specs/data-handling/io.md
-§Crash safety. Increments `writer.frame_counter` and accumulates the write wall
-clock.
+Write the buffered frames to the run file now, and flush it.
 """
-function write_frame!(
-    writer::SimulationWriter{T}, simulation_time::Real,
-) where {T<:AbstractFloat}
-    start_ns = time_ns()
-    workspace = writer.workspace
-    writer.frame_counter += 1
-    frame = writer.frame_counter
-    simulation_time_typed = T(simulation_time)
-
-    _append_scalar!(writer.time_dataset, frame, simulation_time_typed)
-    _write_vtkhdf_frame!(
-        writer.bookkeeping, workspace, frame, simulation_time_typed,
-    )
-    _write_point_fields!(
-        writer.point_fields, workspace, workspace.n_blobs, frame,
-        Val(length(writer.point_fields)),
-    )
-    _write_flat_fields!(
-        writer.flat_fields, workspace, writer.phase_state_buffer, frame,
-        Val(length(writer.flat_fields)),
-    )
-    _append_vtkhdf_index!(writer.bookkeeping, frame)
-    flush(writer.store)
-
-    writer.write_wall_clock_ns += time_ns() - start_ns
+function Base.flush(writer::SimulationWriter)
+    HDF5.isopen(writer.file) || return nothing
+    started_ns = time_ns()
+    _write_batch!(writer)
+    _add_write_time!(writer, started_ns)
     return nothing
 end
 
 """
     close(writer::SimulationWriter) -> Nothing
 
-Close the underlying HDF5 file. The index is already complete — every frame
-appends its own entries — so closing finalises nothing. Idempotent.
+Write the buffered frames and close the run file. Idempotent.
 """
 function Base.close(writer::SimulationWriter)
-    HDF5.isopen(writer.store) && HDF5.close(writer.store)
+    HDF5.isopen(writer.file) || return nothing
+    _write_batch!(writer)
+    HDF5.close(writer.file)
     return nothing
 end
 
@@ -616,17 +473,23 @@ end
     on_step!(writer::SimulationWriter, sim, metrics) -> Nothing
     on_step!(::Nothing, sim, metrics) -> Nothing
 
-Per-step callback dispatched from `advance_timestep!`. The writer's own
-`step_counter` decides when to emit a frame: a frame is written every
-`writer.config.stride` calls. The no-op overload on `Nothing` provides the
-type-stable default when no I/O is attached.
+Per-step hook, called by `advance_timestep!` after the solve: add the step to the
+diagnostics, take a frame when `metrics.step` is on the stride (and a blob frame
+when it is on the blob stride), and write the batch when it is due. Taking a
+frame allocates nothing. The method on `Nothing` is the no-op for a simulation
+without output.
 """
 on_step!(::Nothing, _sim, _metrics) = nothing
 
-function on_step!(writer::SimulationWriter, sim, metrics)
-    writer.step_counter += 1
-    if writer.step_counter % writer.config.stride == 0
-        write_frame!(writer, sim.time[])
+function on_step!(writer::SimulationWriter, _sim, metrics)
+    started_ns = time_ns()
+    _record_step!(writer.window, metrics)
+    step = metrics.step
+    if step % writer.stride == 0
+        _capture_frame!(writer, metrics.time, step)
+        step % writer.blob_stride == 0 && _capture_blob_frame!(writer, metrics.time, step)
     end
+    _batch_due(writer) && _write_batch!(writer)
+    _add_write_time!(writer, started_ns)
     return nothing
 end

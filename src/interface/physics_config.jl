@@ -1,15 +1,22 @@
 """
-    PhysicsConfig{Bodies,MobilityT}
+    PhysicsConfig{Bodies,DomainT,MobilityT}
 
-Plain-data physics configuration — bodies and the mobility operator.
+Plain-data physics configuration — the bodies, the domain and the mobility
+operator.
 
 Maps the README "Future usage" steps 1 (domain), 3 (number/type of solids),
 4 (initial conditions, folded into body construction), and 7 (mobility
 solver). The preconditioner (step 8) is deferred to the backlog —
 specs/interface/simulation_builder.md.
+
+The domain is kept so the run file can record it; it is `nothing` when the
+deprecated `mobility` keyword chose the mobility directly.
 """
-struct PhysicsConfig{Bodies<:Tuple, MobilityT<:AbstractMobility}
+struct PhysicsConfig{
+    Bodies<:Tuple, DomainT<:Union{AbstractDomain,Nothing}, MobilityT<:AbstractMobility,
+}
     bodies::Bodies
+    domain::DomainT
     mobility::MobilityT
 end
 
@@ -56,7 +63,7 @@ function PhysicsConfig(;
     if domain !== nothing && mobility !== nothing
         error("Pass either `domain` or `mobility`, not both.")
     end
-    actual_mobility = if mobility !== nothing
+    if mobility !== nothing
         Base.depwarn(
             "The `mobility` keyword to `PhysicsConfig` is deprecated; select " *
             "the hydrodynamic domain instead (`domain = FreeSpace()` / " *
@@ -64,12 +71,13 @@ function PhysicsConfig(;
             "`_mobility_for` method for a custom kernel.",
             :PhysicsConfig,
         )
-        mobility
-    else
-        T = _body_eltype(bodies)
-        _mobility_for(something(domain, FreeSpace()), T)
+        return PhysicsConfig{typeof(bodies), Nothing, typeof(mobility)}(
+            bodies, nothing, mobility,
+        )
     end
-    return PhysicsConfig{typeof(bodies), typeof(actual_mobility)}(
-        bodies, actual_mobility,
+    chosen_domain = something(domain, FreeSpace())
+    chosen_mobility = _mobility_for(chosen_domain, _body_eltype(bodies))
+    return PhysicsConfig{typeof(bodies), typeof(chosen_domain), typeof(chosen_mobility)}(
+        bodies, chosen_domain, chosen_mobility,
     )
 end

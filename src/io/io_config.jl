@@ -1,64 +1,81 @@
 """
     IOConfig{N}
 
-Declarative output policy for a simulation run — specs/data-handling/io.md.
+What a run writes and where — specs/data-handling/io.md §Output Configuration.
 
 Fields:
-- simulation_name: subdirectory name under `output_directory`; the run lands
-  in `output_directory/simulation_name/`.
-- output_directory: base directory for runs (default `"./data"`).
-- stride: write a frame every `stride` completed timesteps.
-- fields: tuple of `Symbol`s naming which datasets to write. Must be a subset
-  of `(:phase_state, :phase_velocities, :blob_positions, :blob_velocities,
-  :blob_forces, :blob_phase, :generalised_forces)`.
-- overwrite: if `false` (default), constructing a writer over an existing run
-  directory is an error; if `true`, the directory is reused.
+- `simulation_name`: the run directory's name; the run lands in
+  `output_directory/simulation_name/`.
+- `output_directory`: where run directories are made.
+- `stride`: steps between frames.
+- `blob_stride`: steps between blob frames, a multiple of `stride`.
+- `exclude`: optional parts left out, any of `IO_EXCLUDABLE`.
+- `existing`: what to do when the run directory exists — `:error`, or
+  `:replace`, which deletes it and starts again.
 
-Selecting `:blob_positions` is what gives the run a point cloud, and hence a
-`/VTKHDF` group that ParaView can open. Without it the store holds only the
-`/multiblob` analysis groups.
-
-The struct is plain data — no file handles, no allocations. The runtime
-resource (the open store and its dataset handles) lives on `SimulationWriter`.
+Plain data: the open run file lives on `SimulationWriter`.
 """
 struct IOConfig{N}
     simulation_name::String
     output_directory::String
     stride::Int
-    fields::NTuple{N,Symbol}
-    overwrite::Bool
+    blob_stride::Int
+    exclude::NTuple{N,Symbol}
+    existing::Symbol
 end
 
-const ALLOWED_IO_FIELDS = (
-    :phase_state, :phase_velocities, :blob_positions, :blob_velocities,
-    :blob_forces, :blob_phase, :generalised_forces,
+# The phase state, `time` and `step` are not here: replay and resume need them.
+const IO_EXCLUDABLE = (
+    :phase_velocities, :generalised_forces, :blob_positions, :blob_velocities,
+    :blob_forces, :colouring,
 )
 
-"""
-    IOConfig(simulation_name; stride, fields, output_directory="./data",
-             overwrite=false) -> IOConfig
+const _IO_EXISTING = (:error, :replace)
 
-Keyword constructor with validation. Throws `ArgumentError` for unknown field
-names or non-positive stride.
+"""
+    IOConfig(
+        simulation_name;
+        output_directory = "./data", stride = 1, blob_stride = stride,
+        exclude = (), existing = :error,
+    ) -> IOConfig
+
+Throws `ArgumentError` for a stride below 1, a blob stride that is not a
+positive multiple of the stride, an unknown name in `exclude` or an unknown
+`existing`, and for a `simulation_name` that is empty, contains a path
+separator, or is `.` or `..`: `existing = :replace` deletes the run directory,
+so the name must stay one directory inside `output_directory`.
 """
 function IOConfig(
     simulation_name::AbstractString;
-    stride::Integer,
-    fields::Tuple{Vararg{Symbol}},
     output_directory::AbstractString = "./data",
-    overwrite::Bool = false,
+    stride::Integer = 1,
+    blob_stride::Integer = stride,
+    exclude::Tuple{Vararg{Symbol}} = (),
+    existing::Symbol = :error,
 )
-    stride > 0 || throw(ArgumentError("IOConfig stride must be positive, got $stride."))
-    for field in fields
-        field in ALLOWED_IO_FIELDS || throw(ArgumentError(
-            "IOConfig field :$field is not one of $(ALLOWED_IO_FIELDS)."
+    stride >= 1 || throw(ArgumentError("IOConfig: stride must be at least 1; got $stride."))
+    blob_stride >= 1 && blob_stride % stride == 0 || throw(ArgumentError(
+        "IOConfig: blob_stride must be a positive multiple of stride = $stride; " *
+        "got $blob_stride.",
+    ))
+    for part in exclude
+        part in IO_EXCLUDABLE || throw(ArgumentError(
+            "IOConfig: cannot exclude :$part; the parts that can be left out are " *
+            "$(IO_EXCLUDABLE).",
         ))
     end
-    return IOConfig{length(fields)}(
-        String(simulation_name),
-        String(output_directory),
-        Int(stride),
-        fields,
-        overwrite,
+    existing in _IO_EXISTING || throw(ArgumentError(
+        "IOConfig: existing must be one of $(_IO_EXISTING); got :$existing.",
+    ))
+    if isempty(simulation_name) || simulation_name in (".", "..") ||
+            occursin('/', simulation_name) || occursin('\\', simulation_name)
+        throw(ArgumentError(
+            "IOConfig: the simulation name must name one directory; got " *
+            "$(repr(simulation_name)).",
+        ))
+    end
+    return IOConfig{length(exclude)}(
+        String(simulation_name), String(output_directory), Int(stride),
+        Int(blob_stride), exclude, existing,
     )
 end

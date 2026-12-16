@@ -9,9 +9,6 @@ using Multiblob
 
 const _RUN_FILE = "simulation.vtkhdf"
 
-# Timesteps here are powers of two, so accumulated times land exactly on the step
-# grid and `run!` takes exactly the steps a test counts.
-
 function _io_sphere(
     ::Type{T}, num_blobs::Int, centre;
     force_x = PrescribedGeneralisedForce(ConstantSource(one(T))),
@@ -189,6 +186,22 @@ end
             close(sim.io)
         end
     end
+
+    @testset "The run-start prescription record samples the counted steps" begin
+        # 0.375 - 1e-12 is three steps of 0.125 up to round-off, so the run takes
+        # three full steps, and an analytic prescription is recorded at the four
+        # times they start and end on — specs/data-handling/prescriptions.md
+        # §Run-Start Record.
+        mktempdir() do directory
+            force_x = PrescribedGeneralisedForce(AnalyticSource((axes, time) -> time))
+            sim = _io_simulation((_io_sphere(T, 12, (0, 0, 0); force_x),), directory)
+            run!(sim, T(0.375) - 1e-12; show_progress = false)
+            @test sim.step_counter[] == 3
+            h5open(joinpath(directory, "run", "prescriptions", "body_1.h5")) do file
+                @test read(file["dof_1/axes/1"]) == [0, 0.125, 0.25, 0.375]
+            end
+        end
+    end
 end
 
 @testset "Frames" begin
@@ -205,6 +218,18 @@ end
                 @test read(file["time"]) ≈ [0, 0.25, 0.5, 0.625]
                 @test eltype(file["time"]) == Float64
                 @test size(file["bodies/body_1/phase_state"]) == (7, 1, 4)
+            end
+        end
+    end
+
+    @testset "Frame times come from the step count" begin
+        # Summing 0.1 thrice gives 0.30000000000000004; step k ends at k * 0.1,
+        # and the last step on t_end itself.
+        mktempdir() do directory
+            sim = _io_simulation((_io_sphere(T, 12, (0, 0, 0)),), directory; dt = 0.1)
+            run!(sim, T(0.3); show_progress = false)
+            h5open(_run_file(sim)) do file
+                @test read(file["time"]) == [0, 0.1, 0.2, 0.3]
             end
         end
     end
@@ -486,6 +511,7 @@ end
         )
         sim = _io_simulation((sphere,), directory)
         @test_throws BoundsError run!(sim, T(0.5); show_progress = false)
+        @test !HDF5.isopen(sim.io.file)
         h5open(_run_file(sim)) do file
             run = HDF5.attributes(file["run"])
             status = read(run["status"])
@@ -494,6 +520,101 @@ end
             @test read(run["finished"]) != ""
             # The frames before the failure are kept; no final frame is added.
             @test read(file["step"]) == [0, 1, 2]
+        end
+        @test startswith(
+            TOML.parsefile(joinpath(directory, "run", "summary.toml"))["status"],
+            "failed: BoundsError",
+        )
+    end
+end
+
+@testset "A run that fails before its first step is a failed launch" begin
+    # The launch is recorded before anything that can fail —
+    # specs/interface/simulation_builder.md §run! Driver.
+    T = Float64
+
+    @testset "In its priming solve" begin
+        # The force table starts at t = 0.5, so the priming solve at t = 0 throws.
+        mktempdir() do directory
+            table = TabulatedSource(ones(T, 3), range(T(0.5), T(1); length = 3))
+            force_x = PrescribedGeneralisedForce(table)
+            sim = _io_simulation((_io_sphere(T, 12, (0, 0, 0); force_x),), directory)
+            @test_throws BoundsError run!(sim, T(1); show_progress = false)
+            @test !HDF5.isopen(sim.io.file)
+            h5open(_run_file(sim)) do file
+                status = read(HDF5.attributes(file["run"])["status"])
+                @test startswith(status, "failed: BoundsError")
+                @test read(file["run/launches/status"]) == [status]
+                @test isempty(read(file["time"]))
+            end
+            summary = TOML.parsefile(joinpath(directory, "run", "summary.toml"))
+            @test summary["frames"] == 0
+            @test startswith(summary["status"], "failed: BoundsError")
+        end
+    end
+
+    @testset "With a zero dt" begin
+        mktempdir() do directory
+            sim = _io_simulation((_io_sphere(T, 12, (0, 0, 0)),), directory; dt = 0)
+            @test_throws ArgumentError run!(sim, T(1); show_progress = false)
+            @test !HDF5.isopen(sim.io.file)
+            h5open(_run_file(sim)) do file
+                status = read(HDF5.attributes(file["run"])["status"])
+                @test startswith(status, "failed: ArgumentError")
+            end
+        end
+    end
+end
+
+@testset "An error while ending a run" begin
+    # A directory where summary.toml goes makes ending the launch fail.
+    T = Float64
+
+    @testset "never hides the error that ended it" begin
+        # The force table ends at t = 0.25, so the solve at t = 0.375 throws.
+        mktempdir() do directory
+            table = TabulatedSource(ones(T, 3), range(T(0), T(0.25); length = 3))
+            force_x = PrescribedGeneralisedForce(table)
+            sim = _io_simulation((_io_sphere(T, 12, (0, 0, 0); force_x),), directory)
+            mkdir(joinpath(directory, "run", "summary.toml"))
+            @test_logs (:error, r"^Ending the run failed") match_mode = :any begin
+                @test_throws BoundsError run!(sim, T(0.5); show_progress = false)
+            end
+            @test !HDF5.isopen(sim.io.file)
+        end
+    end
+
+    @testset "is thrown when the run itself completed" begin
+        mktempdir() do directory
+            sim = _io_simulation((_io_sphere(T, 12, (0, 0, 0)),), directory)
+            mkdir(joinpath(directory, "run", "summary.toml"))
+            @test_throws SystemError run!(sim, T(0.25); show_progress = false)
+            @test !HDF5.isopen(sim.io.file)
+        end
+    end
+end
+
+@testset "summary.toml copies the run summary from the run file" begin
+    # No logger is attached — specs/data-handling/io.md §Run Directory.
+    T = Float64
+    mktempdir() do directory
+        sim = _io_simulation((_io_sphere(T, 12, (0, 0, 0)),), directory; stride = 2)
+        run!(sim, T(0.625); show_progress = false)
+        summary = TOML.parsefile(joinpath(directory, "run", "summary.toml"))
+        @test summary["status"] == "completed"
+        @test summary["launches"] == 1
+        @test summary["frames"] == 4
+        @test summary["steps"] == 5
+        @test summary["final_time"] == 0.625
+        h5open(_run_file(sim)) do file
+            diagnostics = file["diagnostics"]
+            @test summary["solver_iterations"] ==
+                sum(read(diagnostics["solver_iterations"]))
+            @test summary["solver_residual_max"] ==
+                maximum(read(diagnostics["solver_residual_max"]))
+            for name in ("mobility_seconds", "step_seconds", "write_seconds")
+                @test summary[name] == sum(read(diagnostics[name]))
+            end
         end
     end
 end
@@ -818,6 +939,16 @@ end
         sim = _io_simulation((_io_sphere(Float64, 12, (0, 0, 0)),), directory)
         close(sim.io)
         @test close(sim.io) === nothing
+    end
+end
+
+@testset "close closes the run file even when its last batch fails" begin
+    mktempdir() do directory
+        sim = _io_simulation((_io_sphere(Float64, 12, (0, 0, 0)),), directory)
+        advance_timestep!(sim, sim.dt)  # a frame waits in memory
+        close(sim.io.time.dataset)      # so writing it fails
+        @test_throws ErrorException close(sim.io)
+        @test !HDF5.isopen(sim.io.file)
     end
 end
 

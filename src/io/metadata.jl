@@ -1,7 +1,8 @@
 # The run's settings: what was simulated, and how — specs/data-handling/io.md
 # §Settings. They are built once as a tree of dictionaries, then written both into
 # the run file (a dictionary becomes a group, any other value an attribute) and,
-# for reading by eye, into metadata.toml, so the two cannot disagree.
+# for reading by eye, into metadata.toml, so the two cannot disagree. The run
+# summary is copied out of the run file into summary.toml the same way.
 
 const _UNITS =
     "nondimensional: length scale a (the blob radius), viscosity scale mu, " *
@@ -91,6 +92,41 @@ function _write_metadata_toml(run_directory::AbstractString, settings::AbstractD
         println(io, "# Nothing reads this file back: simulation.vtkhdf is the record.")
         println(io)
         TOML.print(io, merge(settings, Dict{String,Any}("bodies" => bodies)); sorted = true)
+    end
+    return nothing
+end
+
+"""
+    _write_summary_toml(run_directory, file) -> Nothing
+
+Write `summary.toml`, the run summary read back from the run file `file`: status,
+launches and frames and, once there is a frame, the last frame's step and time and
+the diagnostics over all frames — specs/data-handling/io.md §Run Directory.
+Nothing reads it back.
+"""
+function _write_summary_toml(run_directory::AbstractString, file::HDF5.File)
+    n_frames = length(file["time"])
+    summary = Dict{String,Any}(
+        "status" => read(HDF5.attributes(file["run"])["status"]),
+        "launches" => length(file["run/launches/status"]),
+        "frames" => n_frames,
+    )
+    if n_frames > 0
+        summary["steps"] = file["step"][n_frames]
+        summary["final_time"] = file["time"][n_frames]
+        diagnostics = file["diagnostics"]
+        sums = ("solver_iterations", "mobility_seconds", "step_seconds", "write_seconds")
+        for name in sums
+            summary[name] = sum(diagnostics[name][1:n_frames])
+        end
+        summary["solver_residual_max"] =
+            maximum(diagnostics["solver_residual_max"][1:n_frames])
+    end
+    open(joinpath(run_directory, "summary.toml"), "w") do io
+        println(io, "# A copy of the run summary in the run file, for reading by eye.")
+        println(io, "# Nothing reads this file back: simulation.vtkhdf is the record.")
+        println(io)
+        TOML.print(io, summary; sorted = true)
     end
     return nothing
 end

@@ -164,16 +164,68 @@ end
         # CSV logging is opt-in and not enabled here, so the file must be absent.
         @test !isfile(joinpath(run_directory, "log.csv"))
 
-        @test isfile(joinpath(base_directory, "run_e2e", "summary.toml"))
-        summary_data = TOML.parsefile(
-            joinpath(base_directory, "run_e2e", "summary.toml")
-        )
-        @test summary_data["n_steps"] == 5
-        @test summary_data["integrator"] == "ExplicitEulerIntegrator"
-        @test summary_data["mobility"] == "RPYMobility"
-        @test summary_data["final_time"] ≈ Float64(t_end) atol = 1e-9
+        # A copy of the run summary in the run file — specs/data-handling/io.md
+        # §Run Directory.
+        summary = TOML.parsefile(joinpath(run_directory, "summary.toml"))
+        @test summary["status"] == "completed"
+        @test summary["steps"] == 5
+        @test summary["frames"] == 4
+        @test summary["final_time"] == Float64(t_end)
 
-        @test sim.time[] ≈ t_end
+        @test sim.time[] == t_end
+    end
+
+    @testset "Counts its steps before the first one" begin
+        # Summing 2π/60 sixty times falls 4e-15 short of 2π, which used to add a
+        # 61st step of 4e-15. Counted, the run takes 60 steps and its clock
+        # ends on t_end — specs/interface/simulation_builder.md §run! Driver.
+        sim = Simulation(
+            PhysicsConfig(bodies = _builder_test_bodies(T), domain = FreeSpace()),
+            solver, TimeConfig(ExplicitEulerIntegrator(), T(2π) / 60),
+        )
+        run!(sim, T(2π); show_progress = false)
+        @test sim.step_counter[] == 60
+        @test sim.time[] == T(2π)
+    end
+
+    @testset "Counts Float32 steps alike" begin
+        # Float32 round-off is far above 1e-8 of a step: with 2π/19, 19 steps
+        # fall 1.4e-6 of a step short of 2π, which a fixed 1e-8 tolerance would
+        # take as a 20th step.
+        F = Float32
+        sim = Simulation(
+            PhysicsConfig(bodies = _builder_test_bodies(F), domain = FreeSpace()),
+            SolverConfig{F}(), TimeConfig(ExplicitEulerIntegrator(), F(2π) / 19),
+        )
+        run!(sim, F(2π); show_progress = false)
+        @test sim.step_counter[] == 19
+        @test sim.time[] == F(2π)
+    end
+
+    @testset "A t_end at or before the start takes no steps" begin
+        mktempdir() do directory
+            sim = Simulation(
+                PhysicsConfig(bodies = _builder_test_bodies(T), domain = FreeSpace()),
+                solver, TimeConfig(ExplicitEulerIntegrator(), T(0.01)),
+                IOConfig("no_steps"; output_directory = directory);
+                log = false,
+            )
+            run!(sim, zero(T); show_progress = false)
+            @test sim.step_counter[] == 0
+            @test !HDF5.isopen(sim.io.file)
+            h5open(joinpath(directory, "no_steps", "simulation.vtkhdf")) do file
+                @test read(file["step"]) == [0]
+                @test read(HDF5.attributes(file["run"])["status"]) == "completed"
+            end
+        end
+        # Never a step backwards in time.
+        sim = Simulation(
+            PhysicsConfig(bodies = _builder_test_bodies(T), domain = FreeSpace()),
+            solver, TimeConfig(ExplicitEulerIntegrator(), T(0.01)),
+        )
+        run!(sim, T(-0.015); show_progress = false)
+        @test sim.step_counter[] == 0
+        @test sim.time[] == 0
     end
 
     @testset "Refuses to run without dt set" begin
@@ -185,18 +237,30 @@ end
         @test_throws ArgumentError run!(sim, T(0.1); show_progress = false)
     end
 
-    @testset "AB2 history restarts on truncated last step" begin
-        base_directory = mktempdir()
-        time_config = TimeConfig(
-            AdamsBashforth2Integrator(_builder_test_bodies(T), T), T(0.01)
+    @testset "AB2 restarts its history around the shortened last step" begin
+        # With V_x(t) = t prescribed, x is the integrator's sum: an Euler step
+        # (V(0) = 0), an AB2 step (0.01 (1.5 V(0.01) - 0.5 V(0)) = 1.5e-4) and,
+        # 0.025 being off the 0.01 grid, a 0.005 step that must be Euler again
+        # (0.005 V(0.02) = 1e-4; AB2 would add 1.25e-4), after which no
+        # history is left.
+        zero_force = PrescribedGeneralisedForce(ConstantSource(zero(T)))
+        body = RigidSphere(
+            12, T(0.6) * sqrt(T(12)), SVector{3,T}(0, 0, 0), Orientation{T}(),
+            (
+                PrescribedPhaseVelocity(AnalyticSource((axes, time) -> time)),
+                zero_force, zero_force, zero_force, zero_force, zero_force,
+            ),
         )
-        physics_local = PhysicsConfig(
-            bodies = _builder_test_bodies(T), domain = FreeSpace()
+        integrator = AdamsBashforth2Integrator((body,), T)
+        sim = Simulation(
+            PhysicsConfig(bodies = (body,), domain = FreeSpace()), solver,
+            TimeConfig(integrator, T(0.01)),
         )
-        sim = Simulation(physics_local, solver, time_config)
-        # 0.025 isn't an integer multiple of 0.01 → triggers truncated last step.
         run!(sim, T(0.025); show_progress = false)
-        @test sim.time[] ≈ T(0.025)
+        @test sim.step_counter[] == 3
+        @test sim.time[] == T(0.025)
+        @test body.centre_position[1] ≈ T(2.5e-4) rtol = 1e-12
+        @test !any(integrator.has_history)
     end
 
     @testset "Takes its solver settings from SolverConfig only" begin

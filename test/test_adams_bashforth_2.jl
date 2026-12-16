@@ -164,8 +164,9 @@ end
         @test_throws DimensionMismatch restore_history!(integrator, 1, zeros(T, 7))
     end
 
-    @testset "Integrators without history ignore restore_history!" begin
+    @testset "restore_history! and restart_history! are no-ops without history" begin
         @test restore_history!(ExplicitEulerIntegrator(), 1, zeros(T, 6)) === nothing
+        @test restart_history!(ExplicitEulerIntegrator()) === nothing
     end
 
     @testset "O(dt^2) convergence on time-varying Stokes drag" begin

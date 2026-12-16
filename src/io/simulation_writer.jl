@@ -289,15 +289,13 @@ function _append_launch!(launches::HDF5.Group, entry::NamedTuple)
 end
 
 """
-    _start_launch!(writer, sim, t_end) -> Nothing
+    _start_launch!(writer, t_end) -> Nothing
 
-Record a launch of `run!` towards `t_end` and write the frame of the state it
-starts from — specs/interface/simulation_builder.md §run! Driver. The batch is
-written at once, so the launch and its first frame are on disk before the first
-step. Its time counts towards the writer's total but no frame's window —
-specs/data-handling/io.md §Diagnostics.
+Record a launch of `run!` towards `t_end`. `run!` does so before anything that
+can fail, so that a launch failing before its first step is recorded too —
+specs/interface/simulation_builder.md §run! Driver.
 """
-function _start_launch!(writer::SimulationWriter, sim, t_end::Real)
+function _start_launch!(writer::SimulationWriter, t_end::Real)
     started_ns = time_ns()
     _append_launch!(writer.launches, (
         started_at = _utc_now(),
@@ -308,6 +306,19 @@ function _start_launch!(writer::SimulationWriter, sim, t_end::Real)
         multiblob_version = string(pkgversion(@__MODULE__)),
     ))
     _set_attribute!(writer.run_group, "status", "running")
+    writer.write_wall_clock_ns += time_ns() - started_ns
+    return nothing
+end
+
+"""
+    _write_first_frame!(writer, sim) -> Nothing
+
+Write the frame of the state the launch starts from, at once, so it is on disk
+before the first step. Like the launch record, its time counts towards the
+writer's total but no frame's window — specs/data-handling/io.md §Diagnostics.
+"""
+function _write_first_frame!(writer::SimulationWriter, sim)
+    started_ns = time_ns()
     _capture_frame!(writer, sim.time[], sim.step_counter[])
     _capture_blob_frame!(writer, sim.time[], sim.step_counter[])
     _write_batch!(writer)
@@ -320,28 +331,35 @@ end
 """
     _finish_launch!(writer, sim, failure) -> Nothing
 
-End the launch. A completed one (`failure === nothing`) gains a final frame and
+End the launch and close the run file, which is closed even when ending the
+launch fails. A completed launch (`failure === nothing`) gains a final frame and
 blob frame at the end time when its last step was not on the strides; a failed
 one keeps the frames it has, since its state may be half-way through a step. The
-status — `"completed"` or `"failed: <error>"` — goes to the launch and the run.
+status — `"completed"` or `"failed: <error>"` — goes to the launch and the run,
+and the run summary to `summary.toml`.
 """
 function _finish_launch!(writer::SimulationWriter, sim, failure)
-    started_ns = time_ns()
-    status = if failure === nothing
-        time, step = sim.time[], sim.step_counter[]
-        writer.last_frame_step == step || _capture_frame!(writer, time, step)
-        writer.last_blob_frame_step == step || _capture_blob_frame!(writer, time, step)
-        "completed"
-    else
-        "failed: " * first(eachsplit(sprint(showerror, failure), '\n'))
+    try
+        started_ns = time_ns()
+        status = if failure === nothing
+            time, step = sim.time[], sim.step_counter[]
+            writer.last_frame_step == step || _capture_frame!(writer, time, step)
+            writer.last_blob_frame_step == step || _capture_blob_frame!(writer, time, step)
+            "completed"
+        else
+            "failed: " * first(eachsplit(sprint(showerror, failure), '\n'))
+        end
+        _write_batch!(writer)
+        launch_status = writer.launches["status"]
+        launch_status[length(launch_status)] = status
+        _set_attribute!(writer.run_group, "status", status)
+        _set_attribute!(writer.run_group, "finished", _utc_now())
+        flush(writer.file)
+        _add_write_time!(writer, started_ns)
+        _write_summary_toml(writer.run_directory, writer.file)
+    finally
+        close(writer)
     end
-    _write_batch!(writer)
-    launch_status = writer.launches["status"]
-    launch_status[length(launch_status)] = status
-    _set_attribute!(writer.run_group, "status", status)
-    _set_attribute!(writer.run_group, "finished", _utc_now())
-    flush(writer.file)
-    _add_write_time!(writer, started_ns)
     return nothing
 end
 
@@ -463,12 +481,16 @@ end
 """
     close(writer::SimulationWriter) -> Nothing
 
-Write the buffered frames and close the run file. Idempotent.
+Write the buffered frames and close the run file, which is closed even when the
+write fails. Idempotent.
 """
 function Base.close(writer::SimulationWriter)
     HDF5.isopen(writer.file) || return nothing
-    _write_batch!(writer)
-    HDF5.close(writer.file)
+    try
+        _write_batch!(writer)
+    finally
+        HDF5.close(writer.file)
+    end
     return nothing
 end
 

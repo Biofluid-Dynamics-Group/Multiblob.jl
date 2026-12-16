@@ -27,6 +27,16 @@ Resume. Integrators without history, such as explicit Euler, ignore it.
 restore_history!(::AbstractTimeIntegrator, ::Integer, ::AbstractVector) = nothing
 
 """
+    restart_history!(integrator) -> Nothing
+
+Forget the integrator's history, so that each body's next step starts it again
+from one step. `run!` calls it before and after a step shorter than `dt` —
+specs/interface/simulation_builder.md §run! Driver. Integrators without history,
+such as explicit Euler, ignore it.
+"""
+restart_history!(::AbstractTimeIntegrator) = nothing
+
+"""
     ExplicitEulerIntegrator <: AbstractTimeIntegrator
 
 Explicit (forward) Euler time integrator — specs/time/explicit_euler.md.

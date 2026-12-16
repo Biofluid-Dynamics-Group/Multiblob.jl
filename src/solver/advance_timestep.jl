@@ -312,7 +312,7 @@ function _solve_saddle!(
 end
 
 """
-    _advance_state!(sim::Simulation{T}, dt::T) -> Nothing
+    _advance_state!(sim::Simulation{T}, dt::T, time_after::T) -> Nothing
 
 Advance each body's persistent state by `dt` using the phase velocity left in
 the workspace by the **previous** `_solve_saddle!` call — specs/solver/
@@ -320,7 +320,7 @@ simulation_loop.md. Reconstructs each body's merged local phase velocity with
 `_write_phase_velocity!` (prescribed k-type velocities re-evaluated at
 `simulation_time = sim.time[]`, pre-advance, merged with the solved u-type
 entries cached in `ws.phase_velocity_u`), then calls the time integrator's
-`step!`. Finally ticks `sim.time[] += dt`.
+`step!`. Finally sets the clock to `time_after`, the time the step ends at.
 
 Re-evaluating the k-type prescriptions, rather than reading the recorded
 `ws.assembled_phase_velocities`, keeps the first step of a caller that drives
@@ -333,7 +333,7 @@ explicit Euler and for the "current step" slot of multistep integrators like
 AB2.
 """
 function _advance_state!(
-    sim::Simulation{T}, dt::T,
+    sim::Simulation{T}, dt::T, time_after::T,
 ) where {T<:AbstractFloat}
     ws = sim.workspace
     integrator = sim.integrator
@@ -345,7 +345,7 @@ function _advance_state!(
         step!(integrator, body, i, ws.local_phase_velocity, dt)
     end
 
-    sim.time[] = simulation_time + dt
+    sim.time[] = time_after
     return nothing
 end
 
@@ -385,12 +385,30 @@ function advance_timestep!(
     maxiter::Int = 200,
     restart::Int = 50
 ) where {T<:AbstractFloat}
+    return _advance_timestep!(
+        sim, dt, sim.time[] + dt;
+        reltol = reltol, abstol = abstol, maxiter = maxiter, restart = restart,
+    )
+end
+
+"""
+    _advance_timestep!(sim, dt, time_after; reltol, abstol, maxiter, restart) -> Nothing
+
+`advance_timestep!` with the step ending at `time_after` rather than at
+`sim.time[] + dt`: `run!` passes the time computed from its step count, so
+round-off does not accumulate over a run — specs/interface/simulation_builder.md
+§run! Driver.
+"""
+function _advance_timestep!(
+    sim::Simulation{T}, dt::T, time_after::T;
+    reltol::T, abstol::T, maxiter::Int, restart::Int,
+) where {T<:AbstractFloat}
     ws = sim.workspace
 
     ws.mobility_wall_clock_ns[] = zero(UInt64)
     step_start_ns = time_ns()
 
-    _advance_state!(sim, dt)
+    _advance_state!(sim, dt, time_after)
 
     solve_metrics = _solve_saddle!(
         sim, sim.time[];

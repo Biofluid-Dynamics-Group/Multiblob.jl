@@ -166,7 +166,8 @@ variable $\Delta t$ the AB2 history is stale and the order drops. The
 integrator therefore exposes a `restart_history!` operation that the
 top-level driver calls when $\Delta t$ changes: before and after the final
 shortened step in `run!`. Each body's next call then bootstraps as Euler
-again.
+again. `AbstractTimeIntegrator` gives `restart_history!` a no-op default, so the
+driver calls it whatever the integrator.
 
 ## History at Resume
 

@@ -82,7 +82,10 @@ namedtuple and pushes it.
 wall-clock, total mobility wall-clock), averages (per-step GMRES iterations,
 mobility apply count, mobility seconds), the final time, and the
 integrator/mobility names. `RunSummary` defines a `Base.show` method so
-`println(summary)` produces a human-readable table.
+`println(summary)` produces a human-readable table; `run!` prints it when the
+run ends. `summary.toml` is not this summary: the I/O writer copies it from the
+run file ([io.md](../data-handling/io.md) §Run Directory), so it holds what the
+run file records, with or without a logger.
 
 ## Terminal Progress Display
 
@@ -93,8 +96,8 @@ and mobility wall-clock seconds, plus the current simulation time and last
 `dt`.
 
 The `Progress` instance is constructed by `run!` (specs/interface/simulation_builder.md)
-when `show_progress = true`, sized to the planned step count
-`ceil(Int, (t_end - sim.time[]) / dt)`.
+when `show_progress = true`, sized to the number of steps `run!` counts before
+its first one (specs/interface/simulation_builder.md §run! Driver).
 
 ## Performance Notes
 

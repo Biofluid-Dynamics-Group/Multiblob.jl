@@ -420,9 +420,10 @@ the body owns its phase-axis bounds. Per-source strategy:
 - `AnalyticSource` is sampled on a default grid and written as a
   tabulated record with `origin = "analytic"`. Default grid:
   - time axis (when `TimeAxis() ∈ LiveAxes`): the `time_axis` argument
-    passed to `save_prescriptions`. `run!` builds this as
-    `range(sim.time[], t_end; step = dt)` derived from
-    `TimeConfig.dt`, the run's `t_end`, and the initial simulation time.
+    passed to `save_prescriptions`. `run!` builds this from the steps it
+    counts before the first one: the times its full steps end on,
+    `range(sim.time[]; step = dt, length = n_full + 1)`
+    ([simulation_builder.md](../interface/simulation_builder.md) §run! Driver).
   - phase-state axis $j$ (when `PhaseStateAxis{j}() ∈ LiveAxes`): 256
     samples on `prescription_axis_bounds(body)[j]`.
 

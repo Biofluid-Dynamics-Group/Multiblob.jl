@@ -197,41 +197,59 @@ run!(sim::Simulation, t_end; show_progress = true) -> Nothing
 
 Behaviour:
 
-1. Validates `sim.dt > 0`. The legacy `Simulation(workspace, mobility,
+1. If I/O is attached, records the launch in the run file (`run/launches`,
+   status `"running"`). Everything after this runs inside `try`/`finally`
+   (step 10), so a `run!` that fails before its first step — a zero `dt`, a
+   priming solve that throws — is still a recorded launch, marked failed, and
+   its run file is closed.
+2. Validates `sim.dt > 0`. The legacy `Simulation(workspace, mobility,
    integrator)` constructor leaves `dt = 0` unless given one; `run!` errors
    loudly in that case and points the caller at the grouped constructor.
-2. Counts the steps: `n_full = floor((t_end - sim.time[]) / sim.dt + 1e-8)` full
+3. Counts the steps before taking the first one. From the start time
+   $t_0$ = `sim.time[]` it takes `n_full = floor((t_end - t_0) / dt + tol)` full
    steps, then one shortened step only if the remainder
-   `t_end - sim.time[] - n_full * sim.dt` exceeds `1e-8 * sim.dt`. Counting,
-   rather than comparing accumulated times, means round-off never produces a
-   near-zero final step: a `t_end` on the step grid is reached in full steps.
-3. Takes the GMRES settings from `sim.solver_config` and from nowhere else, so
+   `t_end - t_0 - n_full * dt` exceeds `tol * dt`. The tolerance is round-off
+   measured in steps, `tol = max(1e-8, 4 eps(T) (|t_0| + |t_end|) / dt)` for the
+   simulation's float type `T`, so an end time on the step grid up to round-off
+   is reached in full steps, in `Float32` as in `Float64`, and no step shorter
+   than `1e-8 * dt` is ever taken. Setting `dt = (t_end - t_0) / n` therefore
+   runs exactly `n` steps, and with stride 1 the run file holds `n + 1` frames.
+   A `t_end` at or before $t_0$ gives no steps: the run records its initial
+   frame and completes.
+4. Takes the GMRES settings from `sim.solver_config` and from nowhere else, so
    the settings the run file records are the ones every solve used. The legacy
    constructor gives a simulation `SolverConfig{T}()` unless given one.
-4. If `show_progress = true`, constructs a `ProgressMeter.Progress` sized
+5. If `show_progress = true`, constructs a `ProgressMeter.Progress` sized
    to the number of steps. If a logger is attached, the bar is registered on
    `sim.logger.progress` so the logger's `on_step!` advances it; otherwise
    the run-loop ticks it directly.
-5. Performs the priming solve at `t = sim.time[]`. If I/O is attached, records
-   the launch in the run file and, on a fresh run, writes the initial frame; a
+6. Performs the priming solve at $t_0$. If I/O is attached, writes the
+   run-start prescription records and, on a fresh run, the initial frame; a
    resumed run's last frame already holds that state, so it is not written
    again.
-6. Takes the `n_full` full steps with `advance_timestep!(sim, sim.dt; ...)`,
-   passing it those settings.
-7. Takes the shortened final step, if any. AB2's history assumes a constant
-   `dt`, so the driver calls `restart_history!(sim.integrator)` before it
-   (Euler bootstrap for that step) and after it (the history no longer matches
-   `dt`).
-8. Writes a final frame at the end time when the last step was not on the
+7. Takes the `n_full` full steps, each the step of `advance_timestep!`, with
+   those settings. The time at the end of step $k$ is computed from the count,
+   $t_0 + k\,\Delta t$, rather than summed step by step, so round-off does not
+   accumulate over a run; without a shortened step, the last full step ends
+   exactly on `t_end`. Prescriptions are evaluated, and frames recorded, at
+   these times. (`advance_timestep!` called directly adds `dt` to the clock.)
+8. Takes the shortened final step, if any, from $t_0 + n_\text{full}\,\Delta t$
+   to `t_end`. AB2's history assumes a constant `dt`, so the driver calls
+   `restart_history!(sim.integrator)` before it (Euler bootstrap for that step)
+   and after it (the history no longer matches `dt`, should the simulation be
+   run further). Integrators without history ignore it.
+9. Writes a final frame at the end time when the last step was not on the
    stride, for the body series and the blob fields alike.
-9. Everything after the writer is opened runs inside `try`/`finally`, so the
-   run file is closed even when `run!` fails before its first step. The
-   `finally` block finishes the progress meter, sets the run's status
-   (`"completed"`, or `"failed: <error>"`), writes the run summary into the run
-   file and `summary.toml`, and closes the writer; an error while closing never
-   hides the error that ended the run. A killed run never reaches `finally`;
-   its run file is still readable up to its last written batch
-   ([io.md](../data-handling/io.md) §Crash safety).
+10. The `finally` block finishes the progress meter, prints the logger's
+    summary, and ends the launch: its status (`"completed"`, or
+    `"failed: <error>"`) goes to the launch and the run, a copy of the run
+    summary, read back from the run file, goes to `summary.toml`
+    ([io.md](../data-handling/io.md) §Run Directory), and the writer is closed,
+    even when ending the launch fails. When the run failed, an error while
+    ending it is logged rather than thrown, so it never hides the error that
+    ended the run. A killed run never reaches `finally`; its run file is still
+    readable up to its last written batch ([io.md](../data-handling/io.md)
+    §Crash safety).
 
 ## Output Directory Layout
 

@@ -65,7 +65,14 @@ position, velocity and force. The output has four obligations:
 ```
 
 `metadata.toml` and `summary.toml` are written from the same values as the run
-file and are never read back. The prescription files stay one per body until
+file and are never read back. `summary.toml` is written when a launch ends, read
+back from the run file: the run's `status`, the number of `launches` and
+`frames`, and, once there is a frame, the last frame's `step` and `time` (as
+`steps` and `final_time`) and the diagnostics over all frames (§Diagnostics):
+the sums of `solver_iterations`, `mobility_seconds`, `step_seconds` and
+`write_seconds`, and the largest `solver_residual_max`. What was run — the
+methods and their settings — is in `metadata.toml`. The prescription files
+stay one per body until
 composite bodies make bodies numerous; they then move into the run file
 ([prescriptions.md](prescriptions.md) §Run-Start Record).
 

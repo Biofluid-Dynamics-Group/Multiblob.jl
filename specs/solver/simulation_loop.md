@@ -58,7 +58,7 @@ step) statically resolved and free of dynamic dispatch.
 At each timestep, the simulation:
 
 - advances each body's persistent state by `dt` using the phase velocity computed by the previous solve (in the workspace's `phase_velocity_u` buffer, merged with the prescribed k-type velocities at the pre-advance simulation time),
-- advances the simulation-time clock by `dt`,
+- moves the simulation-time clock to the end of the step (§1),
 - updates current spatial blob positions to reflect the post-advance state,
 - evaluates prescribed data at the new `sim.time[]`,
 - assembles the packed right-hand side,
@@ -91,7 +91,7 @@ earlier; otherwise the first resumed step bootstraps with Euler.
 
 ### 1. Advance body-owned state
 
-Each body updates its own persistent state using the merged local phase velocity (prescribed k-type entries evaluated at the pre-advance `simulation_time`; solved u-type entries copied from the workspace's `phase_velocity_u`, populated by the previous solve). The chosen time integrator is invoked with `dt`; for multistep integrators the integrator's own history mechanism is unchanged. The simulation-time clock then ticks by `dt`.
+Each body updates its own persistent state using the merged local phase velocity (prescribed k-type entries evaluated at the pre-advance `simulation_time`; solved u-type entries copied from the workspace's `phase_velocity_u`, populated by the previous solve). The chosen time integrator is invoked with `dt`; for multistep integrators the integrator's own history mechanism is unchanged. The simulation-time clock then moves to the end of the step. Called directly, `advance_timestep!` adds `dt` to it; `run!` sets it to the time computed from its step count, $t_0 + k\,\Delta t$, so round-off does not accumulate over a run and the last step ends exactly on `t_end` ([simulation_builder.md](../interface/simulation_builder.md) §run! Driver).
 
 ### 2. Build the current spatial configuration
 

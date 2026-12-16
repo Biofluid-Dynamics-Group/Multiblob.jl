@@ -21,8 +21,8 @@ struct DiagnosticSeries
     write_seconds::BufferedDataset{Float64,0}
 end
 
-function DiagnosticSeries(parent, capacity::Int)
-    series(name, E) = BufferedDataset(parent, name, E, (), 1, capacity)
+function DiagnosticSeries(layout, parent, capacity::Int)
+    series(name, E) = BufferedDataset(layout, parent, name, E, (), 1, capacity)
     return DiagnosticSeries(
         series("steps", Int64), series("solver_iterations", Int64),
         series("solver_residual_max", Float64), series("mobility_seconds", Float64),
@@ -149,6 +149,11 @@ into `metadata.toml`), and create every group and dataset the run will write.
 `groups` is the group table (`body_groups`); the writer checks that it fits the
 bodies, and that the phase-variable names can name HDF5 groups, before anything
 touches disk. The file stays open until `close(writer)`.
+
+With `existing = :resume` and a run file holding a frame, the writer instead
+checks the job against the run file, opens what the run appends to and cuts
+back what a kill left beyond the last complete frame; `_resume!` then continues
+the simulation from that frame — specs/data-handling/io.md §Resume.
 """
 function SimulationWriter(
     io_config::IOConfig, physics::PhysicsConfig, solver::SolverConfig,
@@ -162,9 +167,9 @@ function SimulationWriter(
         _check_phase_variable_names(string(nameof(typeof(body))), phase_variables(body))
     end
 
-    run_directory = _make_run_directory(io_config)
+    run_directory, layout = _run_directory(io_config)
     file = HDF5.h5open(
-        joinpath(run_directory, _RUN_FILE_NAME), "w";
+        joinpath(run_directory, _RUN_FILE_NAME), _file_mode(layout);
         # The oldest format every reader can read (superblock version 0).
         # `HDF5_jll` follows recent libhdf5, whose default format the older HDF5
         # bundled with ParaView cannot read — specs/data-handling/io.md §HDF5 format.
@@ -172,20 +177,12 @@ function SimulationWriter(
     )
     try
         settings = _run_settings(io_config, physics, solver, time_config, T)
-        _write_settings!(file, settings)
-        _write_metadata_toml(run_directory, settings, [
-            Dict{String,Any}(
-                "group" => first(groups[group_of_body[index]]),
-                "member" => member_of_body[index],
-                "body_type" => string(nameof(typeof(body))),
-                "parameters" => body_parameters(body),
-            )
-            for (index, body) in enumerate(bodies)
-        ])
+        _record_run!(
+            layout, file, run_directory, settings, bodies, groups, group_of_body,
+            member_of_body,
+        )
         run_group = file["run"]
-        HDF5.attributes(run_group)["status"] = "running"
-        HDF5.attributes(run_group)["finished"] = ""
-        launches = _create_launches!(run_group)
+        launches = _launches(layout, run_group)
 
         exclude = io_config.exclude
         state_ranges = _phase_state_ranges(bodies)
@@ -195,45 +192,98 @@ function SimulationWriter(
             _batch_capacities(workspace, exclude, length(colouring_rows))
 
         phase_state = Vector{T}(undef, last(last(state_ranges)))
-        time = BufferedDataset(file, "time", Float64, (), 1, frame_capacity)
-        step = BufferedDataset(file, "step", Int64, (), 1, frame_capacity)
-        body_series = _create_body_groups!(
-            file, workspace, groups, group_of_body, member_of_body, exclude,
+        time = BufferedDataset(layout, file, "time", Float64, (), 1, frame_capacity)
+        step = BufferedDataset(layout, file, "step", Int64, (), 1, frame_capacity)
+        body_series = _bodies_part!(
+            layout, file, workspace, groups, group_of_body, member_of_body, exclude,
             phase_state, state_ranges, frame_capacity,
         )
         diagnostics = DiagnosticSeries(
-            HDF5.create_group(file, "diagnostics"), frame_capacity,
+            layout, _group(layout, file, "diagnostics"), frame_capacity,
         )
-        blob_time, blob_series, colouring, paraview_index = _create_blob_part!(
-            file, workspace, exclude, colouring_rows, blob_frame_capacity,
+        blob_time, blob_series, colouring, paraview_index = _blob_part!(
+            layout, file, workspace, exclude, colouring_rows, blob_frame_capacity,
         )
-        flush(file)
 
-        return SimulationWriter{T,typeof(workspace),typeof(paraview_index)}(
+        writer = SimulationWriter{T,typeof(workspace),typeof(paraview_index)}(
             run_directory, file, workspace, io_config.stride, io_config.blob_stride,
             time, step, body_series, diagnostics, StepWindow(), phase_state,
             blob_time, blob_series, colouring, paraview_index,
             frame_capacity, blob_frame_capacity, 0, 0, 0, 0, zero(UInt64), -1, -1,
             run_group, launches, zero(UInt64),
         )
+        _cut_back!(layout, writer)
+        flush(file)
+        return writer
     catch
         close(file)
         rethrow()
     end
 end
 
-function _make_run_directory(io_config::IOConfig)
+"""
+    _run_directory(io_config) -> (run_directory, layout)
+
+Make the run directory ready and say how to meet its run file: `_Open` to resume,
+when `existing = :resume` finds a run file holding a frame, and `_Create`
+otherwise. A run directory that exists is an error with `existing = :error`, is
+deleted with `:replace`, and is kept with `:resume`, whose run file, if it holds
+no frame, is started again.
+"""
+function _run_directory(io_config::IOConfig)
     run_directory = joinpath(io_config.output_directory, io_config.simulation_name)
-    if ispath(run_directory)
+    run_file = joinpath(run_directory, _RUN_FILE_NAME)
+    if io_config.existing === :resume
+        if isfile(run_file)
+            _complete_frames(run_file) > 0 && return run_directory, _Open()
+            rm(run_file)
+        end
+    elseif ispath(run_directory)
         io_config.existing === :replace || throw(ArgumentError(
             "Run directory $(run_directory) already exists. Pass " *
-            "`existing = :replace` to IOConfig to delete it and start again.",
+            "`existing = :replace` to IOConfig to delete it and start again, or " *
+            "`existing = :resume` to continue its run.",
         ))
         rm(run_directory; recursive = true)
     end
     mkpath(run_directory)
-    return run_directory
+    return run_directory, _Create()
 end
+
+"The frames a run file holds in full: those both `time` and `step` hold."
+_complete_frames(run_file::AbstractString) =
+    HDF5.h5open(file -> min(length(file["time"]), length(file["step"])), run_file)
+
+_file_mode(::_Create) = "w"
+_file_mode(::_Open) = "r+"
+
+"""
+    _record_run!(layout, file, run_directory, settings, bodies, groups, ...) -> Nothing
+
+For a new run, write the settings into the run file and, with each body's group,
+type and parameters, into `metadata.toml`. To resume, check the job against what
+the run file records instead (resume.jl).
+"""
+function _record_run!(
+    ::_Create, file::HDF5.File, run_directory::AbstractString, settings, bodies::Tuple,
+    groups, group_of_body, member_of_body,
+)
+    _write_settings!(file, settings)
+    _write_metadata_toml(run_directory, settings, [
+        Dict{String,Any}(
+            "group" => first(groups[group_of_body[index]]),
+            "member" => member_of_body[index],
+            "body_type" => string(nameof(typeof(body))),
+            "parameters" => body_parameters(body),
+        )
+        for (index, body) in enumerate(bodies)
+    ])
+    HDF5.attributes(file["run"])["status"] = "running"
+    HDF5.attributes(file["run"])["finished"] = ""
+    return nothing
+end
+
+_cut_back!(::_Create, ::SimulationWriter) = nothing
 
 """
     _batch_capacities(workspace, exclude, n_colouring) -> (frames, blob_frames)
@@ -267,13 +317,15 @@ const _LAUNCH_FIELDS = (
     "status" => String, "julia_version" => String, "multiblob_version" => String,
 )
 
-function _create_launches!(run_group::HDF5.Group)
-    launches = HDF5.create_group(run_group, "launches")
-    for (name, E) in _LAUNCH_FIELDS
-        HDF5.create_dataset(
-            launches, name, HDF5.datatype(E), HDF5.dataspace((0,); max_dims = (-1,));
-            chunk = (8,),
-        )
+function _launches(layout, run_group::HDF5.Group)
+    launches = _group(layout, run_group, "launches")
+    _once(layout) do
+        for (name, E) in _LAUNCH_FIELDS
+            HDF5.create_dataset(
+                launches, name, HDF5.datatype(E), HDF5.dataspace((0,); max_dims = (-1,));
+                chunk = (8,),
+            )
+        end
     end
     return launches
 end
@@ -309,6 +361,9 @@ function _start_launch!(writer::SimulationWriter, t_end::Real)
     writer.write_wall_clock_ns += time_ns() - started_ns
     return nothing
 end
+
+"Whether the run file holds the frame of `step`: for a resumed run, its last one."
+_holds_step(writer::SimulationWriter, step::Integer) = writer.last_frame_step == step
 
 """
     _write_first_frame!(writer, sim) -> Nothing

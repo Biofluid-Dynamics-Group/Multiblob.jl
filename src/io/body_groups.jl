@@ -48,37 +48,41 @@ function _phase_state_ranges(bodies::Tuple)
 end
 
 """
-    _create_body_groups!(file, workspace, groups, ...) -> Vector{GatheredSeries}
+    _bodies_part!(layout, file, workspace, groups, ...) -> Vector{GatheredSeries}
 
-Create the body-to-group table, and per group its description, what of each
-member does not change in time, and the body series, whose frames are
-gathered from the packed phase state and the workspace's phase-velocity and
-generalised-force arrays. The gathers are what make the file independent of how
-the solver stores its bodies.
+The body-to-group table, and per group its description, what of each member
+does not change in time, and the body series, whose frames are gathered from
+the packed phase state and the workspace's phase-velocity and generalised-force
+arrays; created for a new run, opened to resume one (`layout`). The gathers are
+what make the file independent of how the solver stores its bodies.
 """
-function _create_body_groups!(
-    file::HDF5.File, workspace::SystemWorkspace{T}, groups, group_of_body,
+function _bodies_part!(
+    layout, file::HDF5.File, workspace::SystemWorkspace{T}, groups, group_of_body,
     member_of_body, exclude::Tuple, phase_state::Vector{T},
     state_ranges::Vector{UnitRange{Int}}, capacity::Int,
 ) where {T<:AbstractFloat}
     bodies = workspace.bodies
-    bodies_group = HDF5.create_group(file, "bodies")
-    HDF5.attributes(bodies_group)["n_bodies"] = length(bodies)
-    HDF5.attributes(bodies_group)["n_blobs"] = workspace.n_blobs
-    bodies_group["body_group"] = [first(groups[index]) for index in group_of_body]
-    bodies_group["body_member"] = member_of_body
+    bodies_group = _group(layout, file, "bodies")
+    _once(layout) do
+        HDF5.attributes(bodies_group)["n_bodies"] = length(bodies)
+        HDF5.attributes(bodies_group)["n_blobs"] = workspace.n_blobs
+        bodies_group["body_group"] = [first(groups[index]) for index in group_of_body]
+        bodies_group["body_member"] = member_of_body
+    end
 
     series = GatheredSeries{T,2}[]
     for (name, members) in groups
-        group = HDF5.create_group(bodies_group, name)
+        group = _group(layout, bodies_group, name)
         reference = bodies[first(members)]
-        _write_group_description!(group, reference)
-        _write_member_data!(group, name, bodies, members, workspace)
+        _once(layout) do
+            _write_group_description!(group, reference)
+            _write_member_data!(group, name, bodies, members, workspace)
+        end
         n_members = length(members)
         push!(series, GatheredSeries(
             BufferedDataset(
-                group, "phase_state", T, (phase_state_count(reference), n_members), 1,
-                capacity,
+                layout, group, "phase_state", T,
+                (phase_state_count(reference), n_members), 1, capacity,
             ),
             phase_state, state_ranges[members],
         ))
@@ -89,8 +93,8 @@ function _create_body_groups!(
             part in exclude && continue
             push!(series, GatheredSeries(
                 BufferedDataset(
-                    group, String(part), T, (phase_dof_count(reference), n_members), 1,
-                    capacity,
+                    layout, group, String(part), T,
+                    (phase_dof_count(reference), n_members), 1, capacity,
                 ),
                 source, workspace.body_phase_ranges[members],
             ))

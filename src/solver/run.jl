@@ -55,7 +55,8 @@ function run!(
         # frame a consistent (state, Q) — specs/solver/simulation_loop.md
         # §Initial Frame.
         _solve_saddle!(sim, start; gmres_kwargs...)
-        if sim.io !== nothing
+        # A resumed run holds both already, its last frame being this state.
+        if sim.io !== nothing && !_holds_step(sim.io, sim.step_counter[])
             _save_run_start_prescriptions(
                 sim, range(start; step = dt, length = full_steps + 1),
             )

@@ -105,7 +105,8 @@ Builds the workspace from `physics.bodies`, opens the I/O writer if
 `io_config` is supplied, instantiates a `StepLogger` if `log == true`, and
 caches `solver` and `time_config.dt` on the simulation so `run!` does not
 need to re-thread them. Names a logger from the integrator and mobility
-type names automatically.
+type names automatically. With `existing = :resume` and a run file holding a
+frame, the simulation continues from that file's last frame.
 """
 function Simulation(
     physics::PhysicsConfig,
@@ -129,7 +130,7 @@ function Simulation(
     else
         nothing
     end
-    return Simulation(
+    sim = Simulation(
         workspace, physics.mobility, time_config.integrator;
         initial_time = time_config.initial_time,
         io = writer,
@@ -137,4 +138,7 @@ function Simulation(
         solver_config = solver,
         dt = time_config.dt
     )
+    # A resumed run continues from its last frame — specs/data-handling/io.md §Resume.
+    writer === nothing || _resume!(sim)
+    return sim
 end

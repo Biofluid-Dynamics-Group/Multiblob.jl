@@ -3,6 +3,24 @@ const _CHUNK_BYTES_TARGET = 64 * 1024  # must be within chunk caches
 _chunk_frames(frame_bytes::Int) = clamp(_CHUNK_BYTES_TARGET ÷ max(frame_bytes, 1), 1, 1024)
 
 """
+    _Create, _Open
+
+How the writer meets the groups and datasets of the run file: `_Create` makes
+them for a new run and writes what never changes; `_Open` opens those of a run
+being resumed and writes nothing — specs/data-handling/io.md §Resume. The code
+that lays out the run file is written once, for both.
+"""
+struct _Create end
+struct _Open end
+
+_group(::_Create, parent, name::AbstractString) = HDF5.create_group(parent, name)
+_group(::_Open, parent, name::AbstractString) = parent[name]
+
+"Call `write` only for a new run: what never changes, a resumed run file holds already."
+_once(write, ::_Create) = (write(); nothing)
+_once(_write, ::_Open) = nothing
+
+"""
     BufferedDataset{E,D}
 
 An appendable dataset and the buffer its next frames wait in. The dataset has
@@ -20,25 +38,35 @@ struct BufferedDataset{E,D}
 end
 
 """
-    BufferedDataset(parent, name, E, leading, width, capacity) -> BufferedDataset
+    BufferedDataset(layout, parent, name, E, leading, width, capacity) -> BufferedDataset
 
-Create the dataset, holding no frames, chunked in whole frames, with a buffer for
-`capacity` frames.
+Create the dataset, holding no frames and chunked in whole frames, or open it
+to resume (`layout`), with a buffer for `capacity` frames.
 """
 function BufferedDataset(
-    parent, name::AbstractString, ::Type{E}, leading::NTuple{D,Int}, width::Int,
-    capacity::Int,
+    layout, parent, name::AbstractString, ::Type{E}, leading::NTuple{D,Int},
+    width::Int, capacity::Int,
 ) where {E,D}
     frame_length = prod(leading; init = 1) * width
+    dataset = _appendable(layout, parent, name, E, leading, width, frame_length)
+    buffer = Vector{E}(undef, capacity * frame_length)
+    return BufferedDataset{E,D}(dataset, buffer, leading, width, frame_length)
+end
+
+function _appendable(
+    ::_Create, parent, name::AbstractString, ::Type{E}, leading::Tuple, width::Int,
+    frame_length::Int,
+) where {E}
     chunk_entries = _chunk_frames(frame_length * sizeof(E)) * width
-    dataset = HDF5.create_dataset(
+    return HDF5.create_dataset(
         parent, name, HDF5.datatype(E),
         HDF5.dataspace((leading..., 0); max_dims = (leading..., -1));
         chunk = (leading..., chunk_entries),
     )
-    buffer = Vector{E}(undef, capacity * frame_length)
-    return BufferedDataset{E,D}(dataset, buffer, leading, width, frame_length)
 end
+
+_appendable(::_Open, parent, name::AbstractString, ::Type, ::Tuple, ::Int, ::Int) =
+    parent[name]
 
 """
     _write_frames!(buffered::BufferedDataset, frames_before, n) -> Nothing

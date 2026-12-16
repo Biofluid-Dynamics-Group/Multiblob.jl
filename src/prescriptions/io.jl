@@ -128,18 +128,13 @@ function _write_source!(
     HDF5.attributes(group)["source_type"] = "tabulated"
     HDF5.attributes(group)["original"] = original
     HDF5.attributes(group)["live_axes"] = ["time"]
-    knots = collect(Interpolations.knots(source.interpolator))
-    values = [source.interpolator(t) for t in knots]
+    knots, values = _table(source)
     axes_group = HDF5.create_group(group, "axes")
     axes_group["1"] = knots
     group["values"] = values
     return nothing
 end
 
-# Periodic phase-axis tabulated record. `Periodic()` extrapolation makes
-# `knots(interpolator)` infinite, so recover the finite one-period grid from the
-# wrapped scaled interpolation (`parent`) and re-evaluate the values there —
-# specs/bodies/fourier_cilium.md §Phase-Axis Calibration Support.
 function _write_source!(
     group::HDF5.Group,
     source::TabulatedSource{1, Tuple{PhaseStateAxis{j}}},
@@ -149,12 +144,26 @@ function _write_source!(
     HDF5.attributes(group)["source_type"] = "tabulated"
     HDF5.attributes(group)["original"] = original
     HDF5.attributes(group)["live_axes"] = ["phase"]
-    knots = collect(Interpolations.knots(parent(source.interpolator)))
-    values = [source.interpolator(k) for k in knots]
+    knots, values = _table(source)
     axes_group = HDF5.create_group(group, "axes")
     axes_group["1"] = knots
     group["values"] = values
     return nothing
+end
+
+"The knots of a tabulated source and its values there, as its record holds them."
+function _table(source::TabulatedSource{1, Tuple{TimeAxis}})
+    knots = collect(Interpolations.knots(source.interpolator))
+    return knots, [source.interpolator(t) for t in knots]
+end
+
+# Periodic phase-axis table. `Periodic()` extrapolation makes
+# `knots(interpolator)` infinite, so recover the finite one-period grid from the
+# wrapped scaled interpolation (`parent`) and re-evaluate the values there —
+# specs/bodies/fourier_cilium.md §Phase-Axis Calibration Support.
+function _table(source::TabulatedSource{1, Tuple{PhaseStateAxis{j}}}) where {j}
+    knots = collect(Interpolations.knots(parent(source.interpolator)))
+    return knots, [source.interpolator(k) for k in knots]
 end
 
 function _write_source!(
@@ -188,6 +197,65 @@ function _write_source!(
         "and AnalyticSource{_, Tuple{TimeAxis}} are serialisable."
     ))
 end
+
+"""
+    _check_prescriptions(path, body, context) -> Nothing
+
+Throw `ArgumentError` unless `body`'s prescriptions are those `save_prescriptions`
+recorded in `path`: per DOF the same kind and source — the same constant, the
+same table, or for an analytic source the same values at the recorded times.
+Resume uses it — specs/data-handling/io.md §Resume.
+"""
+function _check_prescriptions(path::AbstractString, body, context::AbstractString)
+    HDF5.h5open(path) do file
+        for (j, prescription) in enumerate(prescriptions(body))
+            _same_prescription(file["dof_$(j)"], prescription) || throw(ArgumentError(
+                "$context: the prescription of DOF $j differs from the one recorded " *
+                "in prescriptions/$(basename(path)).",
+            ))
+        end
+    end
+    return nothing
+end
+
+_recorded(group::HDF5.Group, name::AbstractString) = read(HDF5.attributes(group)[name])
+
+_same_prescription(group::HDF5.Group, prescription::PrescribedPhaseVelocity) =
+    _recorded(group, "kind") == "phase_velocity" &&
+    _same_source(group, prescription.source)
+
+_same_prescription(group::HDF5.Group, prescription::PrescribedGeneralisedForce) =
+    _recorded(group, "kind") == "generalised_force" &&
+    _same_source(group, prescription.source)
+
+_same_source(group::HDF5.Group, source::ConstantSource) =
+    _recorded(group, "source_type") == "constant" &&
+    isequal(_recorded(group, "value"), source.value)
+
+_same_source(group::HDF5.Group, source::TabulatedSource{1, Tuple{TimeAxis}}) =
+    _same_table(group, source, "time")
+
+_same_source(
+    group::HDF5.Group, source::TabulatedSource{1, Tuple{PhaseStateAxis{j}}},
+) where {j} = _same_table(group, source, "phase")
+
+function _same_table(group::HDF5.Group, source::TabulatedSource, live_axis::String)
+    _recorded(group, "source_type") == "tabulated" || return false
+    _recorded(group, "live_axes") == [live_axis] || return false
+    knots, values = _table(source)
+    return isequal(read(group["axes/1"]), knots) && isequal(read(group["values"]), values)
+end
+
+function _same_source(
+    group::HDF5.Group, source::AnalyticSource{Callable, Tuple{TimeAxis}},
+) where {Callable}
+    _recorded(group, "source_type") == "analytic_sampled" || return false
+    times = read(group["axes/1"])
+    axis_state = SVector{0,eltype(times)}()
+    return isequal(read(group["values"]), [evaluate(source, axis_state, t) for t in times])
+end
+
+_same_source(::HDF5.Group, ::AbstractPrescriptionSource) = false
 
 """
     load_prescriptions(path, body_parameters_dict) -> Tuple

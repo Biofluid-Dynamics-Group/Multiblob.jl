@@ -50,13 +50,14 @@ end
 
 function _io_simulation(
     bodies::Tuple, directory::AbstractString;
-    name = "run", domain = FreeSpace(), dt = 0.125, io_settings...,
+    name = "run", domain = FreeSpace(), dt = 0.125,
+    integrator = ExplicitEulerIntegrator(), io_settings...,
 )
     T = eltype(first(bodies))
     return Simulation(
         PhysicsConfig(bodies = bodies, domain = domain),
         SolverConfig{T}(gmres_reltol = T(1e-10)),
-        TimeConfig(ExplicitEulerIntegrator(), T(dt)),
+        TimeConfig(integrator, T(dt)),
         IOConfig(name; output_directory = directory, io_settings...);
         log = false,
     )
@@ -1074,6 +1075,144 @@ end
             @test_throws ArgumentError load_frame!(single, run_file, 1)
             @test_throws ArgumentError load_frame!((sphere, cilium), run_file, 0)
             @test_throws ArgumentError load_frame!((sphere, cilium), run_file, 5)
+        end
+    end
+end
+
+@testset "Resume" begin
+    # specs/data-handling/io.md §Resume. Every launch builds the job's bodies
+    # afresh, as a job script run again would.
+    T = Float64
+    job_bodies() = (_io_sphere(T, 12, (0, 0, 0)), _io_cilium(T, 0.5, 40))
+
+    @testset "A run continued by a second launch is the uninterrupted run" begin
+        mktempdir() do directory
+            whole = _io_simulation(job_bodies(), directory; name = "whole")
+            run!(whole, T(1); show_progress = false)
+            # With no run file yet, the first launch starts the run.
+            first_part = _io_simulation(job_bodies(), directory; existing = :resume)
+            run!(first_part, T(0.5); show_progress = false)
+            second_part = _io_simulation(job_bodies(), directory; existing = :resume)
+            @test second_part.step_counter[] == 4
+            run!(second_part, T(1); show_progress = false)
+            h5open(_run_file(whole)) do expected
+                h5open(_run_file(second_part)) do resumed
+                    @test read(resumed["step"]) == read(expected["step"])
+                    @test read(resumed["time"]) == read(expected["time"])
+                    for group in ("body_1", "body_2")
+                        path = "bodies/$group/phase_state"
+                        @test read(resumed[path]) ≈ read(expected[path]) rtol = 1e-9
+                    end
+                    @test read(resumed["run/launches/first_frame"]) == [1, 6]
+                end
+            end
+        end
+    end
+
+    @testset "A killed run continues from its last complete frame" begin
+        # A kill during a batch write can leave datasets a batch longer than
+        # `time`, `time` a frame longer than `step`, and the blob time a blob
+        # frame longer than the ParaView index — §Crash safety.
+        mktempdir() do directory
+            whole = _io_simulation(job_bodies(), directory; name = "whole")
+            run!(whole, T(1); show_progress = false)
+            killed = _io_simulation(job_bodies(), directory)
+            run!(killed, T(0.5); show_progress = false)
+            n = killed.workspace.n_blobs
+            h5open(_run_file(killed), "r+") do file
+                for (path, extra) in (
+                    ("time", 1), ("bodies/body_1/phase_state", 1),
+                    ("diagnostics/steps", 1), ("VTKHDF/Points", n),
+                    ("VTKHDF/NumberOfPoints", 1), ("VTKHDF/Steps/Values", 1),
+                )
+                    dims = size(file[path])
+                    longer = (dims[1:(end - 1)]..., dims[end] + extra)
+                    HDF5.set_extent_dims(file[path], longer)
+                end
+            end
+
+            resumed = _io_simulation(job_bodies(), directory; existing = :resume)
+            @test resumed.step_counter[] == 4
+            # Cut back on resuming, before any new frame could write over them.
+            _on_disk(resumed) do file
+                for path in ("time", "diagnostics/steps", "VTKHDF/Steps/Values")
+                    @test length(file[path]) == 5
+                end
+                @test size(file["bodies/body_1/phase_state"], 3) == 5
+                @test size(file["VTKHDF/Points"]) == (3, 5n)
+                @test length(file["VTKHDF/NumberOfPoints"]) == 5
+            end
+            run!(resumed, T(1); show_progress = false)
+            h5open(_run_file(whole)) do expected
+                h5open(_run_file(resumed)) do file
+                    @test read(file["step"]) == 0:8
+                    @test read(file["blobs/time"]) == read(expected["blobs/time"])
+                    @test read(file["bodies/body_1/phase_state"]) ≈
+                        read(expected["bodies/body_1/phase_state"]) rtol = 1e-9
+                    @test read(file["VTKHDF/Steps/PointOffsets"]) == (0:8) .* n
+                end
+            end
+        end
+    end
+
+    @testset "AB2 continues with its history when the last frame is one step on" begin
+        # With V_x(t) = t prescribed, x is the integrator's sum of it, so a
+        # continuation with the history restored gives the uninterrupted run's x
+        # bit for bit, where an Euler restart would not.
+        zero_force = PrescribedGeneralisedForce(ConstantSource(zero(T)))
+        driven() = (RigidSphere(
+            12, T(0.6) * sqrt(T(12)), SVector{3,T}(0, 0, 0), Orientation{T}(),
+            (
+                PrescribedPhaseVelocity(AnalyticSource((axes, time) -> time)),
+                zero_force, zero_force, zero_force, zero_force, zero_force,
+            ),
+        ),)
+        launch(bodies, directory; settings...) = _io_simulation(
+            bodies, directory; integrator = AdamsBashforth2Integrator(bodies, T),
+            settings...,
+        )
+        mktempdir() do directory
+            whole = driven()
+            run!(launch(whole, directory; name = "whole"), T(1); show_progress = false)
+            first_part = launch(driven(), directory; existing = :resume)
+            run!(first_part, T(0.5); show_progress = false)
+            resumed = driven()
+            sim = launch(resumed, directory; existing = :resume)
+            @test all(sim.integrator.has_history)
+            run!(sim, T(1); show_progress = false)
+            @test resumed[1].centre_position[1] == whole[1].centre_position[1]
+        end
+    end
+
+    @testset "Refuses a job that describes another run" begin
+        mktempdir() do directory
+            run!(_io_simulation(job_bodies(), directory), T(0.25); show_progress = false)
+            resume(bodies = job_bodies(); settings...) =
+                _io_simulation(bodies, directory; existing = :resume, settings...)
+            sphere, cilium = job_bodies()
+            twice = PrescribedGeneralisedForce(ConstantSource(T(2)))
+            pushed_twice = _io_sphere(T, 12, (0, 0, 0); force_x = twice)
+            @test_throws "numerics/time_integrator/dt" resume(; dt = 0.25)
+            @test_throws "body 2" resume((sphere, _io_cilium(T, 0.5, 30)))
+            @test_throws "DOF 1" resume((pushed_twice, cilium))
+        end
+    end
+
+    @testset "A run file without a frame starts the run again" begin
+        mktempdir() do directory
+            # The force table starts at t = 0.5, so the priming solve fails.
+            late = TabulatedSource(ones(T, 3), range(T(0.5), T(1); length = 3))
+            force_x = PrescribedGeneralisedForce(late)
+            failed = _io_simulation((_io_sphere(T, 12, (0, 0, 0); force_x),), directory)
+            @test_throws BoundsError run!(failed, T(0.25); show_progress = false)
+            again = _io_simulation(
+                (_io_sphere(T, 12, (0, 0, 0)),), directory; existing = :resume,
+            )
+            run!(again, T(0.25); show_progress = false)
+            h5open(_run_file(again)) do file
+                @test read(file["step"]) == [0, 1, 2]
+                @test read(file["run/launches/status"]) == ["completed"]
+            end
         end
     end
 end

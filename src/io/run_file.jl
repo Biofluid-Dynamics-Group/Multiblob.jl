@@ -45,6 +45,11 @@ function load_frame!(bodies::Tuple, file::HDF5.File, frame::Integer)
         "load_frame!: the run has $n_frames frames; asked for frame $frame.",
     ))
     _check_bodies(file, bodies, "load_frame!")
+    return _load_state!(bodies, file, frame)
+end
+
+"Put frame `frame`'s state into `bodies`, known to be the run's; return its time."
+function _load_state!(bodies::Tuple, file::HDF5.File, frame::Integer)
     recorded = file["bodies"]
     group_names = read(recorded["body_group"])
     members = read(recorded["body_member"])

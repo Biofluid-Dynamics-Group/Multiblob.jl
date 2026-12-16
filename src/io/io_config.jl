@@ -10,8 +10,9 @@ Fields:
 - `stride`: steps between frames.
 - `blob_stride`: steps between blob frames, a multiple of `stride`.
 - `exclude`: optional parts left out, any of `IO_EXCLUDABLE`.
-- `existing`: what to do when the run directory exists — `:error`, or
-  `:replace`, which deletes it and starts again.
+- `existing`: what to do when the run directory exists — `:error`;
+  `:replace`, which deletes it and starts again; or `:resume`, which continues
+  the run in it (specs/data-handling/io.md §Resume).
 
 Plain data: the open run file lives on `SimulationWriter`.
 """
@@ -30,7 +31,7 @@ const IO_EXCLUDABLE = (
     :blob_forces, :colouring,
 )
 
-const _IO_EXISTING = (:error, :replace)
+const _IO_EXISTING = (:error, :replace, :resume)
 
 """
     IOConfig(

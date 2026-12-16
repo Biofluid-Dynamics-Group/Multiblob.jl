@@ -124,16 +124,17 @@ _hard_link!(file::HDF5.File, target::AbstractString, name::AbstractString) =
     )
 
 """
-    _create_blob_part!(file, workspace, exclude, colouring_rows, capacity)
+    _blob_part!(layout, file, workspace, exclude, colouring_rows, capacity)
         -> (blob_time, blob_series, colouring, index)
 
-Create every dataset of the blob fields, with buffers for `capacity` blob frames.
-With blob positions, they live in the ParaView part and `/blobs` gives them
-second names; without, there are no points to draw, so the remaining fields are
-ordinary datasets under `/blobs` and there is neither an index nor colouring.
+Every dataset of the blob fields, with buffers for `capacity` blob frames;
+created for a new run, opened to resume one (`layout`). With blob positions,
+they live in the ParaView part and `/blobs` gives them second names; without,
+there are no points to draw, so the remaining fields are ordinary datasets under
+`/blobs` and there is neither an index nor colouring.
 """
-function _create_blob_part!(
-    file::HDF5.File, workspace::SystemWorkspace{T}, exclude::Tuple,
+function _blob_part!(
+    layout, file::HDF5.File, workspace::SystemWorkspace{T}, exclude::Tuple,
     colouring_rows, capacity::Int,
 ) where {T<:AbstractFloat}
     n = workspace.n_blobs
@@ -144,59 +145,65 @@ function _create_blob_part!(
         ) if !(part in exclude)
     ]
     blob_field(parent, name, source) = GatheredSeries(
-        BufferedDataset(parent, name, T, (3,), n, capacity), source, [1:(3n)],
+        BufferedDataset(layout, parent, name, T, (3,), n, capacity), source, [1:(3n)],
     )
 
     if :blob_positions in exclude
-        blobs = HDF5.create_group(file, "blobs")
-        blobs["body_index"] = _body_index_array(workspace)
-        blob_time = BufferedDataset(blobs, "time", Float64, (), 1, capacity)
+        blobs = _group(layout, file, "blobs")
+        _once(() -> blobs["body_index"] = _body_index_array(workspace), layout)
+        blob_time = BufferedDataset(layout, blobs, "time", Float64, (), 1, capacity)
         series = GatheredSeries{T,1}[
             blob_field(blobs, name, source) for (name, source) in fields
         ]
         return blob_time, series, ColouringSeries[], nothing
     end
 
-    root = HDF5.create_group(file, "VTKHDF")
-    HDF5.attributes(root)["Version"] = Int64[2, 0]
-    _write_ascii_attribute!(root, "Type", "PolyData")
+    root = _group(layout, file, "VTKHDF")
+    _once(layout) do
+        HDF5.attributes(root)["Version"] = Int64[2, 0]
+        _write_ascii_attribute!(root, "Type", "PolyData")
+    end
     tables = IndexTable[]
     function table!(parent, name, constant, slope)
-        buffered = BufferedDataset(parent, name, Int64, (), 1, capacity)
+        buffered = BufferedDataset(layout, parent, name, Int64, (), 1, capacity)
         push!(tables, IndexTable(buffered, constant, slope))
     end
 
     series = [blob_field(root, "Points", workspace.blob_positions)]
     table!(root, "NumberOfPoints", n, 0)
     for name in _VTKHDF_TOPOLOGIES
-        group = HDF5.create_group(root, name)
+        group = _group(layout, root, name)
         populated = name == "Vertices"
         # One vertex cell per blob, written once and re-read at offset 0 every
         # step. An empty cell category still carries a one-element offsets array.
-        group["Offsets"] = populated ? collect(Int64, 0:n) : Int64[0]
-        group["Connectivity"] = populated ? collect(Int64, 0:(n - 1)) : Int64[]
+        _once(layout) do
+            group["Offsets"] = populated ? collect(Int64, 0:n) : Int64[0]
+            group["Connectivity"] = populated ? collect(Int64, 0:(n - 1)) : Int64[]
+        end
         cells = populated ? n : 0
         table!(group, "NumberOfCells", cells, 0)
         table!(group, "NumberOfConnectivityIds", cells, 0)
     end
 
-    steps = HDF5.create_group(root, "Steps")
-    HDF5.attributes(steps)["NSteps"] = Int64(0)
-    blob_time = BufferedDataset(steps, "Values", Float64, (), 1, capacity)
+    steps = _group(layout, root, "Steps")
+    _once(() -> HDF5.attributes(steps)["NSteps"] = Int64(0), layout)
+    blob_time = BufferedDataset(layout, steps, "Values", Float64, (), 1, capacity)
     table!(steps, "PartOffsets", 0, 1)
     table!(steps, "NumberOfParts", 1, 0)
     table!(steps, "PointOffsets", 0, n)
     n_topologies = length(_VTKHDF_TOPOLOGIES)
     topology_offsets = map(("CellOffsets", "ConnectivityIdOffsets")) do name
-        zero_rows = BufferedDataset(steps, name, Int64, (n_topologies,), 1, capacity)
+        zero_rows = BufferedDataset(
+            layout, steps, name, Int64, (n_topologies,), 1, capacity,
+        )
         fill!(zero_rows.buffer, 0)
         zero_rows
     end
 
-    point_data = HDF5.create_group(root, "PointData")
-    offsets = HDF5.create_group(steps, "PointDataOffsets")
+    point_data = _group(layout, root, "PointData")
+    offsets = _group(layout, steps, "PointDataOffsets")
     # Static: written once, so every step re-reads it at offset 0.
-    point_data["body_index"] = _body_index_array(workspace)
+    _once(() -> point_data["body_index"] = _body_index_array(workspace), layout)
     table!(offsets, "body_index", 0, 0)
     for (name, source) in fields
         push!(series, blob_field(point_data, name, source))
@@ -206,28 +213,39 @@ function _create_blob_part!(
     colouring = ColouringSeries[]
     if !(:colouring in exclude)
         for (name, (state_rows, periods)) in colouring_rows
-            buffered = BufferedDataset(point_data, name, Float32, (), n, capacity)
-            HDF5.attributes(buffered.dataset)["colouring_array"] =
-                "for colouring only: each blob holds its body's $(name), wrapped " *
-                "to [0, period); NaN for bodies without it. Unwrapped values are " *
-                "in /bodies/<group>/phase_state."
+            buffered = BufferedDataset(layout, point_data, name, Float32, (), n, capacity)
+            _once(layout) do
+                HDF5.attributes(buffered.dataset)["colouring_array"] =
+                    "for colouring only: each blob holds its body's $(name), wrapped " *
+                    "to [0, period); NaN for bodies without it. Unwrapped values are " *
+                    "in /bodies/<group>/phase_state."
+            end
             push!(colouring, ColouringSeries(buffered, state_rows, periods))
             table!(offsets, name, 0, n)
         end
     end
 
-    HDF5.create_group(file, "blobs")
-    _hard_link!(file, "VTKHDF/Points", "blobs/positions")
-    for (name, _) in fields
-        _hard_link!(file, "VTKHDF/PointData/" * name, "blobs/" * name)
+    _once(layout) do
+        HDF5.create_group(file, "blobs")
+        _hard_link!(file, "VTKHDF/Points", "blobs/positions")
+        for (name, _) in fields
+            _hard_link!(file, "VTKHDF/PointData/" * name, "blobs/" * name)
+        end
+        _hard_link!(file, "VTKHDF/PointData/body_index", "blobs/body_index")
+        _hard_link!(file, "VTKHDF/Steps/Values", "blobs/time")
     end
-    _hard_link!(file, "VTKHDF/PointData/body_index", "blobs/body_index")
-    _hard_link!(file, "VTKHDF/Steps/Values", "blobs/time")
 
     index = ParaViewIndex(
         tables, topology_offsets, HDF5.open_attribute(steps, "NSteps"), Ref(zero(Int64)),
     )
     return blob_time, series, colouring, index
+end
+
+"Set `Steps/@NSteps`, the number of blob frames VTK reads."
+function _set_n_steps!(index::ParaViewIndex, n_steps::Int)
+    index.n_steps_value[] = n_steps
+    HDF5.API.h5a_write(index.n_steps, HDF5.hdf5_type_id(Int64), index.n_steps_value)
+    return nothing
 end
 
 _write_index!(::Nothing, ::Int, ::Int) = nothing
@@ -244,7 +262,6 @@ function _write_index!(index::ParaViewIndex, blob_frames_before::Int, n::Int)
     for zero_rows in index.topology_offsets
         _write_frames!(zero_rows, blob_frames_before, n)
     end
-    index.n_steps_value[] = blob_frames_before + n
-    HDF5.API.h5a_write(index.n_steps, HDF5.hdf5_type_id(Int64), index.n_steps_value)
+    _set_n_steps!(index, blob_frames_before + n)
     return nothing
 end

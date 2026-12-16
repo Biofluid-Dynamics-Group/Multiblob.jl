@@ -36,7 +36,6 @@ include("time/adams_bashforth_2.jl")
 include("interface/physics_config.jl")
 include("interface/solver_config.jl")
 include("interface/time_config.jl")
-# The writer records the configuration, so it follows the configuration types.
 include("io/buffered_dataset.jl")
 include("io/body_groups.jl")
 include("io/vtkhdf.jl")
@@ -44,6 +43,7 @@ include("io/metadata.jl")
 include("io/simulation_writer.jl")
 include("io/run_file.jl")
 include("solver/simulation.jl")
+include("io/resume.jl")
 include("solver/advance_timestep.jl")
 include("solver/run.jl")
 
@@ -131,9 +131,7 @@ export Orientation,
 # Extension interfaces that a script never calls are public but not exported, so
 # their generic names stay out of the user's namespace: the spaces of phase
 # variables (`Circle` is also exported by Makie, which the examples load next to
-# Multiblob) — specs/bodies/phase_variables.md; the settings report
-# `parameters` — specs/data-handling/io.md §Settings; and `restore_history!`,
-# which only resume calls — specs/time/adams_bashforth_2.md §History at Resume.
+# Multiblob)
 public EuclideanSpace,
     Circle,
     RotationGroup,

@@ -12,9 +12,9 @@ data/
 └── examples/
     └── <tutorial>/
         ├── <simulation>/
-        │   ├── simulation.vtkhdf  # canonical store; open this in ParaView
-        │   ├── metadata.toml      # run start, parameters, integrator, mobility
-        │   ├── summary.toml       # totals/averages, written at the end of run!
+        │   ├── simulation.vtkhdf  # the run file; open this in ParaView
+        │   ├── metadata.toml      # copy of the run file's settings
+        │   ├── summary.toml       # copy of the run summary, written when run! ends
         │   └── prescriptions/     # per-body prescription record, one file per body
         ├── prescriptions_measured/
         │   └── body_<i>.h5        # if the tutorial calls extract_prescriptions

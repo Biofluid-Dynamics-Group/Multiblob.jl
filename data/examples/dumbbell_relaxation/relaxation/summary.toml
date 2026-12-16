@@ -1,8 +1,13 @@
-total_wall_clock_seconds = 0.04668191000000001
-average_mobility_wall_clock_seconds = 8.671012838801676e-6
+# A copy of the run summary in the run file, for reading by eye.
+# Nothing reads this file back: simulation.vtkhdf is the record.
+
 final_time = 14.0
-average_gmres_iterations = 23.20114122681883
-integrator = "ExplicitEulerIntegrator"
-mobility = "RPYMobility"
-total_mobility_wall_clock_seconds = 0.006078379999999975
-n_steps = 701
+frames = 351
+launches = 1
+mobility_seconds = 0.007537309000000001
+solver_iterations = 16064
+solver_residual_max = 5.506176867414496e-12
+status = "completed"
+step_seconds = 0.21275474100000002
+steps = 700
+write_seconds = 0.0005647400000000001

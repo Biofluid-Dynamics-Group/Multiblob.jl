@@ -396,7 +396,9 @@ dictionary literally, or pass `body_parameters(existing_body)`.
 ## Run-Start Record
 
 The driver `run!` writes one `prescriptions.h5` per body before the
-first timestep regardless of source kinds. Once composite bodies make bodies
+first timestep of a new run, regardless of source kinds. A resumed run keeps
+them, and resume checks the job's prescriptions against them ([io.md](io.md)
+§Resume). Once composite bodies make bodies
 numerous, this record moves into the run file, each distinct prescription
 stored once ([io.md](io.md) §Run Directory); until then it is one file per
 body. The file lives at

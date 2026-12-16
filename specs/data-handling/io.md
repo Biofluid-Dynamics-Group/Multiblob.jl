@@ -520,27 +520,38 @@ frames.
 ## Resume
 
 With `existing = :resume`, the same job script starts a new run when the run
-directory has no run file, and continues the run otherwise:
+directory has no run file, or one without a frame (a run that failed before
+its first frame is started again, as with `:replace`), and continues the run
+otherwise:
 
-1. **Check.** The physics, numerics, output settings, bodies (types, phase
-   variables, parameters, prescriptions) and group table must equal those in
-   the run file; only `t_end` may change. A difference is an error naming it.
-2. **Trim.** Datasets longer than `length(time)` (a batch cut short by the kill)
-   are cut back.
+1. **Check.** The settings — physics, numerics, output — must equal those the
+   run file records, and so must the bodies: as many, in the same order, each
+   with the recorded body type, float type, phase variables and parameters, and
+   with the prescriptions its prescription file records — per DOF the same kind
+   and source: the same constant, the same table, or, for an analytic source,
+   the same values at the recorded times. Only `t_end` may change; the `run`
+   settings, such as the script's name, are not compared. A difference is an
+   `ArgumentError` naming it, raised before the run file is changed.
+2. **Trim.** A frame is complete once `time` and `step` both hold it, and a blob
+   frame once the ParaView index counts it (`/blobs/time` holds it, without a
+   ParaView part). Datasets holding more — a batch cut short by a kill — are cut
+   back to the complete frames.
 3. **Load the last frame.** Its state goes into the bodies
    (`unpack_phase_state!`), and the simulation takes its time and step.
 4. **Restore the integrator's history** where the file holds it. Adams–Bashforth
    2 needs the phase velocity of the step before. When the frame before the last
-   is exactly one full step earlier (stride 1), its `phase_velocities` is that
-   velocity — recorded and applied velocities come from the same helper
-   ([simulation_loop.md](../solver/simulation_loop.md) §7) — and is handed to the
-   integrator. Otherwise (a stride above 1, or a last step shortened to land on
-   `t_end`), the integrator restarts with one Euler step, as `run!` does after a
-   shortened step. That one step's error is of order $\Delta t^2$, the order of
-   the method's global error, so the accuracy of the run is unchanged.
+   is exactly one full step earlier — one step on, and `dt` later — its
+   `phase_velocities` is that velocity — recorded and applied velocities come
+   from the same helper ([simulation_loop.md](../solver/simulation_loop.md) §7)
+   — and is handed to the integrator. Otherwise (a stride above 1, a last step
+   shortened to land on `t_end`, or phase velocities left out), the integrator
+   restarts with one Euler step, as `run!` does after a shortened step. That one
+   step's error is of order $\Delta t^2$, the order of the method's global
+   error, so the accuracy of the run is unchanged.
 5. **Continue.** A new launch is recorded, `run!` performs its priming solve at
    the loaded state without writing a frame (the last frame already holds it),
-   and frames are appended.
+   and frames are appended. The prescription files are not written again: they
+   record what drove the run from its start.
 
 The continuation agrees with an uninterrupted run to the solver tolerance when
 the history was restored, and to the integrator's accuracy otherwise.

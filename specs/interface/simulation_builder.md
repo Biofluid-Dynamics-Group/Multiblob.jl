@@ -178,10 +178,11 @@ The constructor:
    `simulation.vtkhdf`, records the physics, numerics and output settings (and
    copies them into `metadata.toml`), and creates every dataset the run will
    append to. With
-   `existing = :resume` and a run file present, it instead checks the
-   configuration against the run file, loads the last frame's state into the
-   bodies and, where the file holds it, the integrator's history; the
-   simulation starts at that frame's time and step
+   `existing = :resume` and a run file holding a frame, it instead checks the
+   configuration against the run file, opens what the run will append to, and
+   cuts back what a kill left beyond the last complete frame; the bodies then
+   take the last frame's state and, where the file holds it, the integrator its
+   history, and the simulation starts at that frame's time and step
    ([io.md](../data-handling/io.md) §Resume).
 4. If `log == true` (default when I/O is attached), creates a `StepLogger`
    named after the integrator and mobility types.
@@ -223,10 +224,9 @@ Behaviour:
    to the number of steps. If a logger is attached, the bar is registered on
    `sim.logger.progress` so the logger's `on_step!` advances it; otherwise
    the run-loop ticks it directly.
-6. Performs the priming solve at $t_0$. If I/O is attached, writes the
-   run-start prescription records and, on a fresh run, the initial frame; a
-   resumed run's last frame already holds that state, so it is not written
-   again.
+6. Performs the priming solve at $t_0$. If I/O is attached and the run is new,
+   writes the run-start prescription records and the initial frame; a resumed
+   run has both already, its last frame holding the state it starts from.
 7. Takes the `n_full` full steps, each the step of `advance_timestep!`, with
    those settings. The time at the end of step $k$ is computed from the count,
    $t_0 + k\,\Delta t$, rather than summed step by step, so round-off does not

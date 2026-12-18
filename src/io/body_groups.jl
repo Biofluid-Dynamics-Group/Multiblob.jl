@@ -129,9 +129,6 @@ function _write_group_description!(group::HDF5.Group, body)
     return nothing
 end
 
-_prescription_role(::PrescribedPhaseVelocity) = "phase_velocity"
-_prescription_role(::PrescribedGeneralisedForce) = "generalised_force"
-
 "What does not change in time, one column per member: roles, blob ranges, parameters."
 function _write_member_data!(
     group::HDF5.Group, group_name::AbstractString, bodies::Tuple, members::Vector{Int},

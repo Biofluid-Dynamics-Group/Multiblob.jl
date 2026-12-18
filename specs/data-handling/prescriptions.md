@@ -268,6 +268,7 @@ prescriptions.h5
   /body                                       (attrs)
     type                    = "<body type name>"
     phase_dof_count         = d
+    phase_state_count       = length of the body's phase state
     prescription_axis_count = P
     /parameters/<key>       = one dataset per body_parameters key
   /dof_<i>                                    (i = 1..d, one group per DOF)

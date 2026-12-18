@@ -1,7 +1,6 @@
 using HDF5
 using StaticArrays
 using Test
-using TOML
 
 using Multiblob
 
@@ -134,9 +133,9 @@ end
 
         HDF5.h5open(path, "r") do file
             @test read(HDF5.attributes(file["body"])["type"]) == "RigidBody"
-            params = TOML.parse(read(HDF5.attributes(file["body"])["parameters"]))
-            @test params["kind"] == "RigidSphere"
-            @test params["num_blobs"] == 8
+            # Plain datasets, so any language reads them.
+            @test read(file["body/parameters/kind"]) == "RigidSphere"
+            @test read(file["body/parameters/num_blobs"]) == 8
             @test read(HDF5.attributes(file["body"])["phase_dof_count"]) == 6
             @test read(HDF5.attributes(file["body"])["prescription_axis_count"]) == 0
 
@@ -175,7 +174,8 @@ end
 
         HDF5.h5open(path, "r") do file
             @test read(HDF5.attributes(file["dof_1"])["source_type"]) == "tabulated"
-            @test read(HDF5.attributes(file["dof_1"])["original"]) == "user_tabulated"
+            @test read(HDF5.attributes(file["dof_1"])["origin"]) == "user_tabulated"
+            @test read(HDF5.attributes(file["dof_1"])["description"]) == ""
             @test read(HDF5.attributes(file["dof_1"])["live_axes"]) == ["time"]
             stored_axis = read(file["dof_1"]["axes"]["1"])
             stored_values = read(file["dof_1"]["values"])
@@ -207,12 +207,25 @@ end
 
         HDF5.h5open(path, "r") do file
             @test read(HDF5.attributes(file["dof_1"])["source_type"]) == "analytic_sampled"
-            @test read(HDF5.attributes(file["dof_1"])["original"]) == "analytic"
+            @test read(HDF5.attributes(file["dof_1"])["origin"]) == "analytic"
             @test read(HDF5.attributes(file["dof_1"])["live_axes"]) == ["time"]
             stored_axis = read(file["dof_1"]["axes"]["1"])
             stored_values = read(file["dof_1"]["values"])
             @test stored_axis ≈ collect(time_axis)
             @test stored_values ≈ [cos(t) for t in time_axis]
+        end
+
+        # Loaded back it is a table, and saved again it is still analytic.
+        loaded = load_prescriptions(path, body_parameters(body))
+        @test loaded[1].source.origin == "analytic"
+        resaved = joinpath(mktempdir(), "resaved.h5")
+        save_prescriptions(
+            resaved,
+            RigidSphere(6, T(1), SVector{3,T}(0, 0, 0), Orientation{T}(), loaded),
+            time_axis,
+        )
+        HDF5.h5open(resaved, "r") do file
+            @test read(HDF5.attributes(file["dof_1"])["origin"]) == "analytic"
         end
     end
 
@@ -249,22 +262,20 @@ end
     @testset "load_prescriptions round-trips TabulatedSource entries" begin
         T = Float64
         sample_axis = range(zero(T), T(2π); length = 33)
-        sample_values = [sin(t) for t in sample_axis]
-        tabulated_source = TabulatedSource(sample_values, sample_axis)
+        # Large, rough values: a spline evaluated at its own knots misses them in
+        # the last digits, so only kept samples are written again unchanged.
+        sample_values = [T(1.65e4) * sin(T(37) * t) + t^3 for t in sample_axis]
+        tabulated_source = TabulatedSource(
+            sample_values, sample_axis; origin = "measured", description = "a test",
+        )
         zero_source = ConstantSource(zero(T))
-        prescriptions_tuple = (
+        sphere(prescriptions_tuple) = RigidSphere(
+            6, T(1.5), SVector{3,T}(0, 0, 0), Orientation{T}(), prescriptions_tuple,
+        )
+        body = sphere((
             PrescribedPhaseVelocity(tabulated_source),
-            PrescribedGeneralisedForce(zero_source),
-            PrescribedGeneralisedForce(zero_source),
-            PrescribedGeneralisedForce(zero_source),
-            PrescribedGeneralisedForce(zero_source),
-            PrescribedGeneralisedForce(zero_source),
-        )
-        body = RigidSphere(
-            6, T(1.5),
-            SVector{3,T}(0, 0, 0), Orientation{T}(),
-            prescriptions_tuple
-        )
+            ntuple(_ -> PrescribedGeneralisedForce(zero_source), 5)...,
+        ))
         time_axis = range(zero(T), T(1); step = T(0.1))
         path = joinpath(mktempdir(), "tabulated.h5")
         save_prescriptions(path, body, time_axis)
@@ -276,14 +287,23 @@ end
             <:TabulatedSource{1, Tuple{TimeAxis}}
         }
         @test loaded[2] isa PrescribedGeneralisedForce{ConstantSource{T}}
+        @test loaded[1].source.origin == "measured"
+        @test loaded[1].source.description == "a test"
+        @test loaded[1].source.values == sample_values
         empty_axes = SVector{0,T}()
         # In-grid query points; round-trip is identity at Float64 noise floor.
         for query_time in (T(0.137), T(1.041), T(3.42), T(5.91))
-            @test isapprox(
-                evaluate(loaded[1].source, empty_axes, query_time),
-                evaluate(tabulated_source, empty_axes, query_time);
-                atol = T(1e-14),
-            )
+            @test evaluate(loaded[1].source, empty_axes, query_time) ==
+                evaluate(tabulated_source, empty_axes, query_time)
+        end
+
+        # Saved again, as every run does at its start: nothing drifts.
+        resaved = joinpath(mktempdir(), "resaved.h5")
+        save_prescriptions(resaved, sphere(loaded), time_axis)
+        HDF5.h5open(resaved, "r") do file
+            @test read(HDF5.attributes(file["dof_1"])["origin"]) == "measured"
+            @test read(HDF5.attributes(file["dof_1"])["description"]) == "a test"
+            @test read(file["dof_1/values"]) == sample_values
         end
     end
 
@@ -408,12 +428,7 @@ end
             @test entry.source isa TabulatedSource{1, Tuple{TimeAxis}}
         end
 
-        # Bit-for-bit round-trip is on the stored `values` dataset, not on
-        # spline evaluations at knots: cubic-spline coefficient assembly
-        # gives ~1 ULP slack at the knots themselves, even though the
-        # spline definition is interpolating in exact arithmetic. The
-        # contract `extract_prescriptions` promises is that the recorded
-        # Q rows are written verbatim into the output file.
+        # The recorded Q rows are written verbatim.
         recorded_times = _recorded_time(run_dir)
         recorded_q = _recorded(run_dir, 1, "generalised_forces")
         recorded_range = range(
@@ -424,12 +439,7 @@ end
             for j in 1:phase_dof_count(body)
                 stored_values = read(file["dof_$(j)"]["values"])
                 stored_axis = read(file["dof_$(j)"]["axes"]["1"])
-                # `atol = 1e-13` rather than the 1e-14 noise floor: the
-                # writer reconstructs `values` by evaluating the spline at
-                # its own knots (`_write_source!` on `TabulatedSource`),
-                # which adds ~1 ULP of slack per knot on top of the recorded
-                # data — TabulatedSource does not retain the original samples.
-                @test isapprox(stored_values, recorded_q[j, :]; atol = T(1e-13))
+                @test stored_values == recorded_q[j, :]
                 @test stored_axis ≈ collect(recorded_range)
             end
         end
@@ -505,23 +515,51 @@ end
         end
     end
 
-    @testset "extract_prescriptions writes original = \"measured\"" begin
+    @testset "A measured table keeps where it came from through a later run" begin
         T = Float64
         base_directory, run_name, body = _extract_run_one_body(T, "extract_flag")
         run_dir = joinpath(base_directory, run_name)
         params = body_parameters(body)
+        measured = extract_prescriptions(run_dir, 1, params)
 
-        extract_prescriptions(run_dir, 1, params)
-        default_output = joinpath(
-            base_directory, run_name, "prescriptions_measured", "body_1.h5",
+        source_run = h5open(_run_file(run_dir)) do file
+            run_attributes = HDF5.attributes(file["run"])
+            [read(run_attributes[key]) for key in ("name", "run_id", "created")]
+        end
+        loaded = load_prescriptions(measured, params)
+        for (j, prescription) in enumerate(loaded)
+            @test prescription isa PrescribedGeneralisedForce
+            @test prescription.source.origin == "measured"
+            description = prescription.source.description
+            @test all(value -> occursin(value, description), source_run)
+            @test occursin("body 1", description)
+            @test occursin("DOF $j", description)
+            @test occursin("time", description)
+        end
+
+        # A later run records the reused table as measured, with its values.
+        reused = RigidSphere(
+            params["num_blobs"], params["radius"],
+            SVector{3,T}(0, 0, 0), Orientation{T}(), loaded,
         )
-
-        HDF5.h5open(default_output, "r") do file
-            for j in 1:phase_dof_count(body)
-                @test read(HDF5.attributes(file["dof_$(j)"])["original"]) ==
-                    "measured"
-                @test read(HDF5.attributes(file["dof_$(j)"])["kind"]) ==
-                    "generalised_force"
+        sim = Simulation(
+            PhysicsConfig(bodies = (reused,), domain = FreeSpace()),
+            SolverConfig{T}(gmres_reltol = T(1e-8), gmres_maxiter = 200),
+            TimeConfig(ExplicitEulerIntegrator(), T(0.001)),
+            IOConfig("reuse"; output_directory = base_directory),
+        )
+        run!(sim, T(0.005); show_progress = false)
+        start_record = joinpath(base_directory, "reuse", "prescriptions", "body_1.h5")
+        h5open(measured) do extracted
+            h5open(start_record) do recorded
+                for j in 1:phase_dof_count(body), key in ("origin", "description")
+                    @test read(HDF5.attributes(recorded["dof_$(j)"])[key]) ==
+                        read(HDF5.attributes(extracted["dof_$(j)"])[key])
+                end
+                for j in 1:phase_dof_count(body)
+                    @test read(recorded["dof_$(j)/values"]) ==
+                        read(extracted["dof_$(j)/values"])
+                end
             end
         end
     end
@@ -659,6 +697,7 @@ end
         loaded = load_prescriptions(path, body_parameters(body))
         @test loaded isa NTuple{1, PrescribedGeneralisedForce}
         @test loaded[1].source isa TabulatedSource{1, Tuple{PhaseStateAxis{1}}}
+        @test loaded[1].source.values == values
         for ψ in (T(0.2), T(1.7), T(3.9), T(5.5))
             @test isapprox(
                 evaluate(loaded[1].source, SVector{1,T}(ψ), zero(T)),
@@ -705,6 +744,8 @@ end
         loaded = load_prescriptions(measured, params)
         @test loaded isa NTuple{1, PrescribedGeneralisedForce}
         @test loaded[1].source isa TabulatedSource{1, Tuple{PhaseStateAxis{1}}}
+        @test loaded[1].source.origin == "measured"
+        @test occursin("phase", loaded[1].source.description)
 
         # The reconstructed Q(ψ) matches the recorded Q at the recorded phases.
         recorded_phase = _recorded(run_dir, 1, "phase_state")

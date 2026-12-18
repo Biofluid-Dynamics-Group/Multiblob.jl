@@ -57,33 +57,51 @@ function AnalyticSource{LiveAxes}(callable) where {LiveAxes}
 end
 
 """
-    TabulatedSource{N, LiveAxes, Interpolator} <: AbstractPrescriptionSource
+    TabulatedSource{N, LiveAxes, Interpolator, Grid, Values} <: AbstractPrescriptionSource
 
 Wraps an `N`-dimensional cubic-spline interpolator from `Interpolations.jl`.
-Hot-path queries are allocation-free; out-of-grid queries throw —
+Hot-path queries are allocation-free; out-of-grid queries throw. It also keeps
+the samples the spline was built on, `grid` and `values`, and where they came
+from: `origin` (`"user_tabulated"`, `"analytic"` or `"measured"`) and a free-text
+`description`. Saving the source writes these unchanged —
 specs/data-handling/prescriptions.md §TabulatedSource.
 """
-struct TabulatedSource{N, LiveAxes, Interpolator} <: AbstractPrescriptionSource
+struct TabulatedSource{N, LiveAxes, Interpolator, Grid, Values} <:
+    AbstractPrescriptionSource
     interpolator::Interpolator
+    grid::Grid
+    values::Values
+    origin::String
+    description::String
 end
 
 """
-    TabulatedSource(values::AbstractVector, time_axis::AbstractRange) -> TabulatedSource
+    TabulatedSource(
+        values::AbstractVector, time_axis::AbstractRange;
+        origin = "user_tabulated", description = "",
+    ) -> TabulatedSource
 
 1D-in-time convenience constructor. Builds a cubic-spline interpolator over
 `values` sampled on `time_axis`, with `Throw()` extrapolation —
 specs/data-handling/prescriptions.md §TabulatedSource.
 """
-function TabulatedSource(values::AbstractVector, time_axis::AbstractRange)
-    raw = interpolate(values, BSpline(Cubic(Line(OnGrid()))))
-    scaled = Interpolations.scale(raw, time_axis)
-    bounded = extrapolate(scaled, Throw())
-    return TabulatedSource{1, Tuple{TimeAxis}, typeof(bounded)}(bounded)
+function TabulatedSource(
+    values::AbstractVector, time_axis::AbstractRange;
+    origin::AbstractString = "user_tabulated", description::AbstractString = "",
+)
+    samples = collect(values)  # a copy: the caller may reuse its vector
+    raw = interpolate(samples, BSpline(Cubic(Line(OnGrid()))))
+    bounded = extrapolate(Interpolations.scale(raw, time_axis), Throw())
+    return _tabulated_source(
+        Tuple{TimeAxis}, bounded, time_axis, samples, origin, description,
+    )
 end
 
 """
-    TabulatedSource(values, phase_axis::AbstractRange, ::PhaseStateAxis{j})
-        -> TabulatedSource
+    TabulatedSource(
+        values, phase_axis::AbstractRange, ::PhaseStateAxis{j};
+        origin = "user_tabulated", description = "",
+    ) -> TabulatedSource
 
 Periodic 1D-in-phase constructor. Builds a periodic cubic-spline interpolator
 (`Cubic(Periodic(OnGrid()))`) over `values` sampled on `phase_axis`, with
@@ -94,12 +112,23 @@ spans one full period (e.g. `range(0, 2π; length = n)`) and the endpoint values
 should coincide (the periodic boundary identifies them).
 """
 function TabulatedSource(
-    values::AbstractVector, phase_axis::AbstractRange, ::PhaseStateAxis{j},
+    values::AbstractVector, phase_axis::AbstractRange, ::PhaseStateAxis{j};
+    origin::AbstractString = "user_tabulated", description::AbstractString = "",
 ) where {j}
-    raw = interpolate(values, BSpline(Cubic(Periodic(OnGrid()))))
-    scaled = Interpolations.scale(raw, phase_axis)
-    bounded = extrapolate(scaled, Periodic())
-    return TabulatedSource{1, Tuple{PhaseStateAxis{j}}, typeof(bounded)}(bounded)
+    samples = collect(values)  # a copy: the caller may reuse its vector
+    raw = interpolate(samples, BSpline(Cubic(Periodic(OnGrid()))))
+    bounded = extrapolate(Interpolations.scale(raw, phase_axis), Periodic())
+    return _tabulated_source(
+        Tuple{PhaseStateAxis{j}}, bounded, phase_axis, samples, origin, description,
+    )
+end
+
+function _tabulated_source(
+    ::Type{LiveAxes}, interpolator, grid, values, origin, description,
+) where {LiveAxes}
+    return TabulatedSource{
+        1, LiveAxes, typeof(interpolator), typeof(grid), typeof(values),
+    }(interpolator, grid, values, String(origin), String(description))
 end
 
 """

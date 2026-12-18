@@ -2,7 +2,7 @@
     save_prescriptions(path::AbstractString, body, time_axis::AbstractRange) -> Nothing
     save_prescriptions(
         path, body_parameters_dict, prescriptions_tuple, time_axis;
-        body_type, prescription_axis_count, original,
+        body_type, prescription_axis_count, phase_state_count,
     ) -> Nothing
 
 Serialise a per-DOF prescription tuple to `path` as a single HDF5 file per the
@@ -22,18 +22,11 @@ sampling are out of scope this pass (rigid bodies expose zero phase-state
 axes); analytic sources whose `LiveAxes` include `PhaseStateAxis` throw a
 clear `ArgumentError`.
 
-`original` controls the `original` attribute on tabulated records:
-`"user_tabulated"` for user-supplied data, `"analytic"` for analytic
-sources sampled onto the time grid, `"measured"` for reaction forces
-recovered by `extract_prescriptions`. `ConstantSource` records always
-ignore `original` (their value carries no provenance ambiguity).
-`AnalyticSource` records always write `"analytic"` (intrinsic origin).
-The kwarg controls only `TabulatedSource` records.
+A `TabulatedSource` is written as it was built: its samples, `origin` and
+`description`, unchanged. A sampled `AnalyticSource` is recorded with
+`origin = "analytic"`. Body parameters are written one dataset per key.
 """
-function save_prescriptions(
-    path::AbstractString, body, time_axis::AbstractRange;
-    original::AbstractString = "user_tabulated",
-)
+function save_prescriptions(path::AbstractString, body, time_axis::AbstractRange)
     return save_prescriptions(
         path,
         body_parameters(body),
@@ -42,7 +35,6 @@ function save_prescriptions(
         body_type = string(nameof(typeof(body))),
         prescription_axis_count = length(prescription_axis_state_vector(body)),
         phase_state_count = phase_state_count(body),
-        original = original,
     )
 end
 
@@ -54,148 +46,79 @@ function save_prescriptions(
     body_type::AbstractString = "unknown",
     prescription_axis_count::Int = 0,
     phase_state_count::Int = 0,
-    original::AbstractString = "user_tabulated",
 )
     HDF5.h5open(path, "w") do file
         body_group = HDF5.create_group(file, "body")
         HDF5.attributes(body_group)["type"] = body_type
-        HDF5.attributes(body_group)["parameters"] =
-            _toml_encode(body_parameters_dict)
         HDF5.attributes(body_group)["phase_dof_count"] =
             length(prescriptions_tuple)
         HDF5.attributes(body_group)["prescription_axis_count"] =
             prescription_axis_count
         HDF5.attributes(body_group)["phase_state_count"] = phase_state_count
+        parameters_group = HDF5.create_group(body_group, "parameters")
+        for (key, value) in body_parameters_dict
+            parameters_group[key] = value
+        end
 
-        for j in eachindex(prescriptions_tuple)
+        for (j, prescription) in enumerate(prescriptions_tuple)
             group = HDF5.create_group(file, "dof_$(j)")
-            _write_prescription!(
-                group, prescriptions_tuple[j], time_axis; original = original,
-            )
+            HDF5.attributes(group)["kind"] = _prescription_role(prescription)
+            _write_source!(group, prescription.source, time_axis)
         end
     end
     return nothing
 end
 
-function _toml_encode(parameters::AbstractDict)
-    io = IOBuffer()
-    TOML.print(io, parameters)
-    return String(take!(io))
-end
+_prescription_role(::PrescribedPhaseVelocity) = "phase_velocity"
+_prescription_role(::PrescribedGeneralisedForce) = "generalised_force"
 
-function _write_prescription!(
-    group::HDF5.Group,
-    prescription::PrescribedPhaseVelocity,
-    time_axis::AbstractRange;
-    original::AbstractString = "user_tabulated",
-)
-    HDF5.attributes(group)["kind"] = "phase_velocity"
-    _write_source!(group, prescription.source, time_axis; original = original)
-    return nothing
-end
-
-function _write_prescription!(
-    group::HDF5.Group,
-    prescription::PrescribedGeneralisedForce,
-    time_axis::AbstractRange;
-    original::AbstractString = "user_tabulated",
-)
-    HDF5.attributes(group)["kind"] = "generalised_force"
-    _write_source!(group, prescription.source, time_axis; original = original)
-    return nothing
-end
-
-# `original` is meaningful only for TabulatedSource records. ConstantSource has
-# no provenance ambiguity (the value is the data); AnalyticSource records its
-# intrinsic origin. Both accept and ignore the kwarg so the top-level call
-# signature stays uniform.
-function _write_source!(
-    group::HDF5.Group, source::ConstantSource, _time_axis::AbstractRange;
-    original::AbstractString = "user_tabulated",
-)
+function _write_source!(group::HDF5.Group, source::ConstantSource, ::AbstractRange)
     HDF5.attributes(group)["source_type"] = "constant"
-    HDF5.attributes(group)["original"] = original
     HDF5.attributes(group)["value"] = source.value
     return nothing
 end
 
-function _write_source!(
-    group::HDF5.Group,
-    source::TabulatedSource{1, Tuple{TimeAxis}},
-    _time_axis::AbstractRange;
-    original::AbstractString = "user_tabulated",
-)
-    HDF5.attributes(group)["source_type"] = "tabulated"
-    HDF5.attributes(group)["original"] = original
-    HDF5.attributes(group)["live_axes"] = ["time"]
-    knots, values = _table(source)
-    axes_group = HDF5.create_group(group, "axes")
-    axes_group["1"] = knots
-    group["values"] = values
-    return nothing
+function _write_source!(group::HDF5.Group, source::TabulatedSource{1}, ::AbstractRange)
+    return _write_table!(
+        group, "tabulated", source.origin, source.description, _live_axis(source),
+        source.grid, source.values,
+    )
 end
 
 function _write_source!(
-    group::HDF5.Group,
-    source::TabulatedSource{1, Tuple{PhaseStateAxis{j}}},
-    _time_axis::AbstractRange;
-    original::AbstractString = "user_tabulated",
-) where {j}
-    HDF5.attributes(group)["source_type"] = "tabulated"
-    HDF5.attributes(group)["original"] = original
-    HDF5.attributes(group)["live_axes"] = ["phase"]
-    knots, values = _table(source)
-    axes_group = HDF5.create_group(group, "axes")
-    axes_group["1"] = knots
-    group["values"] = values
-    return nothing
-end
-
-"The knots of a tabulated source and its values there, as its record holds them."
-function _table(source::TabulatedSource{1, Tuple{TimeAxis}})
-    knots = collect(Interpolations.knots(source.interpolator))
-    return knots, [source.interpolator(t) for t in knots]
-end
-
-# Periodic phase-axis table. `Periodic()` extrapolation makes
-# `knots(interpolator)` infinite, so recover the finite one-period grid from the
-# wrapped scaled interpolation (`parent`) and re-evaluate the values there —
-# specs/bodies/fourier_cilium.md §Phase-Axis Calibration Support.
-function _table(source::TabulatedSource{1, Tuple{PhaseStateAxis{j}}}) where {j}
-    knots = collect(Interpolations.knots(parent(source.interpolator)))
-    return knots, [source.interpolator(k) for k in knots]
-end
-
-function _write_source!(
-    group::HDF5.Group,
-    source::AnalyticSource{Callable, Tuple{TimeAxis}},
-    time_axis::AbstractRange;
-    original::AbstractString = "user_tabulated",
+    group::HDF5.Group, source::AnalyticSource{Callable, Tuple{TimeAxis}},
+    time_axis::AbstractRange,
 ) where {Callable}
-    # AnalyticSource always records "analytic" regardless of the caller's
-    # `original` — the origin is intrinsic (the callable defined the data),
-    # so the kwarg is accepted for signature uniformity but ignored here.
-    HDF5.attributes(group)["source_type"] = "analytic_sampled"
-    HDF5.attributes(group)["original"] = "analytic"
-    HDF5.attributes(group)["live_axes"] = ["time"]
     T = eltype(time_axis)
     axis_state = SVector{0,T}()
     samples = [evaluate(source, axis_state, T(t)) for t in time_axis]
-    axes_group = HDF5.create_group(group, "axes")
-    axes_group["1"] = collect(time_axis)
-    group["values"] = samples
-    return nothing
+    return _write_table!(
+        group, "analytic_sampled", "analytic", "", "time", time_axis, samples,
+    )
 end
 
-function _write_source!(
-    ::HDF5.Group, source::AbstractPrescriptionSource, ::AbstractRange;
-    original::AbstractString = "user_tabulated",
-)
+function _write_source!(::HDF5.Group, source::AbstractPrescriptionSource, ::AbstractRange)
     throw(ArgumentError(
-        "save_prescriptions: source kind $(typeof(source)) is not supported " *
-        "in Pass 2. Only ConstantSource, TabulatedSource{1, Tuple{TimeAxis}}, " *
-        "and AnalyticSource{_, Tuple{TimeAxis}} are serialisable."
+        "save_prescriptions: cannot record a source of type $(typeof(source)); " *
+        "ConstantSource, one-axis TabulatedSource and AnalyticSource over time can " *
+        "be recorded.",
     ))
+end
+
+_live_axis(::TabulatedSource{1, Tuple{TimeAxis}}) = "time"
+_live_axis(::TabulatedSource{1, Tuple{PhaseStateAxis{j}}}) where {j} = "phase"
+
+function _write_table!(
+    group::HDF5.Group, source_type, origin, description, live_axis, grid, values,
+)
+    attributes = HDF5.attributes(group)
+    attributes["source_type"] = source_type
+    attributes["origin"] = origin
+    attributes["description"] = description
+    attributes["live_axes"] = [live_axis]
+    HDF5.create_group(group, "axes")["1"] = collect(grid)
+    group["values"] = values
+    return nothing
 end
 
 """
@@ -220,30 +143,19 @@ end
 
 _recorded(group::HDF5.Group, name::AbstractString) = read(HDF5.attributes(group)[name])
 
-_same_prescription(group::HDF5.Group, prescription::PrescribedPhaseVelocity) =
-    _recorded(group, "kind") == "phase_velocity" &&
-    _same_source(group, prescription.source)
-
-_same_prescription(group::HDF5.Group, prescription::PrescribedGeneralisedForce) =
-    _recorded(group, "kind") == "generalised_force" &&
+_same_prescription(group::HDF5.Group, prescription::AbstractPrescription) =
+    _recorded(group, "kind") == _prescription_role(prescription) &&
     _same_source(group, prescription.source)
 
 _same_source(group::HDF5.Group, source::ConstantSource) =
     _recorded(group, "source_type") == "constant" &&
     isequal(_recorded(group, "value"), source.value)
 
-_same_source(group::HDF5.Group, source::TabulatedSource{1, Tuple{TimeAxis}}) =
-    _same_table(group, source, "time")
-
-_same_source(
-    group::HDF5.Group, source::TabulatedSource{1, Tuple{PhaseStateAxis{j}}},
-) where {j} = _same_table(group, source, "phase")
-
-function _same_table(group::HDF5.Group, source::TabulatedSource, live_axis::String)
+function _same_source(group::HDF5.Group, source::TabulatedSource{1})
     _recorded(group, "source_type") == "tabulated" || return false
-    _recorded(group, "live_axes") == [live_axis] || return false
-    knots, values = _table(source)
-    return isequal(read(group["axes/1"]), knots) && isequal(read(group["values"]), values)
+    _recorded(group, "live_axes") == [_live_axis(source)] || return false
+    return isequal(read(group["axes/1"]), collect(source.grid)) &&
+        isequal(read(group["values"]), source.values)
 end
 
 function _same_source(
@@ -270,16 +182,19 @@ differ (key-level diff in the message), or if a DOF record uses a
 non-`["time"]` live-axes set (1D-in-time only this pass —
 specs/data-handling/prescriptions.md §Out of Scope).
 
-Records flagged `source_type = "analytic_sampled"` reload as
-`TabulatedSource`: the analytic callable is gone by design.
+A tabulated record returns as a `TabulatedSource` with its recorded samples,
+`origin` and `description`. Records flagged `source_type = "analytic_sampled"`
+reload as `TabulatedSource` with `origin = "analytic"`: the analytic callable is
+gone by design.
 """
 function load_prescriptions(
     path::AbstractString, body_parameters_dict::AbstractDict,
 )
     HDF5.h5open(path, "r") do file
         body_group = file["body"]
-        stored_parameters = TOML.parse(
-            read(HDF5.attributes(body_group)["parameters"]),
+        parameters = body_group["parameters"]
+        stored_parameters = Dict{String,Any}(
+            key => read(parameters[key]) for key in keys(parameters)
         )
         _verify_body_parameters(
             stored_parameters, body_parameters_dict, "load_prescriptions",
@@ -358,8 +273,9 @@ end
 
 Read body `body_index`'s recorded generalised forces from the run file in
 `run_directory` and write a fresh prescriptions file populated with
-`PrescribedGeneralisedForce(TabulatedSource(...))` entries flagged
-`original = "measured"`; return its path — specs/data-handling/prescriptions.md
+`PrescribedGeneralisedForce(TabulatedSource(...))` entries with
+`origin = "measured"` and a description naming the source run, the body, the DOF
+and the axis; return its path — specs/data-handling/prescriptions.md
 §Reaction-Force Recovery. Only frames on the run's stride are used.
 
 Every DOF is emitted as `PrescribedGeneralisedForce`, regardless of how
@@ -443,26 +359,20 @@ function _extract_prescriptions_time(
         T(first(recorded_times)), T(last(recorded_times)); length = output_count,
     )
 
-    # When no resampling is requested, build the output spline directly on
-    # the recorded grid: skipping the evaluate-then-rebuild round shaves a
-    # ULP of floating-point slack at each knot. When resampling, the
-    # recorded spline is evaluated at the coarser output grid and a fresh
-    # spline is built through those values.
-    prescriptions_tuple = if output_count == n_recorded
-        ntuple(phase_dof_count_i) do j
-            PrescribedGeneralisedForce(
-                TabulatedSource(body_rows[j, :], recorded_range),
-            )
+    # Resampling evaluates the spline through the recorded values on the
+    # coarser output grid; otherwise the recorded values are kept as they are.
+    empty_axes = SVector{0, T}()
+    prescriptions_tuple = ntuple(phase_dof_count_i) do j
+        samples = body_rows[j, :]
+        if output_count != n_recorded
+            recorded_source = TabulatedSource(samples, recorded_range)
+            samples = [evaluate(recorded_source, empty_axes, t) for t in output_range]
         end
-    else
-        empty_axes = SVector{0, T}()
-        ntuple(phase_dof_count_i) do j
-            recorded_source = TabulatedSource(body_rows[j, :], recorded_range)
-            resampled = [evaluate(recorded_source, empty_axes, t) for t in output_range]
-            return PrescribedGeneralisedForce(
-                TabulatedSource(resampled, output_range),
-            )
-        end
+        return PrescribedGeneralisedForce(TabulatedSource(
+            samples, output_range;
+            origin = "measured",
+            description = _measured_description(recorded, body_index, j, "time"),
+        ))
     end
 
     final_output = output_path === nothing ?
@@ -477,9 +387,17 @@ function _extract_prescriptions_time(
         output_range;
         body_type = body_type,
         prescription_axis_count = 0,
-        original = "measured",
     )
     return final_output
+end
+
+"""
+Where a measured table came from — specs/data-handling/prescriptions.md
+§Reaction-Force Recovery.
+"""
+function _measured_description(recorded, body_index::Int, dof::Int, axis::AbstractString)
+    return "Generalised force on DOF $dof of body $body_index over $axis, measured in " *
+        "$(recorded.source_run)."
 end
 
 # Phase-axis recovery: build a periodic Q(ψ) from the recorded phase state
@@ -530,9 +448,11 @@ function _extract_prescriptions_phase(
         T(recorded_phase[1]), T(recorded_phase[kept]); length = kept,
     )
     prescriptions_tuple = ntuple(phase_dof_count_i) do j
-        PrescribedGeneralisedForce(
-            TabulatedSource(body_rows[j, 1:kept], phase_range, PhaseStateAxis{1}()),
-        )
+        PrescribedGeneralisedForce(TabulatedSource(
+            body_rows[j, 1:kept], phase_range, PhaseStateAxis{1}();
+            origin = "measured",
+            description = _measured_description(recorded, body_index, j, "phase"),
+        ))
     end
 
     final_output = output_path === nothing ?
@@ -548,7 +468,6 @@ function _extract_prescriptions_phase(
         body_type = body_type,
         prescription_axis_count = 1,
         phase_state_count = phase_state_count_i,
-        original = "measured",
     )
     return final_output
 end
@@ -556,8 +475,9 @@ end
 """
     _recorded_body(run_directory, body_index, body_parameters_dict) -> NamedTuple
 
-Read what extraction needs of body `body_index` from the run file: its type, and
-the `time`, `phase_state` and `generalised_forces` of the frames on the stride.
+Read what extraction needs of body `body_index` from the run file: its type, the
+run it was recorded in (`source_run`: name, `run_id` and creation time), and the
+`time`, `phase_state` and `generalised_forces` of the frames on the stride.
 The body's group and member come from `/bodies/body_group` and
 `/bodies/body_member`. Its recorded parameters must equal
 `body_parameters_dict`, so a recovered `Q` is never attached to a body it was not
@@ -595,8 +515,11 @@ function _recorded_body(
         stride = read(HDF5.attributes(file["output"])["stride"])
         kept = findall(step -> step % stride == 0, file["step"][1:n_frames])
         member_rows(name) = group[name][:, member, 1:n_frames][:, kept]
+        run_record(key) = _recorded(file["run"], key)
         (
             body_type = read(HDF5.attributes(group)["body_type"]),
+            source_run = "run $(repr(run_record("name"))) " *
+                "(run_id $(run_record("run_id")), created $(run_record("created")))",
             time = file["time"][1:n_frames][kept],
             phase_state = member_rows("phase_state"),
             generalised_forces = member_rows("generalised_forces"),
@@ -609,14 +532,16 @@ function _read_source(group::HDF5.Group)
     if source_type == "constant"
         return ConstantSource(read(HDF5.attributes(group)["value"]))
     elseif source_type == "tabulated" || source_type == "analytic_sampled"
-        live_axes = read(HDF5.attributes(group)["live_axes"])
+        live_axes = _recorded(group, "live_axes")
         grid = read(group["axes"]["1"])
         values = read(group["values"])
         axis = range(first(grid), last(grid); length = length(grid))
+        origin = _recorded(group, "origin")
+        description = _recorded(group, "description")
         if live_axes == ["time"]
-            return TabulatedSource(values, axis)
+            return TabulatedSource(values, axis; origin, description)
         elseif live_axes == ["phase"]
-            return TabulatedSource(values, axis, PhaseStateAxis{1}())
+            return TabulatedSource(values, axis, PhaseStateAxis{1}(); origin, description)
         else
             throw(ArgumentError(
                 "load_prescriptions: unsupported live_axes $(live_axes); only " *

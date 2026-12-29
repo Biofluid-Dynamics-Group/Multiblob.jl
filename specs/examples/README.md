@@ -44,7 +44,8 @@ examples/
     ├── README.md              # one-paragraph overview, prerequisites,
     │                          #   pointer to specs/examples/<name>.md
     ├── Project.toml           # tutorial-local env (dev Multiblob)
-    └── <name>.jl              # Literate.jl source
+    ├── <name>.jl              # Literate.jl source
+    └── read_and_plot.{py,m}   # optional: its run file read from Python, MATLAB
 ```
 
 ### Output tree

@@ -41,11 +41,29 @@ tutorial is what produces it.
 | `row/simulation.vtkhdf` | the run file: 32 blobs; a frame per step, a blob frame every fifth step and at the end |
 | `figures/travelling_wave.png` | per-cilium phase and replayed tip height against time |
 | `figures/row_snapshot.png` | the four filaments in the beat plane at one blob frame |
+| `figures/read_and_plot_python.png` | each cilium's phase and stored tip height, read by `read_and_plot.py` |
+| `figures/read_and_plot_matlab.png` | the same, read by `read_and_plot.m` |
 
 The tutorial asserts that each phase series matches `ψᵢ(t) = ψᵢ(0) + ω t` to
 `1e-8`, and that the tips recomputed by replaying each frame's state equal the
 stored blob positions exactly at every blob frame, so a broken read path fails
 the run rather than producing a plausible-looking plot.
+
+## From Python and MATLAB
+
+`read_and_plot.py` and `read_and_plot.m` read the run file without Julia. Each
+prints what every body is, checks that the cilia stay a quarter-cycle apart,
+and plots each cilium's phase and tip height. Run the tutorial first, then, from
+the repository root:
+
+```bash
+python -m pip install h5py numpy matplotlib
+python examples/multi_cilium_io/read_and_plot.py
+```
+
+```matlab
+run('examples/multi_cilium_io/read_and_plot.m')
+```
 
 ## In ParaView
 

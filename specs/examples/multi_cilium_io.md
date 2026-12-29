@@ -70,9 +70,14 @@ row/
 ├── summary.toml
 └── prescriptions/body_<i>.h5
 figures/
-├── travelling_wave.png   per-cilium phase and replayed tip height against time
-└── row_snapshot.png      the four filaments in the beat plane at one blob frame
+├── travelling_wave.png        per-cilium phase and replayed tip height against time
+├── row_snapshot.png           the four filaments in the beat plane at one blob frame
+├── read_and_plot_python.png   per-cilium phase and stored tip height, from Python
+└── read_and_plot_matlab.png   the same, from MATLAB
 ```
+
+The last two are written by the scripts of §Other-Language Scripts, not by the
+tutorial.
 
 ## Tutorial Outline
 
@@ -91,7 +96,8 @@ figures/
    the quarter-cycle offsets, and the row at one blob frame.
 7. **What writing cost.** The share of the run spent writing, from
    `/diagnostics`.
-8. **Other languages.** The same paths in Python (`h5py`) and MATLAB.
+8. **Other languages.** The same paths in Python (`h5py`) and MATLAB as
+   snippets, pointing at the scripts of §Other-Language Scripts.
 9. **In ParaView.** `Threshold` on `body_index` to mask by cilium; Point
    Gaussian at radius 1 for true-size blobs; colouring by `phase` with a cyclic
    map, and by `velocities` and `forces`; the WSL-path caveat.
@@ -104,6 +110,27 @@ Everything the tutorial uses is public: `Cilium`, `fulford_blake_beat`,
 everything else is read from the run file's documented layout with HDF5.jl. The
 tutorial introduces no helper that belongs in the package — if it needs one,
 that is a gap in the Julia layer.
+
+## Other-Language Scripts
+
+`read_and_plot.py` (h5py, NumPy and Matplotlib) and `read_and_plot.m` (MATLAB
+alone) sit next to the tutorial and read the run file it writes, with no Julia.
+Each:
+
+1. walks the body table (`bodies/body_group`, `bodies/body_member`) and prints
+   each body's type, state rows and DOF roles;
+2. reads each cilium's phase from its group's `phase_state`, and its tip height
+   from the blob positions, reshaped with `n_blobs` and found with
+   `blob_first` and `blob_count`. Body series are cut to the length of `/time`
+   and blob fields to that of `/blobs/time`, as
+   [`data-handling/io.md`](../data-handling/io.md) §Frames and time asks of
+   readers;
+3. asserts the quarter-cycle offsets,
+   $|\psi_i(t) - \psi_1(t) - 2\pi(i-1)/M| < 10^{-8}$;
+4. saves a figure of each cilium's phase and tip height against time.
+
+The tip heights are the stored ones, at blob frames only. Replay, which fills
+in the frames between, needs the body types and stays in Julia.
 
 ## Acceptance Criteria
 
@@ -119,6 +146,9 @@ that is a gap in the Julia layer.
 6. `simulation.vtkhdf` opens in ParaView; `Threshold` on `body_index` isolates
    a single cilium; Point Gaussian at radius 1 renders blobs as spheres; the
    `phase` array colours each cilium by its phase.
+7. `read_and_plot.py` passes its assertion, and its tip heights equal those
+   read with `blob_series`; `read_and_plot.m` reads the same paths with
+   `h5read` and `h5readatt`.
 
 ## Out of Scope
 
@@ -129,8 +159,6 @@ that is a gap in the Julia layer.
 - **Phase space-time analysis.** Kymographs, metachronal wavelength and speed,
   and phase defects are cilia-specific analysis that belongs in the planned
   sister package, not in core or in this tutorial.
-- **Python and MATLAB scripts.** The tutorial shows the reading in those
-  languages as snippets; runnable scripts sit next to it once they exist.
 
 ## References
 

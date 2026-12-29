@@ -271,7 +271,10 @@ end
 # psi = squeeze(h5read(file, '/bodies/body_1/phase_state'));
 # ```
 #
-# See [`specs/data-handling/io.md`](../../specs/data-handling/io.md) §Reading.
+# `read_and_plot.py` and `read_and_plot.m`, next to this tutorial, read this run
+# file that way, check the quarter-cycle offsets, and plot each cilium's phase
+# and stored tip height. See
+# [`specs/data-handling/io.md`](../../specs/data-handling/io.md) §Reading.
 
 # ## 9. In ParaView
 #

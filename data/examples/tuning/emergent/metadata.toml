@@ -56,7 +56,7 @@ viscosity = 1.0
     wall = "no-slip plane at z = 0; fluid in z > 0"
 
 [run]
-created = "2026-12-15T20:29:59.537Z"
+created = "2026-12-29T13:20:25.849Z"
 name = "emergent"
-run_id = "559fd019-635a-4387-b30a-e0e5e739421a"
+run_id = "77a812ca-26b5-4418-b865-f8d39d9468ce"
 script = "tuning.jl"

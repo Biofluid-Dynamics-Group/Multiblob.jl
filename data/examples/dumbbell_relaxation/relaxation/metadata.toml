@@ -57,7 +57,7 @@ viscosity = 1.0
     name = "free space"
 
 [run]
-created = "2026-12-15T20:30:51.065Z"
+created = "2026-12-29T13:25:52.326Z"
 name = "relaxation"
-run_id = "f6392598-a6f9-4eeb-832a-92e374af766c"
+run_id = "4ea578e7-4ef2-4f41-91b0-ab8e913cbdc9"
 script = "dumbbell_relaxation.jl"

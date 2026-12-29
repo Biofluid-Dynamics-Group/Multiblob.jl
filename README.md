@@ -8,7 +8,7 @@ and a motion function, and is discretised with spherical blobs of hydrodynamic
 radius $a$. At every time step, the blob forces and the phase velocities are computed from a saddle-point system that couples the bodies' kinematics and hydrodynamic interactions. Each degree of freedom is driven either by a
 prescribed phase velocity or by a prescribed generalised force.
 
-**Status:** early development (v0.x). The API will change between minor versions.
+**Status:** early development (v0.x).
 
 ## Future usage
 1. Select the domain (free space, half-space or periodic boundary conditions)
@@ -35,8 +35,10 @@ prescribed phase velocity or by a prescribed generalised force.
   be extracted and replayed in another.
 - **Time integration:** explicit Euler and second-order Adams–Bashforth, with
   exponential-map updates of orientations.
-- **Output:** one VTKHDF file per run which ParaView opens directly, holding
-  the per-body time series for analysis.
+- **Output:** one HDF5 run file per run, `simulation.vtkhdf`. ParaView opens it
+  directly. Julia, Python and MATLAB read each body's time series by name with
+  any HDF5 library, because names, roles, settings and parameters are stored as
+  plain values.
 
 ## Planned
 
@@ -62,7 +64,7 @@ its own environment:
 |---|---|
 | [`dumbbell_relaxation`](examples/dumbbell_relaxation/) | two bead-spring dumbbells relaxing in their own flow, checked against the closed-form relaxation law |
 | [`tuning`](examples/tuning/) | measuring the force law that sustains a cilium's beat on a wall, then driving the beat with it |
-| [`multi_cilium_io`](examples/multi_cilium_io/) | reading, exporting and visualising a run with several bodies |
+| [`multi_cilium_io`](examples/multi_cilium_io/) | reading a run with several bodies from Julia, Python and MATLAB, replaying saved states, and viewing it in ParaView |
 | [`emergent_cilia`](examples/emergent_cilia/) | three cilia on a wall coordinating into a metachronal wave through the fluid alone |
 
 Run one with

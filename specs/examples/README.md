@@ -145,7 +145,7 @@ on a developer's machine.
 
 - [`specs/README.md`](../README.md) — spec-tree conventions and the
   *physical vs runtime* design rule the source/output split reflects.
-- [`data-handling/io.md`](../data-handling/io.md) — the HDF5 + XDMF +
+- [`data-handling/io.md`](../data-handling/io.md) — the run file +
   `metadata.toml` + `summary.toml` output contract tutorials consume.
 - [`data-handling/prescriptions.md`](../data-handling/prescriptions.md)
   §Storage Format, §Reaction-Force Recovery — prescription file layout

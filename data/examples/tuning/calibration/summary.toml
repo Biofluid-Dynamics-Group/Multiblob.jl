@@ -4,10 +4,10 @@
 final_time = 6.283185307179586
 frames = 61
 launches = 1
-mobility_seconds = 0.003845086000000001
+mobility_seconds = 0.015224989999999999
 solver_iterations = 878
 solver_residual_max = 7.792405039842901e-8
 status = "completed"
-step_seconds = 0.009345404000000002
+step_seconds = 0.048943400000000005
 steps = 60
-write_seconds = 0.00012001600000000002
+write_seconds = 0.0004549600000000001

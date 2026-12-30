@@ -5,7 +5,7 @@ Matrix-free saddle-point operator for the constrained multiblob solve.
 Acts on the packed unknown vector
 [Λ (3N); ψ̇_u (d_u)] — specs/solver/saddle_point_operator.md.
 
-Implements the LinearAlgebra.mul! interface required by IterativeSolvers.jl.
+Implements the `mul!`, `size` and `eltype` interface Krylov.jl needs.
 """
 struct SaddlePointSystem{T<:AbstractFloat, WS<:SystemWorkspace, M<:AbstractMobility}
     workspace::WS
@@ -55,7 +55,7 @@ Output y = [M·Λ - K_u·ψ̇_u ;  -K_u^T·Λ]
 The per-body block actions walk the body tuple with the same Val-recursive
 idiom as `_write_prescribed_force_step!` (advance_timestep.jl): a runtime
 `ws.bodies[i]` load from a *heterogeneous* body tuple is union-typed and
-boxes per iteration, which is measurable allocation inside the GMRES hot
+boxes per iteration, which is measurable allocation inside the solver's hot
 loop (mixed rigid + dumbbell populations). Compile-time indices keep every
 body access concretely typed — specs/bodies/bead_spring_dumbbell.md
 §Performance Notes.

@@ -2,7 +2,7 @@ module Multiblob
 
 using LinearAlgebra
 using StaticArrays
-using IterativeSolvers
+using Krylov: Krylov
 using QuadGK
 using HDF5
 using ProgressMeter
@@ -35,6 +35,7 @@ include("time/explicit_euler.jl")
 include("time/adams_bashforth_2.jl")
 include("interface/physics_config.jl")
 include("interface/solver_config.jl")
+include("solver/saddle_point_solver.jl")
 include("interface/time_config.jl")
 include("io/buffered_dataset.jl")
 include("io/body_groups.jl")

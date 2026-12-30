@@ -169,8 +169,8 @@ end
 end
 
 """
-    _solve_saddle!(sim::Simulation{T}, simulation_time::T;
-        reltol, abstol, maxiter, restart) -> (; gmres_iterations, gmres_residual)
+    _solve_saddle!(sim::Simulation{T}, simulation_time::T) ->
+        (; iterations, starting_residual, residual, converged)
 
 Steps 1–5 of the per-timestep flow at the given `simulation_time` against the
 current body-owned state — specs/solver/simulation_loop.md:
@@ -182,8 +182,9 @@ current body-owned state — specs/solver/simulation_loop.md:
      (`add_elastic_generalised_force!`, no-op for bodies without elastic
      energy) is subtracted from the RHS lower block after the prescription
      walk — specs/solver/simulation_loop.md §3.
-  3. Solve the saddle-point system via GMRES (warm-start from the previous
-     `solve_vector`).
+  3. Solve the saddle-point system with `sim.solver`, starting from the previous
+     `solve_vector`; warn if it misses its tolerance —
+     specs/solver/saddle_point_solver.md.
   4. Extract Λ into `ws.blob_forces` and ψ̇_u into `ws.phase_velocity_u`.
   5. Recover the unknown *active* generalised forces
      Q_active,k = K_k^T·Λ - Q_elastic,k into the k-type slots of
@@ -201,14 +202,9 @@ solve and a frame write that reflects a consistent `(state, Q)` snapshot at a
 single `simulation_time`.
 """
 function _solve_saddle!(
-    sim::Simulation{T}, simulation_time::T;
-    reltol::T = T(1e-6),
-    abstol::T = zero(T),
-    maxiter::Int = 200,
-    restart::Int = 50,
+    sim::Simulation{T}, simulation_time::T,
 ) where {T<:AbstractFloat}
     ws = sim.workspace
-    saddle = sim.saddle
 
     for i in eachindex(ws.bodies)
         write_blob_positions!(
@@ -254,15 +250,8 @@ function _solve_saddle!(
         end
     end
 
-    _, history = gmres!(
-        ws.solve_vector, saddle, ws.rhs;
-        reltol = reltol, abstol = abstol, maxiter = maxiter,
-        restart = restart, log = true,
-    )
-    gmres_iterations = history.iters
-    residual_history = history.data[:resnorm]
-    gmres_residual = isempty(residual_history) ? T(NaN) :
-        T(last(residual_history))
+    solve = solve!(ws.solve_vector, sim.solver, sim.saddle, ws.rhs)
+    solve.converged || _warn_unconverged(sim, simulation_time, solve)
 
     copyto!(ws.blob_forces, @view ws.solve_vector[packed_blob_range(ws)])
     copyto!(ws.phase_velocity_u, @view ws.solve_vector[packed_unknown_range(ws)])
@@ -305,10 +294,24 @@ function _solve_saddle!(
         )
     end
 
-    return (
-        gmres_iterations = gmres_iterations,
-        gmres_residual = gmres_residual,
+    return solve
+end
+
+"Report a solve that missed its tolerance — specs/solver/saddle_point_solver.md §Failure."
+function _warn_unconverged(sim::Simulation, simulation_time::Real, solve::NamedTuple)
+    settings = sim.solver.settings
+    @warn(
+        "The saddle-point solve missed its tolerance. The run continues with the " *
+        "solution it reached, whose velocities and forces are less accurate.",
+        time = simulation_time,
+        residual = solve.residual,
+        relative_residual = solve.residual / solve.starting_residual,
+        relative_tolerance = settings.relative_tolerance,
+        absolute_tolerance = settings.absolute_tolerance,
+        iterations = solve.iterations,
+        max_iterations = settings.max_iterations,
     )
+    return nothing
 end
 
 """
@@ -350,16 +353,10 @@ function _advance_state!(
 end
 
 """
-    advance_timestep!(
-        sim::Simulation{T},
-        dt::T;
-        reltol::T = T(1e-6),
-        abstol::T = zero(T),
-        maxiter::Int = 200,
-        restart::Int = 50
-    ) -> Nothing
+    advance_timestep!(sim::Simulation{T}, dt::T) -> Nothing
 
-Advance the simulation by one timestep `dt`.
+Advance the simulation by one timestep `dt`, solving with the settings of its
+`SolverConfig`.
 
 Per-step order — specs/solver/simulation_loop.md:
   1. Advance body-owned state by `dt` using the phase velocity from the
@@ -377,22 +374,11 @@ The pre-loop priming solve in `run!` ensures the workspace's
 `phase_velocity_u` is valid at the first step — without it the initial
 `_advance_state!` would use uninitialised data.
 """
-function advance_timestep!(
-    sim::Simulation{T},
-    dt::T;
-    reltol::T = T(1e-6),
-    abstol::T = zero(T),
-    maxiter::Int = 200,
-    restart::Int = 50
-) where {T<:AbstractFloat}
-    return _advance_timestep!(
-        sim, dt, sim.time[] + dt;
-        reltol = reltol, abstol = abstol, maxiter = maxiter, restart = restart,
-    )
-end
+advance_timestep!(sim::Simulation{T}, dt::T) where {T<:AbstractFloat} =
+    _advance_timestep!(sim, dt, sim.time[] + dt)
 
 """
-    _advance_timestep!(sim, dt, time_after; reltol, abstol, maxiter, restart) -> Nothing
+    _advance_timestep!(sim, dt, time_after) -> Nothing
 
 `advance_timestep!` with the step ending at `time_after` rather than at
 `sim.time[] + dt`: `run!` passes the time computed from its step count, so
@@ -400,8 +386,7 @@ round-off does not accumulate over a run — specs/interface/simulation_builder.
 §run! Driver.
 """
 function _advance_timestep!(
-    sim::Simulation{T}, dt::T, time_after::T;
-    reltol::T, abstol::T, maxiter::Int, restart::Int,
+    sim::Simulation{T}, dt::T, time_after::T,
 ) where {T<:AbstractFloat}
     ws = sim.workspace
 
@@ -410,18 +395,16 @@ function _advance_timestep!(
 
     _advance_state!(sim, dt, time_after)
 
-    solve_metrics = _solve_saddle!(
-        sim, sim.time[];
-        reltol = reltol, abstol = abstol, maxiter = maxiter, restart = restart,
-    )
+    solve = _solve_saddle!(sim, sim.time[])
 
     sim.step_counter[] += 1
     metrics = (;
         step = sim.step_counter[],
         time = sim.time[],
         dt = dt,
-        gmres_iterations = solve_metrics.gmres_iterations,
-        gmres_residual = solve_metrics.gmres_residual,
+        solver_iterations = solve.iterations,
+        solver_residual = solve.residual,
+        solver_converged = solve.converged,
         mobility_wall_clock_seconds = ws.mobility_wall_clock_ns[] * 1e-9,
         total_wall_clock_seconds = (time_ns() - step_start_ns) * 1e-9,
     )

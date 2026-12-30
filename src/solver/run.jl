@@ -1,10 +1,8 @@
 """
     run!(sim::Simulation, t_end; show_progress = true) -> Nothing
 
-Drive the simulation from `sim.time[]` to `t_end` in steps of `sim.dt`, with the
-GMRES settings of `sim.solver_config` and of nothing else, so the settings the
-run records are the ones every solve used — specs/interface/simulation_builder.md
-§run! Driver.
+Drive the simulation from `sim.time[]` to `t_end` in steps of `sim.dt` —
+specs/interface/simulation_builder.md §run! Driver.
 
 The steps are counted before the first one: `dt = (t_end - sim.time[]) / n`
 takes exactly `n` steps, a `t_end` off that grid ends with one shorter step, and
@@ -13,9 +11,9 @@ accumulate. With I/O attached, the launch is recorded first and the run file is
 closed however `run!` ends; a failed run is marked failed and its error rethrown.
 
 `show_progress = true` prints a `ProgressMeter` bar to stderr showing the
-current step, total steps, average step time, ETA, and rolling averages of
-GMRES iterations and mobility wall-clock seconds. Disable for scripts and
-tests.
+current step, total steps, average step time, ETA, rolling averages of solver
+iterations and mobility wall-clock seconds, and the number of unconverged steps.
+Disable for scripts and tests.
 """
 function run!(
     sim::Simulation{T}, t_end::Real; show_progress::Bool = true,
@@ -34,14 +32,6 @@ function run!(
         start = sim.time[]
         full_steps, shortened = _count_steps(start, t_target, dt)
 
-        solver = sim.solver_config
-        gmres_kwargs = (
-            reltol = solver.gmres_reltol,
-            abstol = solver.gmres_abstol,
-            maxiter = solver.gmres_maxiter,
-            restart = solver.gmres_restart,
-        )
-
         if show_progress
             progress = ProgressMeter.Progress(
                 full_steps + shortened; desc = "simulation: ", dt = 0.5, showspeed = true,
@@ -54,7 +44,7 @@ function run!(
         # The first step's state advance needs a phase velocity, and the initial
         # frame a consistent (state, Q) — specs/solver/simulation_loop.md
         # §Initial Frame.
-        _solve_saddle!(sim, start; gmres_kwargs...)
+        _solve_saddle!(sim, start)
         # A resumed run holds both already, its last frame being this state.
         if sim.io !== nothing && !_holds_step(sim.io, sim.step_counter[])
             _save_run_start_prescriptions(
@@ -65,14 +55,14 @@ function run!(
 
         for step in 1:full_steps
             time_after = (step == full_steps && !shortened) ? t_target : start + step * dt
-            _advance_timestep!(sim, dt, time_after; gmres_kwargs...)
+            _advance_timestep!(sim, dt, time_after)
             tick_progress && ProgressMeter.next!(progress)
         end
         if shortened
             # AB2's history assumes a constant dt: the shortened step is an Euler
             # step, and leaves no history that no longer matches dt.
             restart_history!(sim.integrator)
-            _advance_timestep!(sim, t_target - sim.time[], t_target; gmres_kwargs...)
+            _advance_timestep!(sim, t_target - sim.time[], t_target)
             restart_history!(sim.integrator)
             tick_progress && ProgressMeter.next!(progress)
         end

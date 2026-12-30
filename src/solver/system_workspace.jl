@@ -1,15 +1,21 @@
 """
-    SystemWorkspace{T<:AbstractFloat, Bodies}
+    SystemWorkspace{T<:AbstractFloat, Bodies, KinematicMatrix}
 
 Global arrays, solver buffers, and structural indexing for one timestep solve.
 Owns all simulation-owned data as defined in specs/solver/simulation_loop.md.
 
-`Bodies` is the concrete type of the body tuple (e.g. `Tuple{RigidBody{T,...}}`),
-stored as a type parameter to satisfy the no-abstract-field-type constraint.
+`Bodies` is the concrete type of the body tuple (e.g. `Tuple{RigidBody{T,...}}`)
+and `KinematicMatrix` that of the grand kinematic matrix, stored as type parameters
+to satisfy the no-abstract-field-type constraint.
 """
-struct SystemWorkspace{T<:AbstractFloat, Bodies}
+struct SystemWorkspace{
+    T<:AbstractFloat, Bodies, KinematicMatrix<:GrandKinematicMatrix{T},
+}
     bodies::Bodies
     blob_positions::Vector{T}    # length 3N — current spatial configuration
+    # 3N × d_u — the columns K_u of the unknown phase velocities at that configuration.
+    # Shares `body_blob_ranges` and `body_unknown_packed_start`.
+    grand_kinematic_matrix::KinematicMatrix
     blob_forces::Vector{T}       # length 3N — solved Λ (blob forces)
     # length 3N — the blob velocities Kψ̇ of the last solve (equal to MΛ up to
     # the solver tolerance). Written after the solve, never used as scratch.
@@ -62,11 +68,6 @@ struct SystemWorkspace{T<:AbstractFloat, Bodies}
     # `total_phase_dof_count`, same rows as `assembled_generalised_forces`):
     # k-type slots the prescribed values, u-type slots the solved ones.
     assembled_phase_velocities::Vector{T}
-    # Per-step accumulator — reset by `advance_timestep!` at the start of
-    # each step, incremented inside the saddle-point operator's
-    # `apply_mobility!` call site. Logged by `StepLogger` —
-    # specs/solver/logging.md.
-    mobility_wall_clock_ns::Base.RefValue{UInt64}
 end
 
 """
@@ -158,10 +159,14 @@ function SystemWorkspace(bodies::Tuple, ::Type{T}=Float64) where {T<:AbstractFlo
 
     n_solve = 3 * n_blobs + n_unknown_dofs
     total_phase_dof_count = phase_offset
+    grand_kinematic_matrix = GrandKinematicMatrix{T}(
+        body_blob_ranges, body_unknown_packed_start, n_blobs, n_unknown_dofs,
+    )
 
-    return SystemWorkspace{T, typeof(bodies)}(
+    return SystemWorkspace{T, typeof(bodies), typeof(grand_kinematic_matrix)}(
         bodies,
         zeros(T, 3 * n_blobs),     # blob_positions
+        grand_kinematic_matrix,
         zeros(T, 3 * n_blobs),     # blob_forces
         zeros(T, 3 * n_blobs),     # blob_velocities (Kψ̇)
         zeros(T, n_unknown_dofs),  # phase_velocity_u
@@ -181,6 +186,33 @@ function SystemWorkspace(bodies::Tuple, ::Type{T}=Float64) where {T<:AbstractFlo
         total_phase_dof_count,
         zeros(T, total_phase_dof_count),  # assembled_generalised_forces
         zeros(T, total_phase_dof_count),  # assembled_phase_velocities
-        Base.RefValue{UInt64}(0)
     )
+end
+
+"""
+    update_configuration!(ws::SystemWorkspace) -> Nothing
+
+Write the blob positions and the grand kinematic matrix of the bodies' present state.
+Called once per solve, which reads both — specs/solver/simulation_loop.md §2.
+
+Each stored column is the blob velocity of its body when that phase velocity is one
+and the others are zero — specs/solver/saddle_point_operator.md §Grand Kinematic Matrix.
+"""
+function update_configuration!(ws::SystemWorkspace{T}) where {T<:AbstractFloat}
+    phase_velocity = ws.local_phase_velocity
+    for i in eachindex(ws.bodies)
+        body = ws.bodies[i]
+        write_blob_positions!(ws.blob_positions, body, ws.body_blob_ranges[i])
+        block = ws.grand_kinematic_matrix.blocks[i]
+        fill!(block, zero(T))  # `apply_kinematics!` adds to what is there
+        fill!(phase_velocity, zero(T))
+        for (column, local_dof) in enumerate(ws.body_unknown_local_dof_indices[i])
+            phase_velocity[local_dof] = one(T)
+            apply_kinematics!(
+                view(block, :, column), body, phase_velocity, 1:blob_count(body),
+            )
+            phase_velocity[local_dof] = zero(T)
+        end
+    end
+    return nothing
 end

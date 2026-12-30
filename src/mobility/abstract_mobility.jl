@@ -18,6 +18,15 @@ Overwrite `blob_velocity` with the mobility action for the current configuration
 function apply_mobility! end
 
 """
+    runs_on_gpu(mobility::AbstractMobility) -> Bool
+
+Whether `apply_mobility!` computes on a GPU. The solver then does its own part of
+each product on the CPU at the same time —
+specs/solver/saddle_point_operator.md §Order of the work.
+"""
+runs_on_gpu(::AbstractMobility) = false
+
+"""
     parameters(mobility::AbstractMobility) -> Dict{String, Any}
 
 The mobility's `"method"` and every setting that changes the result, for the run

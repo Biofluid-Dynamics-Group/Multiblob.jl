@@ -69,8 +69,8 @@ file and are never read back. `summary.toml` is written when a launch ends, read
 back from the run file: the run's `status`, the number of `launches` and
 `frames`, and, once there is a frame, the last frame's `step` and `time` (as
 `steps` and `final_time`) and the diagnostics over all frames (§Diagnostics):
-the sums of `solver_iterations`, `mobility_seconds`, `step_seconds` and
-`write_seconds`, and the largest `solver_residual_max`. What was run — the
+the sums of `solver_iterations`, `unconverged_steps`, `mobility_seconds`,
+`step_seconds` and `write_seconds`, and the largest `solver_residual_max`. What was run — the
 methods and their settings — is in `metadata.toml`. The prescription files
 stay one per body until
 composite bodies make bodies numerous; they then move into the run file
@@ -143,7 +143,8 @@ as $(T, M, n)$.
       body_index, blob_first, blob_count   (M,)  Int64
       parameters/<key>               (…, M)
   diagnostics/  steps, solver_iterations, solver_residual_max,
-                mobility_seconds, step_seconds, write_seconds        (T,)
+                unconverged_steps, mobility_seconds, step_seconds,
+                write_seconds                                        (T,)
   blobs/        hard links into /VTKHDF: time, positions, velocities,
                 forces, body_index
 /VTKHDF         the ParaView part, one entry per blob frame (§ParaView Part)
@@ -311,10 +312,12 @@ parameters added for reading by eye.
 ### Diagnostics
 
 `diagnostics/` holds, per frame, values over the steps since the previous frame:
-`steps`, `solver_iterations` (sum), `solver_residual_max`, `mobility_seconds`,
-`step_seconds` and `write_seconds` (sums). At the first frame the window is
-empty and every value is zero. A solve that made no iteration reports no
-residual and leaves the maximum unchanged. `write_seconds` is the time spent in
+`steps`, `solver_iterations` (sum), `solver_residual_max`, `unconverged_steps`
+(the steps whose solve missed its tolerance,
+[saddle_point_solver.md](../solver/saddle_point_solver.md) §Failure),
+`mobility_seconds`, `step_seconds` and `write_seconds` (sums). At the
+first frame the window is empty and every value is zero. A NaN residual leaves
+the maximum unchanged; its step counts as unconverged. `write_seconds` is the time spent in
 the writer, so the cost of output is measured in every run; time spent writing
 a frame counts towards the next one. The start of a launch — its first frame
 and, in a fresh Julia session, the writer's compilation — is in no window, as

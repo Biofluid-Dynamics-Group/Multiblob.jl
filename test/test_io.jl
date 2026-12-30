@@ -51,12 +51,12 @@ end
 function _io_simulation(
     bodies::Tuple, directory::AbstractString;
     name = "run", domain = FreeSpace(), dt = 0.125,
-    integrator = ExplicitEulerIntegrator(), io_settings...,
+    integrator = ExplicitEulerIntegrator(), max_iterations = 200, io_settings...,
 )
     T = eltype(first(bodies))
     return Simulation(
         PhysicsConfig(bodies = bodies, domain = domain),
-        SolverConfig{T}(gmres_reltol = T(1e-10)),
+        SolverConfig{T}(; relative_tolerance = T(1e-10), max_iterations),
         TimeConfig(integrator, T(dt)),
         IOConfig(name; output_directory = directory, io_settings...);
         log = false,
@@ -458,7 +458,7 @@ end
             @test read(mobility["method"]) == "Rotne-Prager-Blake"
             @test read(mobility["blob_radius"]) == 1
             solver = HDF5.attributes(file["numerics/saddle_point_solver"])
-            for (key, value) in Multiblob.parameters(sim.solver_config)
+            for (key, value) in Multiblob.parameters(sim.solver.settings)
                 @test read(solver[key]) == value
             end
             integrator = HDF5.attributes(file["numerics/time_integrator"])
@@ -478,7 +478,7 @@ end
         @test metadata["run"]["run_id"] == run_id
         @test metadata["physics"]["domain"]["name"] == "half space"
         @test metadata["numerics"]["saddle_point_solver"] ==
-            Multiblob.parameters(sim.solver_config)
+            Multiblob.parameters(sim.solver.settings)
         @test metadata["numerics"]["time_integrator"]["dt"] == 0.125
         @test metadata["output"]["excluded"] == ["colouring"]
     end
@@ -613,7 +613,8 @@ end
                 sum(read(diagnostics["solver_iterations"]))
             @test summary["solver_residual_max"] ==
                 maximum(read(diagnostics["solver_residual_max"]))
-            for name in ("mobility_seconds", "step_seconds", "write_seconds")
+            for name in
+                ("unconverged_steps", "mobility_seconds", "step_seconds", "write_seconds")
                 @test summary[name] == sum(read(diagnostics[name]))
             end
         end
@@ -643,6 +644,25 @@ end
             end
             @test all(>(0), read(diagnostics["step_seconds"])[2:end])
             @test sum(read(diagnostics["write_seconds"])) > 0
+        end
+    end
+
+    @testset "Steps whose solve missed its tolerance are counted" begin
+        # specs/solver/saddle_point_solver.md §Failure: the priming solve warns too,
+        # but belongs to no step.
+        for (max_iterations, counts) in ((200, [0, 0, 0, 0]), (2, [0, 2, 2, 1]))
+            mktempdir() do directory
+                sim = _io_simulation(
+                    (_io_sphere(T, 12, (0, 0, 0)),), directory; stride = 2, max_iterations,
+                )
+                warnings = fill((:warn, r"missed its tolerance"), sum(counts) > 0 ? 6 : 0)
+                @test_logs warnings... run!(sim, T(0.625); show_progress = false)
+                h5open(_run_file(sim)) do file
+                    @test read(file["diagnostics/unconverged_steps"]) == counts
+                end
+                summary = TOML.parsefile(joinpath(directory, "run", "summary.toml"))
+                @test summary["unconverged_steps"] == sum(counts)
+            end
         end
     end
 
@@ -894,9 +914,9 @@ end
             sim = _io_simulation((_io_sphere(T, 12, (0, 0, 0)),), directory)
             advance_timestep!(sim, sim.dt)
             metrics = (;
-                step = 2, time = T(0.25), dt = sim.dt, gmres_iterations = 3,
-                gmres_residual = T(1e-11), mobility_wall_clock_seconds = 1e-4,
-                total_wall_clock_seconds = 1e-3,
+                step = 2, time = T(0.25), dt = sim.dt, solver_iterations = 3,
+                solver_residual = T(1e-11), solver_converged = true,
+                mobility_wall_clock_seconds = 1e-4, total_wall_clock_seconds = 1e-3,
             )
             _capture_bytes(sim.io, sim, metrics)
             # An empty batch cannot be due, so the measured step only captures.

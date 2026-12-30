@@ -44,11 +44,11 @@ end
         end
     end
 
-    @testset "The solver configuration reports GMRES and its settings" begin
+    @testset "The solver configuration reports its method and settings" begin
         # specs/interface/simulation_builder.md §SolverConfig
         solver = SolverConfig{Float64}(
-            gmres_reltol = 1e-8, gmres_abstol = 1e-12, gmres_maxiter = 300,
-            gmres_restart = 40,
+            relative_tolerance = 1e-8, absolute_tolerance = 1e-12, max_iterations = 300,
+            restart = 40,
         )
         @test parameters(solver) == Dict{String,Any}(
             "method" => "GMRES",

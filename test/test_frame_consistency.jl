@@ -33,7 +33,7 @@ using Multiblob
     )
     base_directory = mktempdir()
     physics = PhysicsConfig(bodies = (body,), domain = FreeSpace())
-    solver = SolverConfig{T}(gmres_reltol = T(1e-10), gmres_maxiter = 200)
+    solver = SolverConfig{T}(relative_tolerance = T(1e-10), max_iterations = 200)
     time_config = TimeConfig(ExplicitEulerIntegrator(), T(0.001))
     io_config = IOConfig("frame_consistency"; output_directory = base_directory)
     sim = Simulation(physics, solver, time_config, io_config)
@@ -58,11 +58,11 @@ using Multiblob
 
     # Q is approximately constant across every frame: uniform Stokes
     # translation has state-independent drag, so frame-to-frame
-    # variation is bounded only by GMRES residual on each independent
+    # variation is bounded only by the residual of each independent
     # solve. Tolerance comment: the floating-point noise floor 1e-14
     # is unreachable because each frame's Q comes from its own
-    # independent GMRES converged to gmres_reltol; their per-frame
-    # disagreement is bounded by ~gmres_reltol times the Q magnitude.
+    # solve converged to relative_tolerance; their per-frame
+    # disagreement is bounded by ~relative_tolerance times the Q magnitude.
     for k in 2:size(q_all, 2)
         @test isapprox(q_all[1, k], q_all[1, 1]; rtol = T(1e-7))
     end

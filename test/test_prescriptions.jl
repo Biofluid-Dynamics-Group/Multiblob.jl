@@ -368,7 +368,7 @@ end
             prescriptions_tuple,
         )
         physics = PhysicsConfig(bodies = (body,), domain = FreeSpace())
-        solver = SolverConfig{T}(gmres_reltol = T(1e-8), gmres_maxiter = 200)
+        solver = SolverConfig{T}(relative_tolerance = T(1e-8), max_iterations = 200)
         time_config = TimeConfig(ExplicitEulerIntegrator(), T(0.001))
         io_config = IOConfig(run_name; output_directory = base_directory, stride = stride)
         sim = Simulation(physics, solver, time_config, io_config)
@@ -483,7 +483,7 @@ end
         physics = PhysicsConfig(
             bodies = (body1, body2), domain = FreeSpace(),
         )
-        solver = SolverConfig{T}(gmres_reltol = T(1e-8), gmres_maxiter = 200)
+        solver = SolverConfig{T}(relative_tolerance = T(1e-8), max_iterations = 200)
         time_config = TimeConfig(ExplicitEulerIntegrator(), T(0.001))
         io_config = IOConfig("extract_two"; output_directory = base_directory)
         sim = Simulation(physics, solver, time_config, io_config)
@@ -544,7 +544,7 @@ end
         )
         sim = Simulation(
             PhysicsConfig(bodies = (reused,), domain = FreeSpace()),
-            SolverConfig{T}(gmres_reltol = T(1e-8), gmres_maxiter = 200),
+            SolverConfig{T}(relative_tolerance = T(1e-8), max_iterations = 200),
             TimeConfig(ExplicitEulerIntegrator(), T(0.001)),
             IOConfig("reuse"; output_directory = base_directory),
         )
@@ -726,7 +726,7 @@ end
             prescriptions = (PrescribedPhaseVelocity(ConstantSource(ω)),),
         )
         physics = PhysicsConfig(bodies = (body,), domain = FreeSpace())
-        solver = SolverConfig{T}(gmres_reltol = T(1e-10), gmres_maxiter = 300)
+        solver = SolverConfig{T}(relative_tolerance = T(1e-10), max_iterations = 300)
         time_config = TimeConfig(ExplicitEulerIntegrator(), dt)
         io_config = IOConfig("cilium_calibration"; output_directory = base_directory)
         sim = Simulation(physics, solver, time_config, io_config)

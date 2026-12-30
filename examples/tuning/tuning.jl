@@ -70,7 +70,7 @@ const time_step = T(2π) / (ω * num_steps)
 const t_end = T(2π) / ω
 
 calibration_body = make_cilium(calibration_prescriptions)
-solver = SolverConfig{T}(gmres_reltol = sqrt(eps(T)), gmres_maxiter = 400)
+solver = SolverConfig{T}(relative_tolerance = sqrt(eps(T)), max_iterations = 400)
 time_config = TimeConfig(ExplicitEulerIntegrator(), time_step)
 io_calibration = IOConfig(
     "calibration"; output_directory = output_directory, existing = :replace,

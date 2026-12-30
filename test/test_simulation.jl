@@ -33,10 +33,10 @@ using Multiblob
 
         @test sim.time[] == zero(T)
 
-        advance_timestep!(sim, T(0.1); reltol=T(1e-6), maxiter=500)
+        advance_timestep!(sim, T(0.1))
         @test sim.time[] ≈ T(0.1)
 
-        advance_timestep!(sim, T(0.2); reltol=T(1e-6), maxiter=500)
+        advance_timestep!(sim, T(0.2))
         @test sim.time[] ≈ T(0.3)
     end
 
@@ -91,7 +91,7 @@ using Multiblob
             workspace, RPYMobility{T}(), ExplicitEulerIntegrator();
             initial_time=zero(T)
         )
-        advance_timestep!(sim_zero, zero(T); reltol=T(1e-6), maxiter=500)
+        advance_timestep!(sim_zero, zero(T))
         @test isapprox(workspace.phase_velocity_u[1], zero(T); atol=T(1e-5))
 
         # At t = 2: applied force is 2, recovered velocity ≈ 2 / (6πR) (Stokes mobility).
@@ -100,7 +100,7 @@ using Multiblob
             workspace, RPYMobility{T}(), ExplicitEulerIntegrator();
             initial_time=T(2)
         )
-        advance_timestep!(sim_two, zero(T); reltol=T(1e-6), maxiter=500)
+        advance_timestep!(sim_two, zero(T))
         expected_velocity = T(2) / (T(6π) * sphere_radius)
         @test isapprox(workspace.phase_velocity_u[1], expected_velocity; rtol=T(0.25))
     end

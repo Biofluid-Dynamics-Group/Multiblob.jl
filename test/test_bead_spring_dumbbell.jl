@@ -321,8 +321,15 @@ end
                 initial_length = initial_length,
             )
             workspace = SystemWorkspace((body,), T)
-            sim = Simulation(workspace, RPYMobility{T}(), ExplicitEulerIntegrator())
-            advance_timestep!(sim, zero(T); reltol = T(1e-12), maxiter = 500)
+            sim = Simulation(
+                workspace, RPYMobility{T}(), ExplicitEulerIntegrator();
+                solver_config = SolverConfig{T}(
+                    # Without the absolute tolerance, 1e-12 of the starting
+                    # residual is below round-off.
+                    relative_tolerance = T(1e-12), absolute_tolerance = T(1e-14),
+                ),
+            )
+            advance_timestep!(sim, zero(T))
 
             dt = T(0.1)
             reference_length = initial_length
@@ -336,7 +343,7 @@ end
                 reference_length += dt * length_rate(
                     reference_length, spring_constant, resting_length,
                 )
-                advance_timestep!(sim, dt; reltol = T(1e-12), maxiter = 500)
+                advance_timestep!(sim, dt)
 
                 current_length = body.spring_length
                 push!(lengths, current_length)
@@ -385,7 +392,7 @@ end
             end
 
             # Trajectory tracks the same-scheme scalar reference to solver
-            # tolerance (GMRES reltol 1e-12, mildly amplified over the run).
+            # tolerance (relative tolerance 1e-12, mildly amplified over the run).
             @test body.spring_length ≈ reference_length rtol = 1e-8
             @test max_rate_error < 1e-9
             @test max_midpoint_speed < 1e-9
@@ -432,7 +439,10 @@ end
         @test workspace.n_unknown_dofs == 20
         @test workspace.total_phase_dof_count == 20
 
-        sim = Simulation(workspace, RPYMobility{T}(), ExplicitEulerIntegrator())
+        sim = Simulation(
+            workspace, RPYMobility{T}(), ExplicitEulerIntegrator();
+            solver_config = SolverConfig{T}(relative_tolerance = T(1e-10)),
+        )
         for i in eachindex(workspace.bodies)
             write_blob_positions!(
                 workspace.blob_positions, workspace.bodies[i],
@@ -456,8 +466,8 @@ end
         # (not exactly at it: the relaxing dumbbell's flow field weakly
         # strains its neighbour — an O(10⁻⁵) physical hydrodynamic coupling
         # at this separation, not solver noise).
-        advance_timestep!(sim, zero(T); reltol = T(1e-10), maxiter = 500)
-        advance_timestep!(sim, T(0.05); reltol = T(1e-10), maxiter = 500)
+        advance_timestep!(sim, zero(T))
+        advance_timestep!(sim, T(0.05))
         @test dumbbell_a.spring_length < T(4)
         @test dumbbell_b.spring_length ≈ T(2.5) atol = 1e-4
         @test is_unit_quaternion(dumbbell_a.orientation)

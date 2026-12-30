@@ -37,7 +37,7 @@ using Multiblob
             SVector{3,T}(0, 0, 0), Orientation{T}(),
             prescriptions_calibration,
         )
-        solver = SolverConfig{T}(gmres_reltol = T(1e-10), gmres_maxiter = 200)
+        solver = SolverConfig{T}(relative_tolerance = T(1e-10), max_iterations = 200)
         time_config = TimeConfig(ExplicitEulerIntegrator(), dt)
         physics_cal = PhysicsConfig(
             bodies = (body_cal,), domain = FreeSpace(),
@@ -81,11 +81,11 @@ using Multiblob
         @test size(blob_cal) == size(blob_emg)
         @test size(q_cal) == size(q_emg)
 
-        # Trajectory match is bounded by accumulated GMRES residual
+        # Trajectory match is bounded by accumulated solver residual
         # over N steps, not the Float64 floating-point noise floor:
-        # per-step velocity error ~ gmres_reltol = 1e-10, position
+        # per-step velocity error ~ relative_tolerance = 1e-10, position
         # error ~ N*dt*v_err ≈ 5e-12. The 1e-10 atol and 1e-7 rtol
-        # scale to the GMRES per-step floor (matches the precedent at
+        # scale to the solver's per-step floor (matches the precedent at
         # test_frame_consistency.jl:72 for the same Q-residual regime).
         @test isapprox(blob_emg, blob_cal; atol = T(1e-10), rtol = T(1e-7))
 

@@ -1,33 +1,34 @@
 """
-    Simulation{T<:AbstractFloat, WS, Mob, Saddle, Integ, IO_T, LoggerT}
+    Simulation{T<:AbstractFloat, WS, Mob, Saddle, Solver, Integ, IO_T, LoggerT}
 
 Top-level simulation bundle: owns the workspace, mobility operator,
-saddle-point operator, time integrator, optional I/O writer, optional step
-logger, planned timestep size, solver configuration, and current simulation
-time.
+saddle-point operator and its solver, time integrator, optional I/O writer,
+optional step logger, planned timestep size, and current simulation time.
 
 This struct is the deep-module interface to the per-timestep cycle —
 specs/solver/simulation_loop.md. Callers construct it once at setup; the
 saddle-point operator is built once and reused. Per-step API:
-`advance_timestep!(sim, dt; ...)`. Top-level driver: `run!(sim, t_end; ...)`.
+`advance_timestep!(sim, dt)`. Top-level driver: `run!(sim, t_end; ...)`.
 
 Type parameters
 - `T<:AbstractFloat` element type for global arrays and time.
 - `WS<:SystemWorkspace` concrete workspace type (carries the `Bodies` tuple type).
 - `Mob<:AbstractMobility` concrete mobility type.
 - `Saddle<:SaddlePointSystem` concrete saddle-point operator type.
+- `Solver<:SaddlePointSolver` concrete solver type; holds the `SolverConfig`.
 - `Integ<:AbstractTimeIntegrator` concrete integrator type.
 - `IO_T` concrete I/O writer type (`Nothing` if no I/O is attached).
 - `LoggerT` concrete logger type (`Nothing` if no logger is attached).
 
-All seven parameters are required for type-stable dispatch through every
-per-step call site.
+All parameters are required for type-stable dispatch through every per-step call
+site.
 """
 struct Simulation{
     T<:AbstractFloat,
     WS<:SystemWorkspace,
     Mob<:AbstractMobility,
     Saddle<:SaddlePointSystem,
+    Solver<:SaddlePointSolver{T},
     Integ<:AbstractTimeIntegrator,
     IO_T,
     LoggerT
@@ -35,10 +36,10 @@ struct Simulation{
     workspace::WS
     mobility::Mob
     saddle::Saddle
+    solver::Solver
     integrator::Integ
     io::IO_T
     logger::LoggerT
-    solver_config::SolverConfig{T}
     dt::T
     time::Base.RefValue{T}
     step_counter::Base.RefValue{Int}
@@ -57,13 +58,11 @@ end
 
 Construct a simulation around an already-built workspace.
 
-Builds the saddle-point operator once via `SaddlePointSystem(workspace, mobility)`
-and stores the simulation time as a `RefValue` so it can be advanced in place.
-The optional `io` and `logger` callbacks default to `nothing` (no-op step
-hooks). `dt = 0` is the legacy default for tests that drive `advance_timestep!`
-directly with explicit kwargs; `run!` refuses it. Every simulation carries a
-`SolverConfig`, the default one unless given, because `run!` takes its solver
-settings from nothing else.
+Builds the saddle-point operator and its solver once, and stores the simulation
+time as a `RefValue` so it can be advanced in place. The optional `io` and
+`logger` callbacks default to `nothing` (no-op step hooks). `dt = 0` is the
+legacy default for tests that drive `advance_timestep!` directly; `run!` refuses
+it. `solver_config` is the only source of solver settings.
 """
 function Simulation(
     workspace::SystemWorkspace{T},
@@ -79,12 +78,13 @@ function Simulation(
     # through here) — specs/mobility/half_space_rpb.md §Validation.
     _validate_initial_blob_positions!(workspace, mobility)
     saddle = SaddlePointSystem(workspace, mobility)
+    solver = SaddlePointSolver(solver_config, size(saddle, 1))
     return Simulation{
         T,
-        typeof(workspace), typeof(mobility), typeof(saddle), typeof(integrator),
-        typeof(io), typeof(logger)
+        typeof(workspace), typeof(mobility), typeof(saddle), typeof(solver),
+        typeof(integrator), typeof(io), typeof(logger)
     }(
-        workspace, mobility, saddle, integrator, io, logger, solver_config, dt,
+        workspace, mobility, saddle, solver, integrator, io, logger, dt,
         Base.RefValue{T}(initial_time),
         Base.RefValue{Int}(0)
     )

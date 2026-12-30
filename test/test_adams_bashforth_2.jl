@@ -209,11 +209,10 @@ end
             workspace_calibration,
             RPYMobility{T_long}(),
             ExplicitEulerIntegrator();
-            initial_time = T_long(1)
+            initial_time = T_long(1),
+            solver_config = SolverConfig{T_long}(relative_tolerance = 1e-10),
         )
-        advance_timestep!(
-            sim_calibration, zero(T_long); reltol=T_long(1e-10), maxiter=500, restart=50
-        )
+        advance_timestep!(sim_calibration, zero(T_long))
         mobility_translational = workspace_calibration.phase_velocity_u[1]
 
         function final_x_under_ab2(dt::T_long, n_steps::Int)
@@ -222,12 +221,11 @@ end
             sim = Simulation(
                 workspace,
                 RPYMobility{T_long}(),
-                AdamsBashforth2Integrator((body,), T_long)
+                AdamsBashforth2Integrator((body,), T_long);
+                solver_config = SolverConfig{T_long}(relative_tolerance = 1e-10),
             )
             for _ in 1:n_steps
-                advance_timestep!(
-                    sim, dt; reltol=T_long(1e-10), maxiter=500, restart=50
-                )
+                advance_timestep!(sim, dt)
             end
             return body.centre_position[1]
         end
@@ -244,7 +242,7 @@ end
         error_fine   = abs(x_fine - x_exact)
 
         # AB2 is second-order: halving dt should reduce the error by ~4. Allow
-        # 30% slack on either side to absorb GMRES tolerance noise.
+        # 30% slack on either side to absorb solver tolerance noise.
         ratio = error_coarse / error_fine
         @test 4 / 1.3 < ratio < 4 * 1.3
     end
@@ -287,11 +285,10 @@ end
             workspace_calibration,
             RPYMobility{T_long}(),
             ExplicitEulerIntegrator();
-            initial_time = T_long(1)
+            initial_time = T_long(1),
+            solver_config = SolverConfig{T_long}(relative_tolerance = 1e-10),
         )
-        advance_timestep!(
-            sim_calibration, zero(T_long); reltol=T_long(1e-10), maxiter=500, restart=50
-        )
+        advance_timestep!(sim_calibration, zero(T_long))
         mobility_rotational = workspace_calibration.phase_velocity_u[6]
 
         function final_orientation_under_ab2(dt::T_long, n_steps::Int)
@@ -300,12 +297,11 @@ end
             sim = Simulation(
                 workspace,
                 RPYMobility{T_long}(),
-                AdamsBashforth2Integrator((body,), T_long)
+                AdamsBashforth2Integrator((body,), T_long);
+                solver_config = SolverConfig{T_long}(relative_tolerance = 1e-10),
             )
             for _ in 1:n_steps
-                advance_timestep!(
-                    sim, dt; reltol=T_long(1e-10), maxiter=500, restart=50
-                )
+                advance_timestep!(sim, dt)
             end
             return body.orientation
         end

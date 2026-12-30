@@ -53,7 +53,7 @@ struct SystemWorkspace{T<:AbstractFloat, Bodies}
     # Assembled active generalised-force vector (length `total_phase_dof_count`).
     # Filled each step: u-type slots written by
     # `_write_prescribed_generalised_forces!` at RHS assembly (the un-negated
-    # prescription value); k-type slots written after the GMRES solve as
+    # prescription value); k-type slots written after the solve as
     # Q_active,k = K_kᵀΛ - Q_elastic,k — specs/solver/simulation_loop.md §6.
     # Read once per output frame by the I/O writer —
     # specs/data-handling/prescriptions.md §Reaction-Force Recovery.

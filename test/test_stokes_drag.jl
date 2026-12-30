@@ -47,9 +47,12 @@ end
             _, workspace, sphere_radius = build_sphere_workspace(
                 T, num_blobs, prescribed_force_values
             )
-            sim = Simulation(workspace, RPYMobility{T}(), ExplicitEulerIntegrator())
+            sim = Simulation(
+                workspace, RPYMobility{T}(), ExplicitEulerIntegrator();
+                solver_config = SolverConfig{T}(max_iterations = 500),
+            )
 
-            advance_timestep!(sim, zero(T); reltol=T(1e-6), maxiter=500, restart=50)
+            advance_timestep!(sim, zero(T))
 
             measured_velocity_x = workspace.phase_velocity_u[1]
             theory_translational = T(1) / (T(6π) * sphere_radius)
@@ -72,9 +75,12 @@ end
             _, workspace, sphere_radius = build_sphere_workspace(
                 T, num_blobs, prescribed_force_values
             )
-            sim = Simulation(workspace, RPYMobility{T}(), ExplicitEulerIntegrator())
+            sim = Simulation(
+                workspace, RPYMobility{T}(), ExplicitEulerIntegrator();
+                solver_config = SolverConfig{T}(max_iterations = 500),
+            )
 
-            advance_timestep!(sim, zero(T); reltol=T(1e-6), maxiter=500, restart=50)
+            advance_timestep!(sim, zero(T))
 
             measured_angular_velocity_z = workspace.phase_velocity_u[6]
             theory_rotational = T(1) / (T(8π) * sphere_radius^3)
@@ -100,11 +106,12 @@ end
             prescribed_force_values = SVector{6,T_long}(0, 0, 0, 0, 0, 1)
             _, workspace, _ = build_sphere_workspace(T_long, 42, prescribed_force_values)
             sim = Simulation(
-                workspace, RPYMobility{T_long}(), ExplicitEulerIntegrator()
+                workspace, RPYMobility{T_long}(), ExplicitEulerIntegrator();
+                solver_config = SolverConfig{T_long}(relative_tolerance = 1e-8),
             )
             dt = T_long(1e-3)
             for _ in 1:n_steps
-                advance_timestep!(sim, dt; reltol=T_long(1e-8), maxiter=500, restart=50)
+                advance_timestep!(sim, dt)
             end
             @test is_unit_quaternion(workspace.bodies[1].orientation, T_long(1e-10))
         end

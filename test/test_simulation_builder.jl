@@ -111,7 +111,7 @@ end
     T = Float64
     bodies = _builder_test_bodies(T)
     physics = PhysicsConfig(bodies = bodies, domain = FreeSpace())
-    solver = SolverConfig{T}(gmres_reltol = T(1e-6), gmres_maxiter = 200)
+    solver = SolverConfig{T}(relative_tolerance = T(1e-6), max_iterations = 200)
     time_config = TimeConfig(ExplicitEulerIntegrator(), T(0.01))
 
     @testset "Without I/O" begin
@@ -119,7 +119,7 @@ end
         @test sim.dt == T(0.01)
         @test sim.io === nothing
         @test sim.logger === nothing
-        @test sim.solver_config === solver
+        @test sim.solver.settings === solver
         @test sim.time[] == zero(T)
     end
 
@@ -139,7 +139,7 @@ end
     T = Float64
     bodies = _builder_test_bodies(T)
     physics = PhysicsConfig(bodies = bodies, domain = FreeSpace())
-    solver = SolverConfig{T}(gmres_reltol = T(1e-6), gmres_maxiter = 200)
+    solver = SolverConfig{T}(relative_tolerance = T(1e-6), max_iterations = 200)
 
     @testset "Drives advance_timestep! to t_end and emits HDF5 + metadata + summary" begin
         base_directory = mktempdir()
@@ -268,7 +268,9 @@ end
         # used, so `run!` accepts no others — specs/interface/simulation_builder.md
         # §run! Driver.
         sim = Simulation(physics, solver, TimeConfig(ExplicitEulerIntegrator(), T(0.01)))
-        @test_throws MethodError run!(sim, T(0.01); show_progress = false, reltol = T(1e-3))
+        @test_throws MethodError run!(
+            sim, T(0.01); show_progress = false, relative_tolerance = T(1e-3),
+        )
     end
 
     @testset "A low-level simulation runs on the default SolverConfig" begin
@@ -276,7 +278,7 @@ end
         sim = Simulation(
             workspace, RPYMobility{T}(), ExplicitEulerIntegrator(); dt = T(0.01),
         )
-        @test sim.solver_config == SolverConfig{T}()
+        @test sim.solver.settings == SolverConfig{T}()
         run!(sim, T(0.02); show_progress = false)
         @test sim.time[] ≈ T(0.02)
     end

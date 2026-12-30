@@ -78,7 +78,7 @@ make_cilium(index, initial_phase, prescriptions) = Cilium(
 const ω = T(1)
 const steps_per_period = 60
 const time_step = T(2π) / (ω * steps_per_period)
-const solver = SolverConfig{T}(gmres_reltol = sqrt(eps(T)), gmres_maxiter = 400)
+const solver = SolverConfig{T}(relative_tolerance = sqrt(eps(T)), max_iterations = 400)
 const time_config = TimeConfig(ExplicitEulerIntegrator(), time_step)
 
 # ## 2. Tuning `Q(ψ)` from one cilium

@@ -57,7 +57,7 @@ end
         sim = Simulation(workspace, RPYMobility{T}(), ExplicitEulerIntegrator())
         @test sim.logger === nothing
         # Should run without errors.
-        advance_timestep!(sim, T(0.001); reltol=T(1e-6), maxiter=500)
+        advance_timestep!(sim, T(0.001))
         @test sim.step_counter[] == 1
     end
 
@@ -69,13 +69,14 @@ end
             logger=logger
         )
         for _ in 1:3
-            advance_timestep!(sim, T(0.001); reltol=T(1e-6), maxiter=500)
+            advance_timestep!(sim, T(0.001))
         end
         @test length(logger.records) == 3
         for (i, record) in enumerate(logger.records)
             @test record.step == i
             @test record.dt ≈ T(0.001)
-            @test record.gmres_iterations >= 1
+            @test record.solver_iterations > 0
+            @test record.solver_converged
             @test record.mobility_wall_clock_seconds >= 0
             @test record.total_wall_clock_seconds >= record.mobility_wall_clock_seconds
         end
@@ -89,13 +90,14 @@ end
             logger=logger
         )
         for _ in 1:5
-            advance_timestep!(sim, T(0.001); reltol=T(1e-6), maxiter=500)
+            advance_timestep!(sim, T(0.001))
         end
         summary = summarise(logger)
         @test summary.n_steps == 5
         @test summary.integrator_name == "ExplicitEuler"
         @test summary.mobility_name == "RPY"
-        @test summary.average_gmres_iterations > 0
+        @test summary.average_solver_iterations > 0
+        @test summary.unconverged_steps == 0
         @test summary.final_time ≈ T(0.005)
     end
 
@@ -117,7 +119,7 @@ end
         )
         n_steps = 3
         for _ in 1:n_steps
-            advance_timestep!(sim, T(0.001); reltol=T(1e-6), maxiter=500)
+            advance_timestep!(sim, T(0.001))
         end
         close(logger)
 
@@ -125,11 +127,11 @@ end
         lines = readlines(csv_path)
         @test length(lines) == n_steps + 1
         @test lines[1] ==
-            "step,time,dt,gmres_iterations,gmres_residual," *
+            "step,time,dt,solver_iterations,solver_residual,solver_converged," *
             "mobility_wall_clock_seconds,total_wall_clock_seconds"
         for (i, line) in enumerate(lines[2:end])
             fields = split(line, ",")
-            @test length(fields) == 7
+            @test length(fields) == 8
             @test parse(Int, fields[1]) == i
         end
     end

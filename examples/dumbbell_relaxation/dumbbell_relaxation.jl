@@ -87,13 +87,13 @@ dumbbell_b = BeadSpringDumbbell(
 # The grouped-builder API assembles the four configuration groups. The run file
 # records every body's phase state, phase velocity and generalised force, and
 # the blob fields ParaView draws; we keep every second step (`stride = 2`). The
-# GMRES tolerance is deliberately tight so that, later, the deviation from the
+# solver tolerance is deliberately tight so that, later, the deviation from the
 # isolated-dumbbell ODE is set by physics rather than by solver error.
 
 physics = PhysicsConfig(
     bodies = (dumbbell_a, dumbbell_b), domain = FreeSpace(),
 )
-solver = SolverConfig{T}(gmres_reltol = T(1e-10), gmres_maxiter = 200)
+solver = SolverConfig{T}(relative_tolerance = T(1e-10), max_iterations = 200)
 const time_step = T(0.02)
 time_config = TimeConfig(ExplicitEulerIntegrator(), time_step)
 io_config = IOConfig(

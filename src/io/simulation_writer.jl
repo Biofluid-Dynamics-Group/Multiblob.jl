@@ -16,6 +16,7 @@ struct DiagnosticSeries
     steps::BufferedDataset{Int64,0}
     solver_iterations::BufferedDataset{Int64,0}
     solver_residual_max::BufferedDataset{Float64,0}
+    unconverged_steps::BufferedDataset{Int64,0}
     mobility_seconds::BufferedDataset{Float64,0}
     step_seconds::BufferedDataset{Float64,0}
     write_seconds::BufferedDataset{Float64,0}
@@ -25,8 +26,9 @@ function DiagnosticSeries(layout, parent, capacity::Int)
     series(name, E) = BufferedDataset(layout, parent, name, E, (), 1, capacity)
     return DiagnosticSeries(
         series("steps", Int64), series("solver_iterations", Int64),
-        series("solver_residual_max", Float64), series("mobility_seconds", Float64),
-        series("step_seconds", Float64), series("write_seconds", Float64),
+        series("solver_residual_max", Float64), series("unconverged_steps", Int64),
+        series("mobility_seconds", Float64), series("step_seconds", Float64),
+        series("write_seconds", Float64),
     )
 end
 
@@ -35,20 +37,22 @@ mutable struct StepWindow
     steps::Int
     solver_iterations::Int
     solver_residual_max::Float64
+    unconverged_steps::Int
     mobility_seconds::Float64
     step_seconds::Float64
     write_seconds::Float64
 end
 
-StepWindow() = StepWindow(0, 0, 0.0, 0.0, 0.0, 0.0)
+StepWindow() = StepWindow(0, 0, 0.0, 0, 0.0, 0.0, 0.0)
 
 function _record_step!(window::StepWindow, metrics)
     window.steps += 1
-    window.solver_iterations += metrics.gmres_iterations
-    # A step whose solve made no iteration reports a NaN residual; a comparison
-    # with NaN is false, so it leaves the maximum alone.
-    residual = Float64(metrics.gmres_residual)
+    window.solver_iterations += metrics.solver_iterations
+    # A comparison with NaN is false, so a residual that is not a number leaves the
+    # maximum alone; its step counts as unconverged.
+    residual = Float64(metrics.solver_residual)
     residual > window.solver_residual_max && (window.solver_residual_max = residual)
+    window.unconverged_steps += !metrics.solver_converged
     window.mobility_seconds += metrics.mobility_wall_clock_seconds
     window.step_seconds += metrics.total_wall_clock_seconds
     return nothing
@@ -58,12 +62,14 @@ function _capture!(diagnostics::DiagnosticSeries, window::StepWindow, slot::Int)
     diagnostics.steps.buffer[slot] = window.steps
     diagnostics.solver_iterations.buffer[slot] = window.solver_iterations
     diagnostics.solver_residual_max.buffer[slot] = window.solver_residual_max
+    diagnostics.unconverged_steps.buffer[slot] = window.unconverged_steps
     diagnostics.mobility_seconds.buffer[slot] = window.mobility_seconds
     diagnostics.step_seconds.buffer[slot] = window.step_seconds
     diagnostics.write_seconds.buffer[slot] = window.write_seconds
     window.steps = 0
     window.solver_iterations = 0
     window.solver_residual_max = 0.0
+    window.unconverged_steps = 0
     window.mobility_seconds = 0.0
     window.step_seconds = 0.0
     window.write_seconds = 0.0
@@ -74,6 +80,7 @@ function _write_frames!(diagnostics::DiagnosticSeries, frames_before::Int, n::In
     _write_frames!(diagnostics.steps, frames_before, n)
     _write_frames!(diagnostics.solver_iterations, frames_before, n)
     _write_frames!(diagnostics.solver_residual_max, frames_before, n)
+    _write_frames!(diagnostics.unconverged_steps, frames_before, n)
     _write_frames!(diagnostics.mobility_seconds, frames_before, n)
     _write_frames!(diagnostics.step_seconds, frames_before, n)
     _write_frames!(diagnostics.write_seconds, frames_before, n)
@@ -299,8 +306,8 @@ function _batch_capacities(
         phase_state_count(body) + dof_series * phase_dof_count(body)
         for body in workspace.bodies
     )
-    # time, step and six diagnostics, eight bytes each.
-    frame_bytes = 8 * 8 + body_values * sizeof(T)
+    # time, step and seven diagnostics, eight bytes each.
+    frame_bytes = 9 * 8 + body_values * sizeof(T)
     blob_fields = count(
         part -> !(part in exclude), (:blob_positions, :blob_velocities, :blob_forces),
     )

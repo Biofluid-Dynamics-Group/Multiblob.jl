@@ -7,8 +7,9 @@ using Multiblob
 #
 # `@inferred` errors if the call's inferred return type does not match the actual
 # returned value's type — i.e., if any inner dispatch site is dynamic. The
-# saddle-point operator is the inner loop of GMRES, so any type instability here
-# would surface as repeated allocations / dynamic dispatch in profiles.
+# saddle-point operator is the inner loop of the iterative solve, so any type
+# instability here would surface as repeated allocations / dynamic dispatch in
+# profiles.
 #
 # This test covers, in one shot:
 #   - SystemWorkspace tuple parameter (Bodies::Tuple) — specs/solver/simulation_loop.md

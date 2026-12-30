@@ -1,54 +1,50 @@
 """
-    SolverConfig{T}
+    SolverConfig{T}(;
+        relative_tolerance = T(1e-6),
+        absolute_tolerance = zero(T),
+        max_iterations = 200,
+        restart = 50,
+    )
 
-Plain-data solver configuration — GMRES tolerances and limits.
+Settings of the saddle-point solver — specs/solver/saddle_point_solver.md.
 
-Maps the README "Future usage" step 8 (preconditioner) and 11 (run-time
-options). The preconditioner field is omitted until the saddle-point
-operator has a concrete need.
+A solve stops when its residual, the norm of `b - A x`, falls below
+`absolute_tolerance` plus `relative_tolerance` times the residual it started from.
+One that has not done so after `max_iterations` iterations warns, and the run
+continues. `restart` is for methods that store their past vectors, such as GMRES:
+they start again after that many iterations.
 """
 struct SolverConfig{T<:AbstractFloat}
-    gmres_reltol::T
-    gmres_abstol::T
-    gmres_maxiter::Int
-    gmres_restart::Int
+    relative_tolerance::T
+    absolute_tolerance::T
+    max_iterations::Int
+    restart::Int
 end
 
-"""
-    SolverConfig{T}(;
-        gmres_reltol = T(1e-6),
-        gmres_abstol = zero(T),
-        gmres_maxiter = 200,
-        gmres_restart = 50
-    ) -> SolverConfig{T}
-
-Keyword-style constructor with defaults matching `advance_timestep!`'s.
-"""
 function SolverConfig{T}(;
-    gmres_reltol::T = T(1e-6),
-    gmres_abstol::T = zero(T),
-    gmres_maxiter::Integer = 200,
-    gmres_restart::Integer = 50
+    relative_tolerance::T = T(1e-6),
+    absolute_tolerance::T = zero(T),
+    max_iterations::Integer = 200,
+    restart::Integer = 50,
 ) where {T<:AbstractFloat}
     return SolverConfig{T}(
-        gmres_reltol, gmres_abstol, Int(gmres_maxiter), Int(gmres_restart)
+        relative_tolerance, absolute_tolerance, Int(max_iterations), Int(restart),
     )
 end
 
 """
     parameters(solver::SolverConfig) -> Dict{String, Any}
 
-The saddle-point solver for the run file: GMRES without a preconditioner, and its
-four settings under plain names — specs/interface/simulation_builder.md
-§SolverConfig.
+The saddle-point solver for the run file: its method and its settings —
+specs/interface/simulation_builder.md §SolverConfig.
 """
 function parameters(solver::SolverConfig)
     return Dict{String,Any}(
         "method" => "GMRES",
         "preconditioner" => "none",
-        "relative_tolerance" => solver.gmres_reltol,
-        "absolute_tolerance" => solver.gmres_abstol,
-        "max_iterations" => solver.gmres_maxiter,
-        "restart" => solver.gmres_restart,
+        "relative_tolerance" => solver.relative_tolerance,
+        "absolute_tolerance" => solver.absolute_tolerance,
+        "max_iterations" => solver.max_iterations,
+        "restart" => solver.restart,
     )
 end

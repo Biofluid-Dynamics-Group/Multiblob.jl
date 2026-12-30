@@ -28,16 +28,16 @@ end
 
 simulation(bodies, directory, name) = Simulation(
     PhysicsConfig(bodies = bodies, domain = FreeSpace()),
-    SolverConfig{T}(gmres_reltol = T(1e-8), gmres_maxiter = 400),
+    SolverConfig{T}(relative_tolerance = T(1e-8), max_iterations = 400),
     TimeConfig(ExplicitEulerIntegrator(), T(0.01)),
     IOConfig(name; output_directory = directory);
     log = false,
 )
 
 step_metrics(step) = (;
-    step, time = T(0.01) * step, dt = T(0.01), gmres_iterations = 10,
-    gmres_residual = T(1e-9), mobility_wall_clock_seconds = 0.0,
-    total_wall_clock_seconds = 0.0,
+    step, time = T(0.01) * step, dt = T(0.01), solver_iterations = 10,
+    solver_residual = T(1e-9), solver_converged = true,
+    mobility_wall_clock_seconds = 0.0, total_wall_clock_seconds = 0.0,
 )
 
 """
@@ -92,8 +92,8 @@ for (n_bodies, blobs_per_body, n_frames) in (
     )
 end
 
-# Writing must stay a small fraction of a step. A real run has a mobility
-# application and a GMRES solve per step; compare against that.
+# Writing must stay a small fraction of a step. A real run solves the
+# saddle-point system once per step; compare against that.
 println("\nShare of a full run spent writing\n")
 for (n_bodies, blobs_per_body) in ((4, 50), (16, 50))
     bodies = spheres(n_bodies, blobs_per_body; force_z = one(T))

@@ -3,17 +3,18 @@
 
 One row of per-step observability data — specs/solver/logging.md.
 
-Captures both solver metrics (GMRES iterations and final residual) and
-the mobility-specific wall-clock time, so the user can distinguish
-steps that grew slow because GMRES needed more iterations from steps
-that grew slow because each mobility apply took longer.
+Captures both solver metrics (iterations, final residual and whether the
+solve met its tolerance) and the mobility-specific wall-clock time, so the
+user can distinguish steps that grew slow because the solver needed more
+iterations from steps that grew slow because each mobility apply took longer.
 """
 struct StepRecord{T<:AbstractFloat}
     step::Int
     time::T
     dt::T
-    gmres_iterations::Int
-    gmres_residual::T
+    solver_iterations::Int
+    solver_residual::T
+    solver_converged::Bool
     mobility_wall_clock_seconds::Float64
     total_wall_clock_seconds::Float64
 end
@@ -42,7 +43,8 @@ mutable struct StepLogger{T<:AbstractFloat}
     # Running totals kept in lock-step with `records`. Carrying them on the
     # logger collapses the per-step cost of progress-bar averages and run
     # summaries from O(n) (scan all records) to O(1) (one increment).
-    sum_gmres_iterations::Int
+    sum_solver_iterations::Int
+    unconverged_steps::Int
     sum_mobility_wall_clock_seconds::Float64
     sum_total_wall_clock_seconds::Float64
 end
@@ -65,12 +67,12 @@ function StepLogger{T}(;
         log_csv_path === nothing ? nothing : String(log_csv_path),
         nothing,
         progress,
-        0, 0.0, 0.0
+        0, 0, 0.0, 0.0
     )
 end
 
 const _STEP_LOG_CSV_HEADER = (
-    "step,time,dt,gmres_iterations,gmres_residual," *
+    "step,time,dt,solver_iterations,solver_residual,solver_converged," *
     "mobility_wall_clock_seconds,total_wall_clock_seconds"
 )
 
@@ -89,7 +91,8 @@ end
 function _write_csv_row!(io::IO, record::StepRecord)
     println(io,
         record.step, ",", record.time, ",", record.dt, ",",
-        record.gmres_iterations, ",", record.gmres_residual, ",",
+        record.solver_iterations, ",", record.solver_residual, ",",
+        record.solver_converged, ",",
         record.mobility_wall_clock_seconds, ",",
         record.total_wall_clock_seconds
     )
@@ -126,13 +129,15 @@ function on_step!(
         metrics.step,
         T(metrics.time),
         T(metrics.dt),
-        metrics.gmres_iterations,
-        T(metrics.gmres_residual),
+        metrics.solver_iterations,
+        T(metrics.solver_residual),
+        metrics.solver_converged,
         Float64(metrics.mobility_wall_clock_seconds),
         Float64(metrics.total_wall_clock_seconds)
     )
     push!(logger.records, record)
-    logger.sum_gmres_iterations += record.gmres_iterations
+    logger.sum_solver_iterations += record.solver_iterations
+    logger.unconverged_steps += !record.solver_converged
     logger.sum_mobility_wall_clock_seconds += record.mobility_wall_clock_seconds
     logger.sum_total_wall_clock_seconds += record.total_wall_clock_seconds
     if logger.log_csv_path !== nothing
@@ -141,13 +146,14 @@ function on_step!(
     end
     if logger.progress !== nothing
         n_records = length(logger.records)
-        gmres_iter_avg = logger.sum_gmres_iterations / n_records
+        iterations_avg = logger.sum_solver_iterations / n_records
         mobility_avg = logger.sum_mobility_wall_clock_seconds / n_records
         ProgressMeter.next!(
             logger.progress;
             showvalues = [
                 (:time, record.time),
-                (:gmres_iters_avg, round(gmres_iter_avg; digits = 2)),
+                (:solver_iterations_avg, round(iterations_avg; digits = 2)),
+                (:unconverged_steps, logger.unconverged_steps),
                 (:mobility_secs_avg, round(mobility_avg; digits = 4)),
                 (:dt, record.dt)
             ]
@@ -159,14 +165,15 @@ end
 """
     RunSummary{T}
 
-Roll-up of a logger's records: totals, averages, and integrator/mobility
-metadata.
+Roll-up of a logger's records: totals, averages, the number of steps whose solve
+missed its tolerance, and integrator/mobility metadata.
 """
 struct RunSummary{T<:AbstractFloat}
     n_steps::Int
+    unconverged_steps::Int
     total_wall_clock_seconds::Float64
     total_mobility_wall_clock_seconds::Float64
-    average_gmres_iterations::Float64
+    average_solver_iterations::Float64
     average_mobility_wall_clock_seconds::Float64
     final_time::T
     integrator_name::String
@@ -182,17 +189,18 @@ function summarise(logger::StepLogger{T}) where {T<:AbstractFloat}
     n_steps = length(logger.records)
     if n_steps == 0
         return RunSummary{T}(
-            0, 0.0, 0.0, 0.0, 0.0, zero(T),
+            0, 0, 0.0, 0.0, 0.0, 0.0, zero(T),
             logger.integrator_name, logger.mobility_name
         )
     end
     total_wall = logger.sum_total_wall_clock_seconds
     total_mob  = logger.sum_mobility_wall_clock_seconds
-    avg_iters  = logger.sum_gmres_iterations / n_steps
+    avg_iters  = logger.sum_solver_iterations / n_steps
     avg_mob    = total_mob / n_steps
     final_time = logger.records[end].time
     return RunSummary{T}(
-        n_steps, total_wall, total_mob, avg_iters, avg_mob, final_time,
+        n_steps, logger.unconverged_steps, total_wall, total_mob, avg_iters, avg_mob,
+        final_time,
         logger.integrator_name, logger.mobility_name
     )
 end
@@ -202,10 +210,11 @@ function Base.show(io::IO, summary::RunSummary)
     println(io, "  integrator                    = ", summary.integrator_name)
     println(io, "  mobility                      = ", summary.mobility_name)
     println(io, "  steps                         = ", summary.n_steps)
+    println(io, "  unconverged steps             = ", summary.unconverged_steps)
     println(io, "  final time                    = ", summary.final_time)
     println(io, "  total wall-clock (s)          = ", summary.total_wall_clock_seconds)
     println(io, "  total mobility (s)            = ", summary.total_mobility_wall_clock_seconds)
-    println(io, "  avg GMRES iterations          = ", summary.average_gmres_iterations)
+    println(io, "  avg solver iterations         = ", summary.average_solver_iterations)
     println(io, "  avg mobility wall-clock (s)   = ", summary.average_mobility_wall_clock_seconds)
     return nothing
 end

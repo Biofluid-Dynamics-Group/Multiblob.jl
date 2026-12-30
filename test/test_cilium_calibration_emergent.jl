@@ -33,7 +33,7 @@ using Multiblob
         prescriptions = prescriptions,
     )
 
-    solver = SolverConfig{T}(gmres_reltol = T(1e-10), gmres_maxiter = 400)
+    solver = SolverConfig{T}(relative_tolerance = T(1e-10), max_iterations = 400)
     time_config = TimeConfig(ExplicitEulerIntegrator(), dt)
 
     mktempdir() do base_directory
@@ -87,7 +87,7 @@ using Multiblob
         @test phase_emg[1, end] ≈ T(2π) atol = 1e-6
 
         # The beat is reproduced: emergent blob trajectories match the
-        # calibration within the accumulated GMRES-residual + phase-tracking
+        # calibration within the accumulated solver-residual + phase-tracking
         # floor (observed ~1e-9 on O(20) positions; atol leaves margin).
         @test isapprox(pos_emg, pos_cal; atol = T(1e-6))
 

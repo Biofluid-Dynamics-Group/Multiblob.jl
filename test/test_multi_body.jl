@@ -52,7 +52,7 @@ end
         sim_pair = Simulation(
             workspace_pair, RPYMobility{T}(), ExplicitEulerIntegrator()
         )
-        advance_timestep!(sim_pair, zero(T); reltol=T(1e-6), maxiter=500)
+        advance_timestep!(sim_pair, zero(T))
         velocity_a_x = workspace_pair.phase_velocity_u[1]   # body a, v_x
         # Body b's u-DOF block starts after body a's 6 DOFs.
         velocity_b_x = workspace_pair.phase_velocity_u[7]
@@ -66,7 +66,7 @@ end
         sim_solo = Simulation(
             workspace_solo, RPYMobility{T}(), ExplicitEulerIntegrator()
         )
-        advance_timestep!(sim_solo, zero(T); reltol=T(1e-6), maxiter=500)
+        advance_timestep!(sim_solo, zero(T))
         velocity_solo_x = workspace_solo.phase_velocity_u[1]
 
         # 0.5% tolerance: cross-mobility at 10⁴ radii is far below this.
@@ -93,7 +93,7 @@ end
         )
         workspace = SystemWorkspace((sphere_left, sphere_right), T)
         sim = Simulation(workspace, RPYMobility{T}(), ExplicitEulerIntegrator())
-        advance_timestep!(sim, zero(T); reltol=T(1e-6), maxiter=500)
+        advance_timestep!(sim, zero(T))
 
         velocity_left_x  = workspace.phase_velocity_u[1]
         velocity_right_x = workspace.phase_velocity_u[7]
@@ -118,7 +118,7 @@ end
         )
         workspace = SystemWorkspace((active, quiet), T)
         sim = Simulation(workspace, RPYMobility{T}(), ExplicitEulerIntegrator())
-        advance_timestep!(sim, zero(T); reltol=T(1e-6), maxiter=500)
+        advance_timestep!(sim, zero(T))
 
         # Disjoint contiguous blob ranges (a partition).
         @test workspace.body_blob_ranges[1] == 1:num_blobs

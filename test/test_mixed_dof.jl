@@ -45,8 +45,11 @@ using Multiblob
         prescriptions_tuple
     )
     workspace = SystemWorkspace((body,), T)
-    sim = Simulation(workspace, RPYMobility{T}(), ExplicitEulerIntegrator())
-    advance_timestep!(sim, zero(T); reltol=T(1e-7), maxiter=500)
+    sim = Simulation(
+        workspace, RPYMobility{T}(), ExplicitEulerIntegrator();
+        solver_config = SolverConfig{T}(relative_tolerance = T(1e-7)),
+    )
+    advance_timestep!(sim, zero(T))
 
     # Recovered angular velocity ≈ 0 (axisymmetric problem, no torque applied).
     ω_x, ω_y, ω_z =

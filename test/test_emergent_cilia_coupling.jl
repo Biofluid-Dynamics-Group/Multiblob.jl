@@ -43,7 +43,7 @@ using Multiblob
         prescriptions = prescriptions,
     )
 
-    solver = SolverConfig{T}(gmres_reltol = T(1e-10), gmres_maxiter = 400)
+    solver = SolverConfig{T}(relative_tolerance = T(1e-10), max_iterations = 400)
     time_config = TimeConfig(ExplicitEulerIntegrator(), dt)
     # Not the mirror-symmetric ψ₁ = ψ₃ subspace, which is invariant under the
     # dynamics and would understate the coupling.

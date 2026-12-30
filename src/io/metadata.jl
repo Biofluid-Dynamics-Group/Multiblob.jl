@@ -115,7 +115,10 @@ function _write_summary_toml(run_directory::AbstractString, file::HDF5.File)
         summary["steps"] = file["step"][n_frames]
         summary["final_time"] = file["time"][n_frames]
         diagnostics = file["diagnostics"]
-        sums = ("solver_iterations", "mobility_seconds", "step_seconds", "write_seconds")
+        sums = (
+            "solver_iterations", "unconverged_steps", "mobility_seconds", "step_seconds",
+            "write_seconds",
+        )
         for name in sums
             summary[name] = sum(diagnostics[name][1:n_frames])
         end

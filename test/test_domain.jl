@@ -54,7 +54,7 @@ end
     # specs/mobility/half_space_rpb.md §Validation: with an RPB mobility,
     # every initial blob must satisfy z ≥ a = 1 at Simulation construction.
     T = Float64
-    solver = SolverConfig{T}(gmres_reltol = T(1e-6), gmres_maxiter = 200)
+    solver = SolverConfig{T}(relative_tolerance = T(1e-6), max_iterations = 200)
     time_config = TimeConfig(ExplicitEulerIntegrator(), T(0.01))
 
     @testset "Blob below z = a rejected with informative ArgumentError" begin
@@ -126,7 +126,7 @@ end
     # near-wall mobilities lie below the free-space value).
     T = Float64
     centre_height = _test_sphere_radius(T) + T(1.5)
-    solver = SolverConfig{T}(gmres_reltol = T(1e-8), gmres_maxiter = 500)
+    solver = SolverConfig{T}(relative_tolerance = T(1e-8), max_iterations = 500)
     time_config = TimeConfig(ExplicitEulerIntegrator(), T(1e-3))
 
     function drag_velocity_x(domain)
@@ -135,7 +135,7 @@ end
         sim = Simulation(physics, solver, time_config)
         # Zero-dt step solves the instantaneous mobility problem — the
         # pattern of test_stokes_drag.jl.
-        advance_timestep!(sim, zero(T); reltol = T(1e-8), maxiter = 500)
+        advance_timestep!(sim, zero(T))
         return sim.workspace.phase_velocity_u[1]
     end
 

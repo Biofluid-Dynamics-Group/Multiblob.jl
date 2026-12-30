@@ -81,7 +81,7 @@ const t_end = T(2π) / ω
 
 simulation = Simulation(
     PhysicsConfig(bodies = cilia, domain = HalfSpace()),
-    SolverConfig{T}(gmres_reltol = sqrt(eps(T)), gmres_maxiter = 400),
+    SolverConfig{T}(relative_tolerance = sqrt(eps(T)), max_iterations = 400),
     TimeConfig(ExplicitEulerIntegrator(), time_step),
     IOConfig(
         "row";

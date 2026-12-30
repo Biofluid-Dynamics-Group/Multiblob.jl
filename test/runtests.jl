@@ -8,6 +8,7 @@ using Test
     include("test_fourier_type_beat.jl")
     include("test_fourier_cilium.jl")
     include("test_simulation.jl")
+    include("test_saddle_point_solver.jl")
     include("test_rpy_pair.jl")
     include("test_rpb_pair.jl")
     include("test_domain.jl")

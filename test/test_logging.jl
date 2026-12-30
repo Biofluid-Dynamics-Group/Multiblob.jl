@@ -29,23 +29,16 @@ end
 @testset "Mobility instrumentation" begin
     T = Float64
 
-    @testset "Workspace exposes initial-zero mobility wall-clock accumulator" begin
+    @testset "The simulation holds the time spent in the mobility by its last step" begin
         _, workspace = _build_logging_test_workspace(T)
-        @test workspace.mobility_wall_clock_ns[] == 0
-    end
-
-    @testset "apply_saddle_point! records mobility wall-clock" begin
-        _, workspace = _build_logging_test_workspace(T)
-        saddle = SaddlePointSystem(workspace, RPYMobility{T}())
-        x = zeros(T, size(saddle, 1))
-        y = zeros(T, size(saddle, 1))
-        x[1] = T(1)
-
-        before_ns = workspace.mobility_wall_clock_ns[]
-        mul!(y, saddle, x)
-        after_ns = workspace.mobility_wall_clock_ns[]
-
-        @test after_ns >= before_ns
+        logger = StepLogger{T}()
+        sim = Simulation(workspace, RPYMobility{T}(), ExplicitEulerIntegrator(); logger)
+        @test sim.mobility_wall_clock_ns[] == 0
+        for step in 1:2
+            advance_timestep!(sim, T(0.001))
+            seconds = logger.records[step].mobility_wall_clock_seconds
+            @test 0 < seconds == sim.mobility_wall_clock_ns[] * 1e-9
+        end
     end
 end
 

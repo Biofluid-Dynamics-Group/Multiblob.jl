@@ -196,7 +196,7 @@ and discretise the filament with $N - 1$ blobs at $\tilde{s}_2, \dots,
 
 The reason to skip is **not** a rank deficiency. With the single phase DOF the
 block matrix $\mathbf{K}$ is $3(N-1) \times 1$; a zero row does not reduce its
-column rank, and $\mathbf{K}^\top \mathbf{M}^{-1} \mathbf{K}$ (a positive
+column rank, and $\mathbf{K}^T \mathbf{M}^{-1} \mathbf{K}$ (a positive
 scalar) stays nonsingular as long as any node moves. The decisive reasons are
 physical and numerical:
 

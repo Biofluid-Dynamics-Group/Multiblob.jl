@@ -17,9 +17,9 @@ using Multiblob
 #   - RigidBody prescription tuple type parameter — specs/bodies/rigid_body.md
 #     §Type Stability; ensures the per-DOF prescription dispatch in
 #     advance_timestep! fully specialises.
-#   - SaddlePointSystem mobility parameter — specs/solver/saddle_point_operator.md.
+#   - The simulation's saddle-point system — specs/solver/saddle_point_operator.md.
 
-@testset "Type stability of apply_saddle_point!" begin
+@testset "Type stability of the saddle-point product" begin
     for T in (Float32, Float64), mobility in (RPYMobility{T}(), RPBMobility{T}())
         @testset "Element type $T, $(nameof(typeof(mobility)))" begin
             num_blobs = 12
@@ -44,22 +44,15 @@ using Multiblob
             workspace = SystemWorkspace((body,), T)
             sim = Simulation(workspace, mobility, ExplicitEulerIntegrator())
 
-            # Seed spatial blob positions: apply_saddle_point! reads
-            # workspace.blob_positions but does not write them.
-            for i in eachindex(workspace.bodies)
-                write_blob_positions!(
-                    workspace.blob_positions, workspace.bodies[i],
-                    workspace.body_blob_ranges[i]
-                )
-            end
+            # A product reads the blob positions and K_u but does not write them.
+            Multiblob.update_configuration!(workspace)
 
             total_size = 3 * workspace.n_blobs + workspace.n_unknown_dofs
             x = zeros(T, total_size)
             y = zeros(T, total_size)
             x[1] = one(T)  # non-trivial input so all branches exercise
 
-            result = @inferred apply_saddle_point!(y, sim.saddle, x)
-            @test result === nothing
+            @test (@inferred sim.system.prod!(y, x)) === nothing
         end
     end
 end

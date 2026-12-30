@@ -1,5 +1,5 @@
 """
-    Simulation{T<:AbstractFloat, WS, Mob, Saddle, Solver, Integ, IO_T, LoggerT}
+    Simulation{T<:AbstractFloat, WS, Mob, System, Solver, Integ, IO_T, LoggerT}
 
 Top-level simulation bundle: owns the workspace, mobility operator,
 saddle-point operator and its solver, time integrator, optional I/O writer,
@@ -14,7 +14,7 @@ Type parameters
 - `T<:AbstractFloat` element type for global arrays and time.
 - `WS<:SystemWorkspace` concrete workspace type (carries the `Bodies` tuple type).
 - `Mob<:AbstractMobility` concrete mobility type.
-- `Saddle<:SaddlePointSystem` concrete saddle-point operator type.
+- `System<:LinearOperator{T}` concrete type of the saddle-point operator.
 - `Solver<:SaddlePointSolver` concrete solver type; holds the `SolverConfig`.
 - `Integ<:AbstractTimeIntegrator` concrete integrator type.
 - `IO_T` concrete I/O writer type (`Nothing` if no I/O is attached).
@@ -27,7 +27,7 @@ struct Simulation{
     T<:AbstractFloat,
     WS<:SystemWorkspace,
     Mob<:AbstractMobility,
-    Saddle<:SaddlePointSystem,
+    System<:LinearOperator{T},
     Solver<:SaddlePointSolver{T},
     Integ<:AbstractTimeIntegrator,
     IO_T,
@@ -35,7 +35,7 @@ struct Simulation{
 }
     workspace::WS
     mobility::Mob
-    saddle::Saddle
+    system::System
     solver::Solver
     integrator::Integ
     io::IO_T
@@ -43,6 +43,9 @@ struct Simulation{
     dt::T
     time::Base.RefValue{T}
     step_counter::Base.RefValue{Int}
+    # Time spent in the mobility since the last step began —
+    # specs/solver/logging.md §Mobility Instrumentation
+    mobility_wall_clock_ns::Base.RefValue{UInt64}
 end
 
 """
@@ -77,16 +80,18 @@ function Simulation(
     # Domain guard, once per construction (both constructor paths funnel
     # through here) — specs/mobility/half_space_rpb.md §Validation.
     _validate_initial_blob_positions!(workspace, mobility)
-    saddle = SaddlePointSystem(workspace, mobility)
-    solver = SaddlePointSolver(solver_config, size(saddle, 1))
+    mobility_wall_clock_ns = Base.RefValue{UInt64}(0)
+    system = saddle_point_system(workspace, mobility, mobility_wall_clock_ns)
+    solver = SaddlePointSolver(solver_config, size(system, 1))
     return Simulation{
         T,
-        typeof(workspace), typeof(mobility), typeof(saddle), typeof(solver),
+        typeof(workspace), typeof(mobility), typeof(system), typeof(solver),
         typeof(integrator), typeof(io), typeof(logger)
     }(
-        workspace, mobility, saddle, solver, integrator, io, logger, dt,
+        workspace, mobility, system, solver, integrator, io, logger, dt,
         Base.RefValue{T}(initial_time),
-        Base.RefValue{Int}(0)
+        Base.RefValue{Int}(0),
+        mobility_wall_clock_ns,
     )
 end
 

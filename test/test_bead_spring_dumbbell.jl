@@ -443,21 +443,15 @@ end
             workspace, RPYMobility{T}(), ExplicitEulerIntegrator();
             solver_config = SolverConfig{T}(relative_tolerance = T(1e-10)),
         )
-        for i in eachindex(workspace.bodies)
-            write_blob_positions!(
-                workspace.blob_positions, workspace.bodies[i],
-                workspace.body_blob_ranges[i],
-            )
-        end
+        Multiblob.update_configuration!(workspace)
         total_size = 3 * workspace.n_blobs + workspace.n_unknown_dofs
         x = zeros(T, total_size)
         y = zeros(T, total_size)
         x[1] = one(T)
 
-        result = @inferred apply_saddle_point!(y, sim.saddle, x)
-        @test result === nothing
+        @test (@inferred sim.system.prod!(y, x)) === nothing
 
-        count_bytes() = @allocated apply_saddle_point!(y, sim.saddle, x)
+        count_bytes() = @allocated mul!(y, sim.system, x)
         count_bytes()  # warmup
         @test count_bytes() == 0
 

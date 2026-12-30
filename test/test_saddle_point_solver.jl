@@ -39,7 +39,7 @@ function _dense_system(sim)
     unit = zeros(T, n)
     for j in 1:n
         unit[j] = one(T)
-        mul!(view(matrix, :, j), sim.saddle, unit)
+        mul!(view(matrix, :, j), sim.system, unit)
         unit[j] = zero(T)
     end
     return matrix
@@ -169,13 +169,13 @@ _residual_norm(sim) =
         function solve_bytes()
             fill!(ws.solve_vector, zero(T))
             return @allocated Multiblob.solve!(
-                ws.solve_vector, sim.solver, sim.saddle, ws.rhs,
+                ws.solve_vector, sim.solver, sim.system, ws.rhs,
             )
         end
         solve_bytes()
         @test solve_bytes() == 0
         @test (@inferred Multiblob.solve!(
-            ws.solve_vector, sim.solver, sim.saddle, ws.rhs,
+            ws.solve_vector, sim.solver, sim.system, ws.rhs,
         )).converged
     end
 end

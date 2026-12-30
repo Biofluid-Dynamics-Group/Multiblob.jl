@@ -174,7 +174,8 @@ end
 
 Steps 1–5 of the per-timestep flow at the given `simulation_time` against the
 current body-owned state — specs/solver/simulation_loop.md:
-  1. Build the spatial blob configuration from each body's persistent state.
+  1. Write the blob positions and the grand kinematic matrix of each body's
+     persistent state.
   2. Assemble the RHS `b = [K_k·ψ̇_k ; -Q_u]` with prescribed data evaluated
      at `simulation_time` and write the u-type values into
      `ws.assembled_generalised_forces`. On u-type rows Q_u is the total
@@ -206,11 +207,7 @@ function _solve_saddle!(
 ) where {T<:AbstractFloat}
     ws = sim.workspace
 
-    for i in eachindex(ws.bodies)
-        write_blob_positions!(
-            ws.blob_positions, ws.bodies[i], ws.body_blob_ranges[i],
-        )
-    end
+    update_configuration!(ws)
 
     fill!(ws.rhs, zero(T))
     fill!(ws.assembled_generalised_forces, zero(T))
@@ -250,7 +247,7 @@ function _solve_saddle!(
         end
     end
 
-    solve = solve!(ws.solve_vector, sim.solver, sim.saddle, ws.rhs)
+    solve = solve!(ws.solve_vector, sim.solver, sim.system, ws.rhs)
     solve.converged || _warn_unconverged(sim, simulation_time, solve)
 
     copyto!(ws.blob_forces, @view ws.solve_vector[packed_blob_range(ws)])
@@ -388,9 +385,7 @@ round-off does not accumulate over a run — specs/interface/simulation_builder.
 function _advance_timestep!(
     sim::Simulation{T}, dt::T, time_after::T,
 ) where {T<:AbstractFloat}
-    ws = sim.workspace
-
-    ws.mobility_wall_clock_ns[] = zero(UInt64)
+    sim.mobility_wall_clock_ns[] = zero(UInt64)
     step_start_ns = time_ns()
 
     _advance_state!(sim, dt, time_after)
@@ -405,7 +400,7 @@ function _advance_timestep!(
         solver_iterations = solve.iterations,
         solver_residual = solve.residual,
         solver_converged = solve.converged,
-        mobility_wall_clock_seconds = ws.mobility_wall_clock_ns[] * 1e-9,
+        mobility_wall_clock_seconds = sim.mobility_wall_clock_ns[] * 1e-9,
         total_wall_clock_seconds = (time_ns() - step_start_ns) * 1e-9,
     )
 

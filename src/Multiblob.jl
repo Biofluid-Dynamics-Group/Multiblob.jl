@@ -3,6 +3,7 @@ module Multiblob
 using LinearAlgebra
 using StaticArrays
 using Krylov: Krylov
+using LinearOperators: LinearOperator
 using QuadGK
 using HDF5
 using ProgressMeter
@@ -28,6 +29,7 @@ include("mobility/domain.jl")
 include("mobility/rpy_mobility.jl")
 include("mobility/rpb_mobility.jl")
 include("io/io_config.jl")
+include("solver/grand_kinematic_matrix.jl")
 include("solver/system_workspace.jl")
 include("solver/saddle_point_system.jl")
 include("solver/step_logger.jl")
@@ -72,7 +74,6 @@ export Orientation,
     FreeSpace,
     HalfSpace,
     SystemWorkspace,
-    SaddlePointSystem,
     IOConfig,
     SimulationWriter,
     on_step!,
@@ -125,7 +126,6 @@ export Orientation,
     body_parameters,
     update_state!,
     apply_mobility!,
-    apply_saddle_point!,
     step!,
     advance_timestep!
 
@@ -140,5 +140,6 @@ public EuclideanSpace,
     dof_labels,
     component_periods,
     parameters,
+    runs_on_gpu,
     restore_history!
 end

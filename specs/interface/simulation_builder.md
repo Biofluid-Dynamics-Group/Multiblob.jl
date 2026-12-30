@@ -185,7 +185,7 @@ The constructor:
    ([io.md](../data-handling/io.md) §Resume).
 4. If `log == true` (default when I/O is attached), creates a `StepLogger`
    named after the integrator and mobility types.
-5. Constructs the saddle-point operator and its solver, `sim.solver`, which
+5. Constructs the saddle-point operator, `sim.system`, and its solver, `sim.solver`, which
    holds `solver` as `sim.solver.settings`.
 6. Caches `time_config.dt` as `sim.dt` so `run!` does not need to re-thread it.
 

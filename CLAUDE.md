@@ -39,7 +39,8 @@ The central architectural rule is the **separation of physical meaning from runt
 - **Bodies** (subtypes of `AbstractBody`) own *material* configuration: reference geometry, local kinematic structure, prescribed data, per-body state. They expose a fixed interface — see [specs/bodies/body.md](specs/bodies/body.md) and [src/bodies/body.jl](src/bodies/body.jl) for the full set of required methods.
 - **The simulation** owns the large contiguous global arrays consumed by the solver (*spatial* configuration). Each body or atomic component operates on a fixed contiguous range inside those global arrays — indexing is deterministic, not negotiated at runtime.
 - **Mobility operators** (`AbstractMobility`, e.g. `RPYMobility`) act matrix-free on blob force vectors.
-- **The saddle-point system** (`SaddlePointSystem`, `SystemWorkspace`) couples body kinematics with mobility into a single matrix-free operator solved iteratively.
+- **The grand kinematic matrix** (`GrandKinematicMatrix`) stores, once per step, how the unknown phase velocities move the blobs: one dense block per body.
+- **The saddle-point system** (`saddle_point_system`, `SystemWorkspace`) couples that matrix with the mobility into a single matrix-free operator solved iteratively.
 - **Time integration** (`AbstractTimeIntegrator`, e.g. `ExplicitEulerIntegrator`) advances body state via `step!` using the phase velocity solution.
 
 ## Style

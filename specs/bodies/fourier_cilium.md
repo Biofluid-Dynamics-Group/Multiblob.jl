@@ -257,7 +257,7 @@ range ([body.md](body.md) §Kinematics).
 
 ### Adjoint Map
 
-The generalised force is the adjoint of the §Kinematic Map, $Q = \mathbf{K}^\top
+The generalised force is the adjoint of the §Kinematic Map, $Q = \mathbf{K}^T
 \boldsymbol{\Lambda}$
 ([theory/constrained_multiblob_method.md](../../theory/constrained_multiblob_method.md)
 §1.3):
@@ -420,12 +420,11 @@ All hot-path actions (`apply_kinematics!`, `apply_adjoint_kinematics!`,
 `write_blob_positions!`, `prescription_axis_state_vector`) must be
 allocation-free and type-stable: beat evaluation unrolls over the static
 coefficient tables and returns `SVector{3}` blocks; the node loop mirrors the
-rigid body's reference-blob loop. In mixed populations the saddle-point
-operator walks the heterogeneous body tuple with the `Val`-recursive idiom
-already used for the other bodies ([bead_spring_dumbbell.md](bead_spring_dumbbell.md)
-§Performance Notes) — a run-time `bodies[i]` load from a heterogeneous tuple
-boxes and is disallowed inside the operator. A type-stability and
-allocation regression accompanies the C2 implementation.
+rigid body's reference-blob loop. None of them runs inside the iterative solve,
+which uses the stored grand kinematic matrix
+([saddle_point_operator.md](../solver/saddle_point_operator.md) §Grand Kinematic Matrix),
+so the beat is evaluated a fixed number of times per step. A type-stability and
+allocation regression accompanies the implementation.
 
 ## References
 

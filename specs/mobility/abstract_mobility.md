@@ -37,6 +37,17 @@ The exact concrete array types are not fixed by this specification, but future i
 - the action does not mutate the spatial configuration,
 - the action is compatible with the global contiguous array model defined in `specs/array-layout/`.
 
+A mobility whose action runs on a GPU says so:
+
+```julia
+runs_on_gpu(mobility) -> Bool
+```
+
+The default is `false`. With `true`, the solver does its own part of each product on
+the CPU while the mobility is computed
+([saddle_point_operator.md](../solver/saddle_point_operator.md) §Order of the work).
+The action must return only when its output is written.
+
 A mobility also reports, for the run file, what it computes:
 
 ```julia

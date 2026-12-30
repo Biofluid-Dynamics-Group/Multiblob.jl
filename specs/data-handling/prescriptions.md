@@ -440,7 +440,7 @@ user without adding a configuration knob.
 The I/O field `:generalised_forces` emits the active generalised-force
 vector on *every* row at every output frame, including the rows that
 correspond to k-type DOFs — i.e. the recovered active generalised forces
-$\mathbf{Q}_{\text{active},k} = \mathbf{K}_k^\top \mathbf{\Lambda} -
+$\mathbf{Q}_{\text{active},k} = \mathbf{K}_k^T \mathbf{\Lambda} -
 \mathbf{Q}_{\text{elastic},k}$ that drove the prescribed kinematics. This is the workflow primitive: a calibration
 run prescribes the velocities and records what generalised forces the
 solve produced; a downstream emergent run loads those forces and runs
@@ -448,14 +448,11 @@ the same body force-free in the prescribed directions.
 
 The recovery is on-the-fly: per timestep, after the solve, the
 framework calls `apply_adjoint_kinematics!` with the body's *k-type*
-local DOF index set — the complement of the u-type subset already used
-by the saddle-point operator
-([saddle_point_system.jl:90-105](../../src/solver/saddle_point_system.jl)).
-This yields $\mathbf{K}_k^\top \mathbf{\Lambda}$ on the k-type rows and
+local DOF index set. This yields $\mathbf{K}_k^T \mathbf{\Lambda}$ on the k-type rows and
 nothing else; subtracting the elastic part gives the stored
-$\mathbf{Q}_{\text{active},k} = \mathbf{K}_k^\top \mathbf{\Lambda} -
+$\mathbf{Q}_{\text{active},k} = \mathbf{K}_k^T \mathbf{\Lambda} -
 \mathbf{Q}_{\text{elastic},k}$. The u-type rows are *not* recomputed
-via the adjoint: the saddle-point lower block enforces $-\mathbf{K}_u^\top
+via the adjoint: the saddle-point lower block enforces $-\mathbf{K}_u^T
 \mathbf{\Lambda} = -\mathbf{Q}_u$ at convergence, so the values are
 already known from the prescription evaluated at RHS-assembly time.
 
@@ -464,7 +461,7 @@ length $\sum_i d_i$. Each step, the buffer is zeroed at RHS-assembly time;
 `_write_prescribed_generalised_forces!` writes u-type values into their slots
 during the same tuple walk that writes `-Q_u` into the saddle-point RHS;
 post-solve, `apply_adjoint_kinematics!` on each body's k-type subset
-accumulates $K_k^\top \Lambda$ into a per-body scratch buffer; the elastic part
+accumulates $K_k^T \Lambda$ into a per-body scratch buffer; the elastic part
 is subtracted and the result scattered into the assembled buffer's k-type slots. The per-body
 offset into the assembled buffer is `first(body_phase_ranges[i]) - 1`. The
 run file stores it per group as `generalised_forces`, of shape
@@ -492,7 +489,7 @@ and a `description` naming the source run (its name, `run_id` and start time),
 the body, the DOF and the axis — the helper does not partition rows by
 k-type vs u-type. The recorded vector contains both: k-type rows are the
 on-the-fly recovered active generalised forces
-$\mathbf{Q}_{\text{active},k} = \mathbf{K}_k^\top \mathbf{\Lambda} -
+$\mathbf{Q}_{\text{active},k} = \mathbf{K}_k^T \mathbf{\Lambda} -
 \mathbf{Q}_{\text{elastic},k}$ (theory/saddle-point/resistance_mobility.md
 §3), u-type rows are the originally-prescribed values
 cached during RHS assembly. The choice of which extracted DOFs to
@@ -538,7 +535,7 @@ Specified).
 The output is uniformly force-typed: every DOF is written as
 `PrescribedGeneralisedForce(TabulatedSource(...))` regardless of whether
 the calibration run prescribed it as k-type or u-type. k-type rows
-carry the recovered $\mathbf{Q}_k = \mathbf{K}_k^\top
+carry the recovered $\mathbf{Q}_k = \mathbf{K}_k^T
 \boldsymbol{\Lambda}$; u-type rows carry the original prescription
 values cached during RHS assembly. The helper deliberately does not
 preserve the partition — the partition is a property of the *use*, not

@@ -1,123 +1,143 @@
-# Matrix-Free Saddle-Point Operator
+# Saddle-Point Operator
 
-This specification defines the matrix-free operator used in the constrained solve.
+This specification defines the matrix $\mathbf{A}$ of the saddle-point system: how
+its product with a vector is computed, and how the grand kinematic matrix it needs
+is stored.
 
-## Purpose
+## Definition
 
-The saddle-point operator couples:
-
-- the global spatial mobility action on blob forces,
-- the body-local kinematic maps from phase velocities to blob velocities,
-- the adjoint maps from blob forces to generalised forces.
-
-It is the central bridge between the spatial global arrays and the body-local material descriptions.
-
-## Core Idea
-
-At each timestep, the solver acts on the unknown vector
+For $N$ blobs and $d_u$ unknown phase velocities,
 
 $$
-\begin{pmatrix}
-\mathbf{\Lambda} \\
-\dot{\mathbf{\psi}}_u
-\end{pmatrix},
-$$
-
-where:
-
-- $\mathbf{\Lambda}$ is the global blob-force vector,
-- $\dot{\mathbf{\psi}}_u$ is the packed vector of unknown phase velocities.
-
-The operator applies
-
-$$
-\mathcal{A}
-\begin{pmatrix}
-\mathbf{\Lambda} \\
-\dot{\mathbf{\psi}}_u
-\end{pmatrix}
+\mathbf{A}
+\begin{pmatrix} \mathbf{\Lambda} \\ \dot{\boldsymbol{\psi}}_u \end{pmatrix}
 =
 \begin{pmatrix}
-\mathbf{M}\mathbf{\Lambda} - \mathbf{K}_u \dot{\mathbf{\psi}}_u \\
+\mathbf{M}\mathbf{\Lambda} - \mathbf{K}_u \dot{\boldsymbol{\psi}}_u \\
 -\mathbf{K}_u^T \mathbf{\Lambda}
-\end{pmatrix}.
+\end{pmatrix}
 $$
 
-This action is matrix-free. No dense matrix $\mathbf{M}$ or $\mathcal{A}$ is assembled.
+(theory/saddle-point/resistance_mobility.md §3), where
 
-## Data and Ownership
+- $\mathbf{\Lambda}$ holds the $3N$ blob forces,
+- $\dot{\boldsymbol{\psi}}_u$ holds the $d_u$ unknown phase velocities,
+- $\mathbf{M}$ is the mobility at the present blob positions, known only through
+  its action ([abstract_mobility.md](../mobility/abstract_mobility.md)),
+- $\mathbf{K}_u$ holds the columns of the grand kinematic matrix $\mathbf{K}$ that
+  belong to the unknown phase velocities ($3N \times d_u$).
 
-The operator acts on simulation-owned global solve vectors and global spatial blob arrays.
+$\mathbf{A}$ is symmetric. It is never assembled.
 
-It uses body-owned material information only through body interfaces such as:
-- writing spatial blob positions,
-- applying local kinematic actions,
-- applying local adjoint kinematic actions.
+## Grand Kinematic Matrix
 
-The operator does not own persistent body state. It reads the current configuration and local metadata needed for the current solve.
+The *grand* kinematic matrix $\mathbf{K}$ is that of the whole system; its blocks
+are the kinematic matrices $\mathbf{K}_i$ of the bodies
+(theory/constrained_multiblob_method.md §2). `GrandKinematicMatrix`
+(`src/solver/grand_kinematic_matrix.jl`) stores the columns of the unknown phase
+velocities, $\mathbf{K}_u$. It is the workspace's `grand_kinematic_matrix`.
 
-## Structural Metadata
+**Why it is stored.** $\mathbf{K}_u$ does not change during a solve. Applying the
+bodies' kinematic maps instead would evaluate them again at every iteration, a
+cilium's beat included.
 
-The operator depends on structural indexing metadata that identifies:
+**What it holds.** One dense block per body, and where each block goes:
 
-- body and component blob ranges,
-- body and component phase ranges,
-- packed unknown-DOF ranges.
+| Field | Contents for body $i$ |
+|---|---|
+| `blocks` | $\mathbf{K}_i$, with only the columns of its unknown phase velocities, in local-DOF order |
+| `blob_ranges` | the blobs whose velocities are the block's rows; blob $\alpha$ fills rows $3\alpha-2$ to $3\alpha$ |
+| `first_columns` | the block's first column; its width gives the last one |
 
-This metadata is part of the global system structure. It is reused across timesteps unless topology or constraint structure changes. The exact storage format of this metadata is not fixed here, but it must be deterministic, cheap to access, and compatible with zero-allocation operator application.
+`blob_ranges` and `first_columns` are the workspace's own `body_blob_ranges` and
+`body_unknown_packed_start`, not copies: the offsets of a body are computed once
+and stored once.
 
-## Action
+Every column belongs to one block. Blocks may share rows, as they will for a body
+that carries others and moves their blobs too. This is why the rows are looked up
+and not counted from the sizes of the blocks before. A body with every velocity
+prescribed has a block without columns.
 
-Given an input packed vector, the operator computes two outputs.
+The numbers of all blocks lie one after another in a single array, each block
+column by column. Only the constructor knows this; everything else sees each block
+as a matrix. They take 8 bytes per row of each column: about 30 MB for one free
+body with 186,000 blobs that carries 9,300 cilia.
 
-### 1. Velocity Residual block
+**Filling it.** Once per solve, `update_configuration!(workspace)` writes the
+present blob positions and then each column, by calling the body's
+`apply_kinematics!` ([body.md](../bodies/body.md) §Kinematics) with that phase
+velocity set to one and the others to zero. No body implements anything for this.
 
-The first block is the global blob-velocity residual:
+**Products.** `mul!` computes $\mathbf{y} \leftarrow \alpha \mathbf{K}_u \mathbf{x} + \beta \mathbf{y}$, and the same with $\mathbf{K}_u^T$, block by block with
+plain loops. They depend only on the stored numbers, not on the types of the
+bodies. A tall block is handled 512 rows at a time, so that the same rows of all
+its columns stay in the cache together.
 
-$$
-\mathbf{Y}_1 = \mathbf{M}\mathbf{\Lambda} - \mathbf{K}_u \dot{\mathbf{\psi}}_u.
-$$
+*Measured* for one product with $\mathbf{K}_u$ and one with $\mathbf{K}_u^T$,
+186,000 blobs, one thread, medians of runs taken in turn:
 
-This is computed by:
+| Bodies | One array (used) | Separate matrices | Separate matrices, BLAS |
+|---|---|---|---|
+| 9,300 cilia | 2.1 ms | 2.4 ms | 3.1 ms |
+| one free body carrying 9,300 cilia | 8.2 ms | 8.8 ms | 7.6 ms |
+| 4,650 rigid spheres | 6.7 ms | 6.9 ms | 5.7 ms |
+| 93,000 dumbbells | 12.1 ms | 13.4 ms | 17.7 ms |
 
-1. applying the global mobility action in the current spatial configuration,
-2. subtracting the body contributions associated with unknown phase velocities.
+BLAS is faster for blocks with many rows and several columns, and slower for the
+small blocks of cilia and dumbbells, where the call itself costs too much. Loops are
+used for all of them: the most they lose is 1 ms, and one kind of product is enough.
 
-### 2. Generalised force block
+A general sparse matrix was about three times slower than blocks for the free
+body, because it stores and reads a row index for every entry.
 
-The second block is the generalised-force residual on the unknown phase-velocity set:
+## The Operator
 
-$$
-\mathbf{Y}_2 = -\mathbf{K}_u^T \mathbf{\Lambda}.
-$$
+`saddle_point_system(workspace, mobility, mobility_wall_clock_ns)`
+(`src/solver/saddle_point_system.jl`) returns $\mathbf{A}$ as a `LinearOperator` of
+[LinearOperators.jl](https://github.com/JuliaSmoothOptimizers/LinearOperators.jl),
+the operator type Krylov.jl is designed for. It is built once per simulation, as
+`sim.system`, and reads the workspace's blob positions and grand kinematic matrix at
+every product, so it always is the matrix of the present configuration.
 
-This is computed by applying the local adjoint kinematic maps and packing only the entries corresponding to unknown phase velocities.
+### Order of the work
 
-## Hierarchy and Dependency
+**The mobility runs on the CPU.** The mobility product comes first and is written
+straight into the output; the products with $\mathbf{K}_u$ and $\mathbf{K}_u^T$
+follow. Running both at the same time gains nothing here: the K work is a small part
+of the product, and starting a task costs more than it saves. *Measured,* always
+running them together: 3–8 % slower for 24 to 800 blobs, and 30 times slower for a
+single dumbbell.
 
-Bodies may be atomic or composite.
+**The mobility runs on a GPU** (`runs_on_gpu(mobility)`,
+[abstract_mobility.md](../mobility/abstract_mobility.md) §Interface). The CPU would
+otherwise wait, so it computes the products with $\mathbf{K}_u$ and
+$\mathbf{K}_u^T$ in a separate task meanwhile, and adds the two parts at the end:
 
-The operator must respect the global indexing induced by the body hierarchy. A composite body may contain components whose velocities depend on parent-body state or parent-body phase variables. For this reason, the operator is not defined as a collection of independent unrelated atomic blocks. Instead, it applies the local body/component actions according to the hierarchy-preserving indexing structure defined in `specs/array-layout/`.
+1. start a task that computes $-\mathbf{K}_u \dot{\boldsymbol{\psi}}_u$ into a buffer
+   and $-\mathbf{K}_u^T \mathbf{\Lambda}$ into the output;
+2. compute $\mathbf{M}\mathbf{\Lambda}$ into the output;
+3. wait for the task and add the buffer.
 
-The result is still a contiguous global packed operator action.
+The mobility stays in the calling task, so a GPU library sees one task throughout.
+The result is the same sum in both orders, up to round-off. With a single thread
+the two parts run one after the other.
+
+### Timing
+
+The time spent in the mobility is added to `mobility_wall_clock_ns` at every
+product ([logging.md](logging.md) §Mobility Instrumentation).
 
 ## Performance Notes
 
-The saddle-point operator is a hot path and must be allocation-free.
-
-Future implementations should ensure:
-
-- contiguous access to global vectors,
-- reusable structural metadata,
-- no heap allocation during operator application,
-- deterministic iteration order when required.
-
-This specification does not prescribe one exact concrete implementation strategy, but any implementation must preserve the global packed solve layout and the body-local meaning of the kinematic and adjoint actions.
+- A product allocates nothing when the mobility runs on the CPU. On a GPU it
+  allocates the task, under 1 kB.
+- The products with $\mathbf{K}_u$ and $\mathbf{K}_u^T$ use one thread.
 
 ## References
 
-- `indexing_and_state.md`
-- `array_layout.md`
-- `body.md`
-- `abstract_mobility.md`
-- `simulation_loop.md`
+- [indexing_and_state.md](../array-layout/indexing_and_state.md)
+- [array_layout.md](../array-layout/array_layout.md)
+- [body.md](../bodies/body.md)
+- [abstract_mobility.md](../mobility/abstract_mobility.md)
+- [saddle_point_solver.md](saddle_point_solver.md)
+- [simulation_loop.md](simulation_loop.md)

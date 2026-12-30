@@ -9,7 +9,7 @@ it fails.
 $$
 \mathbf{A}\mathbf{x} = \mathbf{b},
 \qquad
-\mathbf{A} = \begin{pmatrix} \mathbf{M} & -\mathbf{K}_u \\ -\mathbf{K}_u^\top & \mathbf{0} \end{pmatrix},
+\mathbf{A} = \begin{pmatrix} \mathbf{M} & -\mathbf{K}_u \\ -\mathbf{K}_u^T & \mathbf{0} \end{pmatrix},
 \quad
 \mathbf{x} = \begin{pmatrix} \mathbf{\Lambda} \\ \dot{\boldsymbol{\psi}}_u \end{pmatrix},
 \quad

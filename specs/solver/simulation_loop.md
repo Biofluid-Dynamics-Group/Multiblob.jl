@@ -36,7 +36,7 @@ At initialization, the simulation determines:
 - global indexing metadata,
 - global array sizes,
 - reusable solver buffers,
-- the matrix-free saddle-point operator,
+- the saddle-point operator,
 - the simulation-time clock.
 
 These items are bundled into a `Simulation` value that owns the workspace, the
@@ -47,7 +47,7 @@ topology changes.
 ### Type stability of the bundle
 
 The `Simulation` value is parameterised on the concrete types of its workspace
-(`WS`), mobility (`Mob`), saddle-point operator (`Saddle`), and integrator
+(`WS`), mobility (`Mob`), saddle-point operator (`System`), and integrator
 (`Integ`). The workspace itself is parameterised on the concrete `Bodies` tuple
 type. Carrying the concrete types as type parameters — rather than as abstract
 field annotations like `::AbstractMobility` or `::Vector{AbstractBody}` — keeps
@@ -59,7 +59,7 @@ At each timestep, the simulation:
 
 - advances each body's persistent state by `dt` using the phase velocity computed by the previous solve (in the workspace's `phase_velocity_u` buffer, merged with the prescribed k-type velocities at the pre-advance simulation time),
 - moves the simulation-time clock to the end of the step (§1),
-- updates current spatial blob positions to reflect the post-advance state,
+- updates the blob positions and the grand kinematic matrix to reflect the post-advance state,
 - evaluates prescribed data at the new `sim.time[]`,
 - assembles the packed right-hand side,
 - solves the matrix-free saddle-point system (operator is reused, not rebuilt),
@@ -95,7 +95,7 @@ Each body updates its own persistent state using the merged local phase velocity
 
 ### 2. Build the current spatial configuration
 
-Using the post-advance body-owned material state, each body writes its blob positions into its assigned range of the global spatial array.
+Using the post-advance body-owned material state, `update_configuration!(workspace)` has each body write its blob positions into its assigned range of the global spatial array, and then fills the columns $\mathbf{K}_u$ of the grand kinematic matrix ([saddle_point_operator.md](saddle_point_operator.md) §Grand Kinematic Matrix). Both stay fixed until the next step.
 
 ### 3. Assemble the right-hand side
 
@@ -142,15 +142,15 @@ The blob force vector $\mathbf{\Lambda}$ is copied into `ws.blob_forces`. The un
 
 ### 6. Recover unknown generalised forces
 
-After the solve, the simulation recovers the **active** generalised-force vector on each body. On k-type rows the total conjugate force required to sustain the prescribed kinematics is $\mathbf{Q}_k = \mathbf{K}_k^\top \mathbf{\Lambda}$, per [theory/saddle-point/resistance_mobility.md](../../theory/saddle-point/resistance_mobility.md) §3 eq. (Q_k); the recovered *active* part subtracts the body's own elastic contribution:
+After the solve, the simulation recovers the **active** generalised-force vector on each body. On k-type rows the total conjugate force required to sustain the prescribed kinematics is $\mathbf{Q}_k = \mathbf{K}_k^T \mathbf{\Lambda}$, per [theory/saddle-point/resistance_mobility.md](../../theory/saddle-point/resistance_mobility.md) §3 eq. (Q_k); the recovered *active* part subtracts the body's own elastic contribution:
 
 $$
-\mathbf{Q}_{\text{active},k} = \mathbf{K}_k^\top \mathbf{\Lambda} - \mathbf{Q}_{\text{elastic},k}.
+\mathbf{Q}_{\text{active},k} = \mathbf{K}_k^T \mathbf{\Lambda} - \mathbf{Q}_{\text{elastic},k}.
 $$
 
-The adjoint term is computed by calling the local adjoint map on the **k-type subset** of the body's local DOFs (the complement of the u-type subset already consumed by the saddle-point operator); the elastic term re-evaluates `add_elastic_generalised_force!` at the same (unchanged within the step) body state. The u-type rows are *not* recomputed: the saddle-point lower block enforces $-\mathbf{K}_u^\top \mathbf{\Lambda} = -\mathbf{Q}_u$ at convergence, so their active part equals the prescribed force values evaluated at RHS-assembly time.
+The adjoint term is computed by calling the local adjoint map on the **k-type subset** of the body's local DOFs; the elastic term re-evaluates `add_elastic_generalised_force!` at the same (unchanged within the step) body state. The u-type rows are *not* recomputed: the saddle-point lower block enforces $-\mathbf{K}_u^T \mathbf{\Lambda} = -\mathbf{Q}_u$ at convergence, so their active part equals the prescribed force values evaluated at RHS-assembly time.
 
-Storage: a workspace-resident `assembled_generalised_forces` buffer of length $\sum_i d_i$ accumulates the full vector across bodies. The buffer is zeroed at RHS-assembly time; the u-type values are written into the buffer in the same tuple walk that writes `-Q_u` into the saddle-point RHS; the k-type rows are written post-solve as $\mathbf{K}_k^\top \mathbf{\Lambda} - \mathbf{Q}_{\text{elastic},k}$ using `apply_adjoint_kinematics!` with `selected_local_dofs = body_known_local_dof_indices[i]`. The per-body offset is `first(body_phase_ranges[i]) - 1`.
+Storage: a workspace-resident `assembled_generalised_forces` buffer of length $\sum_i d_i$ accumulates the full vector across bodies. The buffer is zeroed at RHS-assembly time; the u-type values are written into the buffer in the same tuple walk that writes `-Q_u` into the saddle-point RHS; the k-type rows are written post-solve as $\mathbf{K}_k^T \mathbf{\Lambda} - \mathbf{Q}_{\text{elastic},k}$ using `apply_adjoint_kinematics!` with `selected_local_dofs = body_known_local_dof_indices[i]`. The per-body offset is `first(body_phase_ranges[i]) - 1`.
 
 **Stored Q is uniformly the *active* applied generalised force** across both k-type and u-type slots — it excludes body-internal elastic contributions. This is what closes the calibration → emergent loop for elastic bodies: a calibration run that prescribes a phase velocity records the active force needed on top of the body's own elasticity; the downstream emergent run prescribes that recorded force and the body re-adds its elastic term itself, so nothing is double-counted. For bodies without elastic energy the two conventions coincide, and the round-trip is exercised by `test/test_calibration_emergent_loop.jl`.
 

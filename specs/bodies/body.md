@@ -87,6 +87,12 @@ blob-velocity array. It does not overwrite. This semantics allows the solver to 
 bodies and accumulate their contributions into a single shared output buffer without intermediate
 allocation; the buffer is zeroed once by the caller before the loop.
 
+Once per solve the solver also reads the columns of $\mathbf{K}_{\text{local}}$ through this action,
+with one phase velocity set to one and the others to zero, and stores them
+([saddle_point_operator.md](../solver/saddle_point_operator.md) §Grand Kinematic Matrix). The output
+array then holds the body's own blobs only and the assigned range starts at 1. The action must
+therefore be linear in the phase velocity and depend on nothing but the body's present state.
+
 ### Adjoint kinematics
 The body must be able to apply the local adjoint map:
 
@@ -102,13 +108,14 @@ This action produces generalised forces associated with the body’s local phase
 
 The action is **selective**: callers pass the index set of local DOFs they want
 computed (`selected_local_dofs`) alongside the buffer, and the body must compute
-only those entries. The contract is partition-agnostic: the saddle-point operator
-passes u-type indices to build the residual; the post-solve reaction-recovery
-step passes k-type indices to build $\mathbf{K}_k^T \mathbf{\Lambda}$, from which
+only those entries. After each solve, the reaction-recovery step passes the k-type
+indices to build $\mathbf{K}_k^T \mathbf{\Lambda}$, from which
 $\mathbf{Q}_{\text{active},k} = \mathbf{K}_k^T \mathbf{\Lambda} - \mathbf{Q}_{\text{elastic},k}$
-is recovered. Computing the unselected rows would be wasted work in mixed-DOF
-problems and a hot-path cost in larger systems. The selective contract lets the
+is recovered. The u-type rows are already known, and computing them would be
+wasted work. The selective contract lets the
 body skip blob-level computations whose results target only the discarded rows.
+The solve itself does not use this action: it multiplies by the transpose of the
+stored columns.
 An empty selected set is permitted: the body must return without modifying the
 output buffer.
 

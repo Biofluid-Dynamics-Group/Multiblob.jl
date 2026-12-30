@@ -48,17 +48,17 @@ the dominant cost inside the solve; the pair
 (`solver_iterations`, `mobility_wall_clock_seconds`) splits "slow because
 the solver took more iterations" from "slow because each apply got more
 expensive". A separate operator-application counter would be redundant —
-under `apply_saddle_point!` each iteration corresponds to exactly one
-`apply_mobility!` invocation up to a constant offset (warm-start initial
-residual, restart re-evaluations).
+each iteration corresponds to exactly one `apply_mobility!` invocation up to a
+constant offset (warm-start initial residual, restart re-evaluations).
 
 ## Mobility Instrumentation
 
-A single `Base.RefValue{UInt64}` accumulator on the workspace —
-`mobility_wall_clock_ns` — is reset to zero at the start of each
-`advance_timestep!`. The saddle-point operator's `apply_saddle_point!`
-wraps its single `apply_mobility!` call with `time_ns()` measurements
-that update the accumulator on every operator application.
+A single `Base.RefValue{UInt64}` accumulator on the simulation —
+`mobility_wall_clock_ns`, next to its clock and step counter — is reset to zero
+at the start of each `advance_timestep!`. The saddle-point operator
+([saddle_point_operator.md](saddle_point_operator.md)) wraps its single
+`apply_mobility!` call with `time_ns()` measurements that update the accumulator
+at every product.
 
 The instrumentation runs unconditionally (always-on `time_ns()` calls) so
 the solve path remains single-shape; the cost is negligible relative to

@@ -76,4 +76,4 @@ Validation runs are not the main hot path, but they should still reuse the norma
 - `rigid_body.md`
 - `rigid_sphere.md`
 - `free_space_rpy.md`
-- `gmres.md`
+- `saddle_point_solver.md`

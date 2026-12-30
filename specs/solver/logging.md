@@ -6,9 +6,9 @@ simulation as an optional callback.
 ## Purpose
 
 Each call to `advance_timestep!` exposes a small set of solver and timing
-quantities that are interesting to record over a run: the GMRES iteration
-count, the GMRES final residual, mobility call counts and timings, and the
-elapsed wall-clock seconds. The logging layer turns these into structured
+quantities that are interesting to record over a run: the solver's iteration
+count and final residual, whether the solve converged, the time spent in the
+mobility, and the elapsed wall-clock seconds. The logging layer turns these into structured
 records the user can inspect after the run, append to a CSV, or roll up
 into a summary.
 
@@ -34,16 +34,18 @@ The record schema (`StepRecord{T}`) carries:
 - `step` — 1-indexed step counter,
 - `time` — simulation time *after* the step,
 - `dt` — timestep size,
-- `gmres_iterations` — total GMRES iterations consumed,
-- `gmres_residual` — final residual reported by GMRES,
+- `solver_iterations` — iterations of the saddle-point solve,
+- `solver_residual` — its final residual norm $\|\mathbf{b} - \mathbf{A}\mathbf{x}\|$,
+- `solver_converged` — whether that residual met the tolerance
+  ([saddle_point_solver.md](saddle_point_solver.md) §Stopping Rule),
 - `mobility_wall_clock_seconds` — accumulated wall-clock time spent inside
   `apply_mobility!`,
 - `total_wall_clock_seconds` — wall-clock time spent in the entire
   `advance_timestep!`.
 
 Recording mobility timing separately matters because `apply_mobility!` is
-the dominant cost inside GMRES; the pair
-(`gmres_iterations`, `mobility_wall_clock_seconds`) splits "slow because
+the dominant cost inside the solve; the pair
+(`solver_iterations`, `mobility_wall_clock_seconds`) splits "slow because
 the solver took more iterations" from "slow because each apply got more
 expensive". A separate operator-application counter would be redundant —
 under `apply_saddle_point!` each iteration corresponds to exactly one
@@ -79,9 +81,9 @@ namedtuple and pushes it.
 ## Run Summary
 
 `summarise(logger)` returns a `RunSummary{T}` with totals (steps, total
-wall-clock, total mobility wall-clock), averages (per-step GMRES iterations,
-mobility apply count, mobility seconds), the final time, and the
-integrator/mobility names. `RunSummary` defines a `Base.show` method so
+wall-clock, total mobility wall-clock), averages (per-step solver iterations and
+mobility seconds), `unconverged_steps` — the number of steps whose solve missed
+its tolerance —, the final time, and the integrator/mobility names. `RunSummary` defines a `Base.show` method so
 `println(summary)` produces a human-readable table; `run!` prints it when the
 run ends. `summary.toml` is not this summary: the I/O writer copies it from the
 run file ([io.md](../data-handling/io.md) §Run Directory), so it holds what the
@@ -91,9 +93,9 @@ run file records, with or without a logger.
 
 The progress meter is independent of file-based logging. It is driven by
 the same `on_step!` path: when `logger.progress` is non-nothing,
-`ProgressMeter.next!` is called with rolling averages of GMRES iterations
-and mobility wall-clock seconds, plus the current simulation time and last
-`dt`.
+`ProgressMeter.next!` is called with rolling averages of solver iterations
+and mobility wall-clock seconds, the number of unconverged steps so far, the
+current simulation time and the last `dt`.
 
 The `Progress` instance is constructed by `run!` (specs/interface/simulation_builder.md)
 when `show_progress = true`, sized to the number of steps `run!` counts before

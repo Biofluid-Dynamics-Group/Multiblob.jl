@@ -76,7 +76,7 @@ The mobility action is a hot kernel.
 Future implementations should assume:
 
 - large contiguous global blob arrays,
-- repeated invocation inside GMRES,
+- repeated invocation inside the iterative solve,
 - zero allocation during the action,
 - careful control of traversal and accumulation order.
 

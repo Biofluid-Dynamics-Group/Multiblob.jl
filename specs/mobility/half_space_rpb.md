@@ -118,12 +118,12 @@ Same contract as free-space RPY: when deterministic execution is requested, pair
 
 ## Performance Notes
 
-Same contract as free-space RPY: hot kernel, zero allocation per action, designed for repeated invocation inside GMRES. The image system roughly doubles the per-pair work relative to RPY (one free-space block + one image-system block per pair), but the asymptotic complexity is unchanged.
+Same contract as free-space RPY: hot kernel, zero allocation per action, designed for repeated invocation inside the iterative solve. The image system roughly doubles the per-pair work relative to RPY (one free-space block + one image-system block per pair), but the asymptotic complexity is unchanged.
 
 Future implementations should assume:
 
 - large contiguous global blob arrays,
-- repeated invocation inside GMRES,
+- repeated invocation inside the iterative solve,
 - zero allocation during the action,
 - careful control of traversal and accumulation order.
 

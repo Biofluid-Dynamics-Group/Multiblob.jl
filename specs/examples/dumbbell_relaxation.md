@@ -79,7 +79,7 @@ Nondimensional free-space units (`a = μ = 1`, RPY — [`theory/mobility/rpy.md`
 - All 14 DOFs carry the default all-u-type zero prescription: fully passive.
 - Explicit Euler, $\Delta t = 0.02$, $t_{\text{end}} = 14 \approx 4\tau_A$,
   output stride 2 (~350 frames; `simulation.vtkhdf` well under the 1 MB budget).
-- GMRES relative tolerance $10^{-10}$, so the deviation panel's floor is set
+- Solver relative tolerance $10^{-10}$, so the deviation panel's floor is set
   by physics (hydrodynamic coupling), not solver error.
 
 The isolated-dumbbell reference integrates the §7 scalar ODE with the *same*

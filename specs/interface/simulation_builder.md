@@ -120,17 +120,16 @@ warning, so the error path is unaffected).
 
 ### `SolverConfig{T}`
 
-GMRES tolerances and limits.
+The settings of the saddle-point solver, whose meaning is in
+[saddle_point_solver.md](../solver/saddle_point_solver.md).
 
-- `gmres_reltol::T` (default `1e-6`)
-- `gmres_abstol::T` (default `0`)
-- `gmres_maxiter::Int` (default `200`)
-- `gmres_restart::Int` (default `50`)
+- `relative_tolerance::T` (default `1e-6`), relative to the starting residual
+- `absolute_tolerance::T` (default `0`)
+- `max_iterations::Int` (default `200`)
+- `restart::Int` (default `50`)
 
 For the run file it reports `parameters(solver)`: `"method" => "GMRES"`,
-`"preconditioner" => "none"`, and its four settings under plain names:
-`"relative_tolerance"`, `"absolute_tolerance"`, `"max_iterations"` and
-`"restart"`.
+`"preconditioner" => "none"`, and its four settings under the same names.
 
 ### `TimeConfig{IntegratorT,T}`
 
@@ -186,9 +185,9 @@ The constructor:
    ([io.md](../data-handling/io.md) §Resume).
 4. If `log == true` (default when I/O is attached), creates a `StepLogger`
    named after the integrator and mobility types.
-5. Constructs the saddle-point operator.
-6. Caches `time_config.dt` as `sim.dt` and `solver` as
-   `sim.solver_config` so `run!` does not need to re-thread them.
+5. Constructs the saddle-point operator and its solver, `sim.solver`, which
+   holds `solver` as `sim.solver.settings`.
+6. Caches `time_config.dt` as `sim.dt` so `run!` does not need to re-thread it.
 
 ## `run!` Driver
 
@@ -217,9 +216,10 @@ Behaviour:
    runs exactly `n` steps, and with stride 1 the run file holds `n + 1` frames.
    A `t_end` at or before $t_0$ gives no steps: the run records its initial
    frame and completes.
-4. Takes the GMRES settings from `sim.solver_config` and from nowhere else, so
-   the settings the run file records are the ones every solve used. The legacy
-   constructor gives a simulation `SolverConfig{T}()` unless given one.
+4. Solves with the settings of `sim.solver.settings` and no others, as
+   `advance_timestep!` does, so the settings the run file records are the ones
+   every solve used. The legacy constructor gives a simulation
+   `SolverConfig{T}()` unless given one.
 5. If `show_progress = true`, constructs a `ProgressMeter.Progress` sized
    to the number of steps. If a logger is attached, the bar is registered on
    `sim.logger.progress` so the logger's `on_step!` advances it; otherwise
@@ -227,8 +227,7 @@ Behaviour:
 6. Performs the priming solve at $t_0$. If I/O is attached and the run is new,
    writes the run-start prescription records and the initial frame; a resumed
    run has both already, its last frame holding the state it starts from.
-7. Takes the `n_full` full steps, each the step of `advance_timestep!`, with
-   those settings. The time at the end of step $k$ is computed from the count,
+7. Takes the `n_full` full steps, each the step of `advance_timestep!`. The time at the end of step $k$ is computed from the count,
    $t_0 + k\,\Delta t$, rather than summed step by step, so round-off does not
    accumulate over a run; without a shortened step, the last full step ends
    exactly on `t_end`. Prescriptions are evaluated, and frames recorded, at

@@ -446,7 +446,7 @@ run prescribes the velocities and records what generalised forces the
 solve produced; a downstream emergent run loads those forces and runs
 the same body force-free in the prescribed directions.
 
-The recovery is on-the-fly: per timestep, after the GMRES solve, the
+The recovery is on-the-fly: per timestep, after the solve, the
 framework calls `apply_adjoint_kinematics!` with the body's *k-type*
 local DOF index set — the complement of the u-type subset already used
 by the saddle-point operator

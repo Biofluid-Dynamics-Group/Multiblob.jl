@@ -21,7 +21,7 @@ over an intrinsic phase axis (see
 §Phase-Axis Calibration Support). The canonical regression for the cilium loop
 is
 [`test/test_cilium_calibration_emergent.jl`](../../test/test_cilium_calibration_emergent.jl),
-which asserts equivalence within GMRES-residual tolerances. That test is
+which asserts equivalence within the solver's tolerance. That test is
 structured for the test runner, not for a reader. This tutorial is the prose
 version: the same workflow, written so a user familiar with the
 constrained-multiblob method and the Fourier-beat cilium can follow it

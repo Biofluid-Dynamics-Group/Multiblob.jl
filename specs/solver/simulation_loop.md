@@ -134,7 +134,7 @@ The simulation applies an iterative solver to the saddle-point operator to obtai
 - the global blob force vector,
 - the packed unknown phase velocity vector.
 
-The solve acts only on contiguous global arrays.
+The solve acts only on contiguous global arrays. Its settings are those of the simulation's `SolverConfig` and nothing else, and a solve that misses its tolerance warns and lets the run continue ([saddle_point_solver.md](saddle_point_solver.md)).
 
 ### 5. Extract solved quantities
 
